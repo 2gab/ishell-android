@@ -1,13 +1,27 @@
 # ishell para Android — documento de decisão
 
+> **Revisão (tarefa 2):** a visão de produto e o núcleo compartilhado (identidade de
+> faixas, playlists versionadas, protocolo social P2P) agora vivem em
+> [docs/vision.md](./vision.md) e [docs/core.md](./core.md). Isso muda o que o "Rust
+> seletivo" da opção F carrega — deixou de ser só podcasts/OPML/scrobbles para incluir
+> identidade, CRDT de playlist e o protocolo social inteiro, todos num repositório novo
+> (`ishell-core`) em vez de reaproveitado direto do `ishell`. A opção F **continua
+> valendo** como forma (Kotlin/Media3 para tudo que é áudio/plataforma; Rust para o que é
+> lógica de domínio pura), mas a seção 7 e o plano da seção 9 foram reescritos para isso
+> — leia a nota no início de cada uma.
+
 ## 1. Resumo e recomendação
 
 Recomendo a **opção F**: UI em Jetpack Compose com estética de terminal/ricing própria
 (sobre `compose-foundation`, não Material padrão); reprodução, serviço em segundo plano,
 notificação, foco de áudio e botões de fone via **Media3/ExoPlayer** (Kotlin puro); e o
-núcleo Rust do ishell reaproveitado **só** onde não há acoplamento com o motor de áudio —
-parsing de podcasts/OPML, o schema SQLite de scrobbles/biblioteca e os YAML de tema — via
-`uniffi` + `cargo-ndk`, chamado em request/response (sem gRPC, sem streams uniffi).
+núcleo Rust reaproveitado/compartilhado **só** onde não há acoplamento com o motor de
+áudio — hoje isso é mais do que só podcasts/OPML e scrobbles: com as decisões da tarefa 2,
+inclui identidade de faixas, playlists versionadas (CRDT) e o protocolo social P2P
+inteiro, todos vivendo no crate `ishell-core` (ver [docs/core.md](./core.md)), consumido
+via `uniffi` + `cargo-ndk`, em request/response (sem gRPC, sem streams uniffi) — a troca
+de estado em tempo real de `jam with me` usa o transporte P2P do próprio `ishell-core`
+(iroh), não uniffi/streams.
 
 Por quê: `cpal` no Android exige inicializar manualmente `ndk-context` a partir de
 `JNI_OnLoad` e esse caminho já é o motivo documentado do panic atual no ishell fora de um
@@ -23,6 +37,17 @@ E/F (Kotlin fazendo o trabalho pesado de áudio) é objetivamente melhor que a i
 original B/C para a parte que importa mais; a diferença entre E e F é só quanto do
 Rust de produto (podcasts, scrobbles, temas) vale a pena reaproveitar em vez de
 reescrever — e eu acho que vale, dado que é lógica pura, sem IO de áudio.
+
+Com as decisões da tarefa 2, esse "vale a pena reaproveitar" ficou ainda mais claro a
+favor de F: identidade de faixas, CRDT de playlist e o protocolo social (chaves,
+assinatura, log de scrobbles, sincronização de jam) são **código sensível a
+segurança/consistência** — ter uma única implementação em Rust, compartilhada
+byte-a-byte entre desktop e Android, não é só "economizar trabalho", é evitar que duas
+implementações independentes do mesmo protocolo (uma em Rust, outra em Kotlin)
+divirjam silenciosamente e quebrem interoperabilidade entre um ishell desktop e um
+ishell Android no mesmo círculo social. Isso não existia como argumento na tarefa 1
+(podcasts/scrobbles locais não têm essa exigência de interoperabilidade entre
+processos de usuários diferentes) — é um motivo novo e mais forte para F sobre E.
 
 ## 2. Estado atual do caminho Termux no ishell
 
@@ -130,7 +155,9 @@ Riscos: baixo tecnicamente, médio em esforço de produto (duplicar lógica já 
 Esforço: **M-G**, dependendo de quanto da lógica de podcast/scrobble for reescrita.
 
 **F. Híbrido E + Rust seletivo: Media3 toca o áudio; `uniffi`/`cargo-ndk` só para o que
-vale reaproveitar (podcasts/RSS/OPML, banco/scrobbles, parsing de temas).**
+vale reaproveitar/compartilhar (podcasts/RSS/OPML, identidade de faixas, playlists
+versionadas, protocolo social P2P — agora todos em `ishell-core`, ver
+[docs/core.md](./core.md)).**
 Prós: tudo que é "plataforma" (áudio, foreground service, foco, bluetooth, notificação,
 visualizador via `TeeAudioProcessor`) fica 100% em Media3/Kotlin, do jeito que a
 plataforma espera; o que é lógica pura e sem IO de tempo real (parsing de OPML, queries
@@ -309,64 +336,56 @@ ajuste deliberado de escala em telas pequenas — tamanho de fonte mínimo legí
 └───────────────────────────┴─────────────────────────────────────────────── ┘
 ```
 
-## 7. Relação entre os dois repositórios
+## 7. Relação entre os repositórios
 
-**O que reaproveitar e como:** dependência Cargo por git com tag/commit fixo (não
-submodule, não cópia manual). Recomendo — para os poucos crates que a opção F reutiliza
-(podcast/OPML, `new_database`/scrobbles) — apontar o `Cargo.toml` do crate Rust deste
-repositório para `git = "https://github.com/2gab/ishell", rev = "<commit fixo>"`, e
-atualizar esse `rev` deliberadamente (um PR dedicado) quando quiser puxar mudanças do
-ishell — nunca uma branch móvel. Submodule git foi descartado porque adiciona um segundo
-sistema de versionamento por cima do que o Cargo já resolve nativamente para dependências
-Rust; cópia com script de sincronização foi descartada porque divergiria silenciosamente
-do original sem o Cargo forçar a decisão explícita de atualizar.
+> **Revisão (tarefa 2):** esta seção mudou de "dois repositórios" para **três**:
+> `ishell` (desktop/Termux, inalterado em licença e comportamento), `ishell-core` (novo,
+> GPL-3.0-or-later, o núcleo compartilhado descrito em [docs/core.md](./core.md) —
+> identidade, playlists versionadas, protocolo social) e `ishell-android` (este
+> repositório). A decisão de onde mora o núcleo e como ele é consumido está detalhada em
+> [docs/core.md, seção 0](./core.md#0-onde-mora-o-núcleo-compartilhado) — o resumo:
+> `ishell-android` deixa de depender diretamente do `lib/src/podcast`/`new_database` do
+> `ishell` (como a tarefa 1 recomendava) e passa a depender do `ishell-core`, que por sua
+> vez é quem pode incorporar (migrar, não relicenciar) esse código do `ishell`.
 
-Para os **temas** (`lib/themes/*.yml`, que não são código Rust, só dados), recomendo uma
-cópia versionada simples (script que copia de um commit fixo do ishell para
-`app/src/main/assets/themes/` ou similar) — não vale a pena puxar o crate `lib` inteiro
-do ishell só para ler YAML.
+**O que ainda vem direto do `ishell` (não do `ishell-core`):** nada de código Rust — só
+os **temas** (`lib/themes/*.yml`, dados, não código), via a mesma cópia versionada já
+recomendada na tarefa 1 (script que copia de um commit fixo do `ishell` para
+`app/src/main/assets/themes/`). O `.proto` (`lib/proto/player.proto`) continua não sendo
+necessário aqui, pela mesma razão da tarefa 1 (sem gRPC/tonic nesta opção).
 
-Para o `.proto` (`lib/proto/player.proto`): **não** é necessário neste app, dado que a
-opção F não usa gRPC/tonic — o `.proto` só seria relevante se uma opção B/C/D fosse
-escolhida.
+**O que vem do `ishell-core` (novo):** identidade de faixas, playlists versionadas
+(CRDT), contas/chaves, protocolo social, e — migrados do `ishell` para dentro do
+`ishell-core` — o parsing de podcast/OPML e o schema de scrobbles que a tarefa 1 já
+recomendava reaproveitar. Consumido via `uniffi` + `cargo-ndk`, dependência Cargo por
+git com tag/commit fixo (`git = "https://github.com/2gab/ishell-core", rev = "<commit>"`
+dentro do crate Rust deste repositório) — mesma lógica de "nunca branch móvel" já
+justificada na tarefa 1.
 
-**Mudanças necessárias NO ishell (PRs separados, sem mudar build/comportamento do
-desktop):**
+**Mudanças necessárias NO `ishell`** (PRs separados, sem mudar build/comportamento do
+desktop) — revisadas da tarefa 1:
 
-1. Extrair os módulos que a opção F reaproveita (`lib/src/podcast/`,
-   `lib/src/new_database/`) de forma que sejam consumíveis como biblioteca por um
-   `cdylib`/`staticlib` Android sem arrastar o resto do workspace (hoje `server` é só
-   `[[bin]]`, fato 3 — não precisa de mudança para esta opção, já que não estamos
-   embutindo o server inteiro).
+1. ~~Extrair `lib/src/podcast/`/`lib/src/new_database/` para consumo direto por um
+   `cdylib` Android~~ — superado: esse código agora migra para `ishell-core` (não é
+   relicenciamento, ver [docs/core.md](./core.md)); o PR correspondente é no
+   `ishell-core`, não no `ishell`. O `ishell` ganha, em troca, uma dependência nova
+   apontando para `ishell-core` onde hoje usa `lib/src/podcast`/`new_database`
+   diretamente — trabalho de troca de import, sem mudar comportamento.
 2. Trocar a seleção do backend Termux de `#[cfg(target_os = "android")]` para uma
    `feature` Cargo explícita (ex. `backend-termux`), já que hoje um APK normal também
-   cai nesse `cfg` (seção 2) — isso é necessário independente da arquitetura escolhida,
-   simplesmente porque o `cfg` atual está semanticamente errado para "Android" em geral.
+   cai nesse `cfg` (seção 2) — continua necessário, independente de `ishell-core`.
 3. Tornar os caminhos resolvidos por `dirs::config_dir()`/`dirs::audio_dir()`
    (`lib/src/utils.rs:65`; `lib/src/config/v2/server/mod.rs:47,361`) injetáveis pelo
-   chamador em vez de fixos — num app Android não existem os diretórios XDG que `dirs`
-   assume, o app precisa fornecer o diretório de sandbox dele.
+   chamador em vez de fixos — continua necessário.
 4. Deixar `souvlaki` (mpris) e `discord-rich-presence` atrás de uma `feature` Cargo —
-   hoje entram sem condição em `playback/Cargo.toml:28,38` (fato 7); isso não afeta esta
-   opção diretamente (não estamos linkando `playback` no app Android), mas é prudente
-   para não impedir no futuro reaproveitar mais do crate `playback` sem herdar
-   dependências de desktop (dbus, etc.) que não compilam/fazem sentido em Android.
-5. TLS fora do Termux: a troca para `native-tls` (commit `939709a3`) foi feita porque o
-   `aws-lc-sys` (backend padrão do `reqwest`) não compilava de forma confiável contra o
-   clang do Termux (comentários em `lib/Cargo.toml:68`, `playback/Cargo.toml:57-62`,
-   `tui/Cargo.toml:72`) — isso é específico do toolchain do Termux, não necessariamente
-   do NDK real usado por `cargo-ndk`. Como a partir do **reqwest 0.13.0** `rustls`
-   passou a ser o backend TLS *padrão* (TLS puro-Rust, sem depender de OpenSSL do
-   sistema — [anúncio oficial](https://seanmonstar.com/blog/reqwest-v013-rustls-default/)),
-   a recomendação é: ao compilar os crates reaproveitados para o NDK via `cargo-ndk`,
-   testar se o `aws-lc-sys`/`rustls` padrão compila limpo contra o NDK (provavelmente
-   sim, por ser um toolchain clang padrão, diferente do Termux) antes de simplesmente
-   herdar o `native-tls` que resolve um problema que pode nem existir fora do Termux.
+   continua necessário pelos mesmos motivos da tarefa 1.
+5. TLS fora do Termux — continua necessário pelos mesmos motivos da tarefa 1; agora se
+   aplica tanto ao que ainda fica no `ishell` quanto ao `ishell-core` ao compilar para o
+   NDK via `cargo-ndk`.
 
 Nenhuma dessas mudanças altera o comportamento ou o processo de build do desktop/Termux
-existente — todas são aditivas (nova feature flag, novo parâmetro injetável) ou isoladas
-ao próprio Android (`#[cfg(target_os = "android")]` continua existindo, só não é mais a
-*única* condição).
+existente — todas são aditivas (nova feature flag, novo parâmetro injetável, nova
+dependência de crate) ou isoladas ao próprio Android.
 
 ## 8. Plataforma
 
@@ -408,6 +427,18 @@ qualquer chamada de rede em Kotlin usam a stack TLS nativa do Android; se algum 
 Rust reaproveitado fizer chamadas HTTP (ex. buscar um feed RSS), usar `reqwest` com
 `rustls` (hoje padrão desde a 0.13, ver seção 7, item 5) em vez de `native-tls`.
 
+**Descoberta P2P (tarefa 2):** o protocolo social do `ishell-core` (ver
+[docs/core.md, seção 5](./core.md#5-transporte-e-descoberta-p2p)) adiciona constraints
+de plataforma novas, a reter desde já no planejamento mesmo que a implementação venha
+só nas etapas finais: BLE no Android 12+ exige as permissões de runtime
+`BLUETOOTH_SCAN`/`BLUETOOTH_ADVERTISE` (com `neverForLocation` quando aplicável); e, a
+partir do **Android 17 (API 37)**, uma nova permissão `ACCESS_LOCAL_NETWORK` passa a ser
+**obrigatória** para qualquer descoberta via mDNS/`NsdManager` na rede local
+([doc oficial](https://developer.android.com/privacy-and-security/local-network-permission))
+— isso significa que o `targetSdk` deste app, quando chegar perto dessa API, vai
+precisar ou pedir essa permissão explicitamente ou usar o picker de sistema do
+`NsdManager`, sob pena de a descoberta por mDNS simplesmente parar de funcionar.
+
 **minSdk/targetSdk/ABIs:** proponho **minSdk 26** (Android 8.0) — é o piso em que canais
 de notificação existem (exigidos pela notificação `MediaStyle` do foreground service) e
 é também o piso que o próprio ecossistema `cpal` documenta como mínimo para AAudio, uma
@@ -426,7 +457,7 @@ ishell-android/
 ├── app/                      # Activity única, navegação Compose, DI
 ├── core-player/              # Wrapper de Media3 (MediaSessionService, AudioProcessor/visualizer tap)
 ├── core-design/               # Sistema de design "ricing": painéis, fontes, parser de temas YAML
-├── core-domain-rs/            # Crate(s) Rust reaproveitados do ishell via cargo-ndk/uniffi (podcast, scrobbles)
+├── core-domain-rs/            # Wrapper cargo-ndk/uniffi sobre o ishell-core (identidade, podcast, scrobbles, playlists, protocolo social)
 ├── assets/themes/              # Cópia versionada dos YAML de lib/themes do ishell
 ├── gradle/                   # Catálogo de versões (libs.versions.toml), convenção de build
 ├── .github/workflows/        # CI: ktlint/detekt, testes unitários, assembleDebug; cargo-ndk build do core-domain-rs
@@ -435,107 +466,184 @@ ishell-android/
 
 ## 9. Plano em etapas
 
-**Etapa 1 — Spike (de-risking), duas pernas independentes, repositório `ishell-android`:**
+> **Revisão (tarefa 2):** plano reescrito na ordem macro pedida — player → identidade →
+> histórico/estatísticas locais → playlists versionadas → chaves + pareamento por QR →
+> fastdream → círculo temporário → scrobbling descentralizado → jam with me → social
+> circle. Cada etapa principal ainda termina em PR(s) testável(is); eu movi o que era
+> "polimento de plataforma" (temas, hardening de foreground service, downloads — etapas
+> 4/7/8 da tarefa 1) para uma trilha paralela no final, porque nenhum deles depende da
+> pilha social e não há motivo pra fazer o usuário esperar o protocolo P2P inteiro por
+> eles — ver nota ao final da seção.
 
-- **1a. Reprodução mínima em segundo plano.** Objetivo: provar que Media3 toca um
-  arquivo local em segundo plano com notificação e visualizador cru. Arquivos: `app/`
-  mínimo (uma Activity, um `MediaSessionService`, um `TeeAudioProcessor` plugado a um
-  `Canvas` simples mostrando barras). Como testar: `./gradlew assembleDebug`,
-  `./gradlew testDebugUnitTest`. Como testar no celular (passo a passo seu): instalar o
-  APK debug via `adb install`, abrir o app, tocar play, apertar home (app vai pra
-  background), confirmar que a notificação de mídia aparece e o áudio continua, apertar
+**Etapa 1 — Player (spike, duas pernas independentes).**
+- **1a. Reprodução mínima em segundo plano**, repositório `ishell-android`. Objetivo:
+  provar que Media3 toca um arquivo local em segundo plano com notificação e
+  visualizador cru. Arquivos: `app/` mínimo (uma Activity, um `MediaSessionService`, um
+  `TeeAudioProcessor` plugado a um `Canvas` simples mostrando barras). Como testar:
+  `./gradlew assembleDebug`, `./gradlew testDebugUnitTest`. Como testar no celular
+  (passo a passo seu): instalar o APK debug via `adb install`, abrir o app, tocar play,
+  apertar home, confirmar que a notificação de mídia aparece e o áudio continua, apertar
   pause/next pela notificação, testar fone/bluetooth se tiver, girar a tela. Critério de
   pronto: áudio sobrevive ao app em background, notificação funciona, visualizador
-  mostra alguma reação visual ao áudio. Risco: baixo tecnicamente (é o caminho "feito
-  pra isso" do Media3) — o risco real é só confirmar que `TeeAudioProcessor` entrega PCM
-  utilizável na prática.
-- **1b. Ponte Rust↔Kotlin isolada.** Objetivo: provar `cargo-ndk` + `uniffi` numa
-  função Rust trivial (ex. parsear uma string OPML de teste e devolver os títulos dos
-  feeds), chamada de um teste Kotlin/instrumentado — **sem** nenhuma ligação com áudio.
-  Arquivos: um crate novo e isolado (não copiado do ishell ainda), config de
-  `cargo-ndk` no Gradle. Como testar: `cargo build` do crate isolado, depois
-  `./gradlew connectedAndroidTest` chamando a função gerada. Como testar no celular:
-  rodar o teste instrumentado via `adb` ou Android Studio contra um aparelho/emulador
-  conectado, confirmar que o resultado aparece no logcat. Critério de pronto: a função
-  Rust é chamada e retorna o valor esperado sem crash. Risco: baixo-médio — a parte
-  possivelmente chata é a primeira configuração do `cargo-ndk` no Gradle, não a lógica.
+  reage ao áudio. Risco: baixo tecnicamente — o risco real é só confirmar que
+  `TeeAudioProcessor` entrega PCM utilizável na prática.
+- **1b. Fundação do `ishell-core`**, repositório novo `ishell-core`. Objetivo: criar o
+  esqueleto do workspace (`core/` + `core-ffi/`, licença GPL-3.0-or-later, `LICENSE` na
+  raiz) e provar `cargo-ndk` + `uniffi` numa função trivial real (não mais um crate
+  descartável — este É o repositório que vai crescer nas etapas seguintes), chamada de
+  um teste Kotlin/instrumentado em `ishell-android`, **sem** nenhuma ligação com áudio.
+  Como testar: `cargo build`/`cargo test` do workspace `ishell-core`, depois
+  `./gradlew connectedAndroidTest` em `ishell-android` chamando a função gerada. Como
+  testar no celular: rodar o teste instrumentado via Android Studio contra um
+  aparelho/emulador conectado, confirmar o resultado no logcat. Critério de pronto: a
+  função Rust é chamada via `core-ffi` e retorna o valor esperado sem crash. Risco:
+  baixo-médio — a parte chata é a primeira configuração do `cargo-ndk`/`uniffi`, não a
+  lógica.
 
-**Etapa 2 — `ishell` (PRs 2a-2e, cada um independente e sem mudar comportamento do
-desktop):** extrair `podcast`/`new_database` como reaproveitáveis (item 7.1); trocar
-`cfg(target_os)` do backend Termux por `feature` (7.2); injetar caminhos em vez de
-`dirs::` fixo (7.3); `feature`-gate `souvlaki`/discord (7.4); revisar TLS padrão vs
-`native-tls` para o toolchain NDK (7.5). Como testar: `cargo build --workspace`,
-`cargo test --workspace`, `cargo clippy --workspace` sem regressão, mais uma instalação
-manual no Termux confirmando que nada mudou lá. Critério de pronto por PR: build e
-testes verdes, comportamento desktop/Termux idêntico ao de antes do PR.
+**Etapa 2 — Camada de identidade**, repositório `ishell-core`. Objetivo: modelo
+`Recording`/`File`/`Episode` (seção 3 do core.md), ID interno (ULID) sempre presente,
+fingerprint Chromaprint opcional + lookup AcoustID opcional (anexando MBID quando
+resolvido, nunca substituindo o ID interno), `podcast:guid`+`guid` para episódios. Como
+testar: `cargo test` cobrindo resolução com/sem rede (mockando o AcoustID), geração de
+`podcast:guid` contra vetores de teste da spec oficial. Como testar no celular: nenhum
+teste manual ainda necessário (lógica pura, sem UI nesta etapa) — só confirmar via
+`core-ffi`/teste instrumentado que uma chamada real de `ishell-android` recebe um
+`Recording` com ID interno estável. Critério de pronto: dois arquivos de áudio
+idênticos (hash igual) resolvem para o mesmo `Recording.id`; um episódio de podcast
+resolve para o `podcast:guid` esperado. Risco: médio — primeira integração real com uma
+API externa (AcoustID), com rate limit e chave de API a provisionar.
 
-**Etapa 3 — `ishell-android`:** substituir o crate Rust isolado da etapa 1b pelo
-`core-domain-rs` real, apontando via `git`+`rev` fixo para o ishell pós-etapa 2 (item
-7). Arquivos: `core-domain-rs/`, `app/` consumindo a função real de parsing de OPML.
-Teste: unitário Kotlin mockando o resultado real do parser; manual no celular,
-importar um OPML de teste e ver os feeds aparecerem. Critério de pronto: um feed real
-importado e salvo. Risco: médio (primeira vez que o binding real cruza a fronteira).
+**Etapa 3 — Histórico/estatísticas locais**, repositórios `ishell-core` +
+`ishell-android`. Objetivo: log de scrobble assinado (seção 3 do core.md) com
+assinatura Ed25519 da própria conta (ver etapa 5 para quando a conta passa a ter
+chaves reais — nesta etapa pode usar uma chave de dispositivo provisória), agregação
+local (mais ouvidas, histórico) migrando o schema de `new_database`. Como testar:
+`cargo test` contra o encadeamento de hash do log; unitário Kotlin chamando a query
+real via `core-ffi`. Como testar no celular: tocar algumas faixas no app da etapa 1 e
+confirmar que aparecem num histórico simples. Critério de pronto: histórico persiste
+entre reinícios do app. Risco: médio. *(Opcional, não bloqueante: um PR espelho no
+`ishell` trocando `lib/src/new_database` por uma dependência do `ishell-core`, sem
+mudar comportamento do desktop — pode esperar a API do `ishell-core` estabilizar.)*
 
-**Etapa 4 — `ishell-android`:** sync de temas (script que copia `lib/themes` de um
-commit fixo) + parser YAML em Kotlin + primeira passada do sistema de design "ricing"
-(painéis com borda/gap, fonte monoespaçada, paleta vinda do tema). Teste: unitário do
-parser contra um YAML de tema real; visual, manual no celular, trocar entre 2-3 temas e
-confirmar que as cores do app mudam. Critério de pronto: pelo menos 3 temas aplicáveis
-sem reiniciar o app. Risco: baixo.
+**Etapa 4 — Playlists versionadas**, repositórios `ishell-core` + `ishell-android`.
+Objetivo: documento CRDT Loro por playlist, com histórico/checkpoints locais — **ainda
+sem rede**, só `:log`/`:diff`/`:fork` operando no próprio dispositivo (o `:fetch` de
+outro usuário depende da etapa 5+). Como testar: `cargo test` cobrindo merge
+determinístico de operações concorrentes simuladas localmente. Como testar no celular:
+criar uma playlist, editá-la, usar `:fork`, confirmar que o histórico aparece em
+`:log`. Critério de pronto: `:log`/`:diff`/`:fork` funcionam sobre uma única conta/
+dispositivo. Risco: médio — primeira vez usando o `MovableList` do Loro em produção
+(maturidade da lib ainda a confirmar, ver core.md seção 7). *(Pode também ganhar um
+espelho dos mesmos comandos na barra `:` do `tui/src/ui/components/command_line.rs` do
+`ishell` desktop, já que o conceito "vale para o ishell inteiro" — tratar como PR
+separado e opcional no `ishell`, não bloqueante para o Android.)*
 
-**Etapa 5 — `ishell-android`:** barra `:` real (reaproveitando o parser de comandos como
-especificação, reescrito em Kotlin — não precisa vir do Rust, é só parsing de string) +
-gestos equivalentes, ligados aos controles reais do `MediaSessionService` da etapa 1.
-Teste: unitário do parser de comandos; manual no celular, digitar `volume +10`,
-`shuffle`, `next` e confirmar o efeito. Critério de pronto: os comandos do inventário da
-seção 3 (exceto os de layout, adaptados para navegação por tela) funcionam. Risco:
-baixo.
+**Etapa 5 — Chaves + pareamento por QR**, repositórios `ishell-core` +
+`ishell-android`. Objetivo: `Account` real (par de chaves Ed25519, guardado via Android
+Keystore do lado do app), geração/leitura de QR contendo chave pública + endereço iroh,
+handshake inicial de conexão via iroh. Como testar: `cargo test` da geração/verificação
+de assinatura; manual no celular (dois aparelhos reais, não emulador — QR e câmera):
+aparelho A mostra o QR, aparelho B escaneia, os dois confirmam o `account_id` um do
+outro na tela. Critério de pronto: dois aparelhos reais trocam e confirmam identidade
+via QR. Risco: médio-alto — primeira vez abrindo uma conexão P2P real (iroh) entre dois
+aparelhos físicos.
 
-**Etapa 6 — `ishell-android`:** histórico/scrobbles reais via o crate `new_database`
-reaproveitado (schema SQLite). Teste: unitário Kotlin chamando a query real; manual no
-celular, tocar algumas faixas e confirmar que aparecem no histórico. Critério de pronto:
-histórico persiste entre reinícios do app. Risco: médio (primeira escrita real via a
-ponte Rust).
+**Etapa 6 — fastdream**, repositórios `ishell-core` + `ishell-android`. Objetivo:
+mensagens `invite:fastdream`/`accept`/`decline` + `fastdream:summary` (seção 6 do
+core.md), cálculo do resumo local sobre o histórico da etapa 3, tela de consentimento
+mostrando o escopo antes do aceite. Como testar: `cargo test` do cálculo de resumo;
+manual em dois aparelhos pareados (etapa 5): A convida B, B vê o convite com o escopo
+exato, aceita, A recebe o resumo. Critério de pronto: fluxo de convite→aceite→resumo
+completo entre dois aparelhos reais, sem histórico bruto trafegando (confirmar
+inspecionando o payload). Risco: médio.
 
-**Etapa 7 — `ishell-android`:** hardening de plataforma — compliance com tipos de
-foreground service do Android 14+, teste de Doze/battery saver real, teste de
-fone/bluetooth com dispositivos reais, teste de rotação e modo paisagem. Teste: manual
-extensivo no celular (bateria sob restrição, Bluetooth real, viagem de tela). Critério
-de pronto: reprodução sobrevive a Doze por tempo razoável, sobrevive a troca de
-dispositivo de áudio, notificação nunca "pendura" sem player. Risco: médio-alto — é a
-etapa mais dependente de testar em hardware real variado.
+**Etapa 7 — Círculo temporário por aproximação**, repositórios `ishell-core` +
+`ishell-android`. Objetivo: descoberta mDNS (`NsdManager`, com atenção à permissão
+`ACCESS_LOCAL_NETWORK` do Android 17 — seção 8) e BLE (`BLUETOOTH_SCAN`/
+`BLUETOOTH_ADVERTISE`, `neverForLocation`), modelo de círculo com TTL (seção 3/5 do
+core.md), ação de fixar conta. Como testar: `cargo test` da expiração de TTL; manual em
+dois aparelhos reais na mesma rede/Bluetooth: confirmar que aparecem um pro outro,
+saem do círculo após o TTL, e que fixar impede isso. Critério de pronto: descoberta
+funciona nas duas camadas testadas, TTL expira como esperado, fixar persiste. Risco:
+alto — é a etapa mais dependente de hardware/rede real e de permissões runtime
+variadas por versão de Android.
 
-**Etapa 8 — `ishell-android`:** downloads de episódios de podcast (persistência local,
-SAF opcional para exportar). Teste: manual no celular, baixar um episódio, confirmar
-que fica disponível offline. Critério de pronto: download + playback offline funcionam.
-Risco: baixo.
+**Etapa 8 — Scrobbling descentralizado**, repositórios `ishell-core` +
+`ishell-android`. Objetivo: troca real do log de scrobbles (assinado, seção 3) entre
+contas do círculo que optaram por compartilhar, usando o transporte da etapa 5 e o
+formato de log da seção 5 do core.md (`p2panda-core` ou formato próprio — decisão em
+aberto a resolver aqui). Como testar: `cargo test` do merge de logs de dois autores;
+manual em dois aparelhos no círculo: tocar faixas nos dois, confirmar que aparecem no
+histórico combinado de ambos. Critério de pronto: scrobbles de dois usuários se
+combinam sem servidor central. Risco: alto.
 
-## 10. Perguntas em aberto
+**Etapa 9 — jam with me**, repositórios `ishell-core` + `ishell-android`. Objetivo:
+`jam:state`/`jam:clock_sync` (seção 6 do core.md), política anfitrião-vs-todos
+(pergunta em aberto a resolver aqui), wiring real no `MediaSessionService` da etapa 1
+para tocar/pausar/buscar conforme o estado remoto, tratamento de "participante sem a
+faixa". Como testar: `cargo test` da estimativa de offset de relógio; manual em dois
+aparelhos reais com fones (inclusive Bluetooth, pra sentir a latência real) tocando a
+mesma faixa em jam. Critério de pronto: dois aparelhos ficam audivelmente sincronizados
+dentro de uma margem aceitável a definir no teste manual; pausar num aparelho pausa no
+outro. Risco: alto — depende de latência de hardware variável (seção 6 do core.md).
 
-1. **Licença deste app.** `lib/src/podcast/mod.rs` do ishell é GPLv3 (shellcaster); se
-   este app reaproveitar esse módulo via `uniffi` (não só a ideia, o código), a leitura
-   conservadora é que o app precisa ser GPLv3 também — o que, de qualquer forma, está em
-   boa companhia (Auxio, Gramophone, PixelPlayerOSS, AntennaPod são todos GPLv3).
-   Recomendo GPLv3 para o app por simplicidade e consistência com o ecossistema de
-   referência, mas é sua decisão. Se preferir manter algo mais permissivo (MIT/Apache),
-   a alternativa é reescrever o parsing de podcast em Kotlin do zero (opção E para essa
-   parte específica), evitando herdar o módulo GPLv3.
-2. Cabeçalho de licença para arquivos novos: Rust (`core-domain-rs/`) e Kotlin (`app/`,
-   `core-player/`, `core-design/`) — mesmo texto/SPDX para os dois, ou licenças
-   diferentes por linguagem (ex. domínio Rust reaproveitado sob GPLv3 herdado, UI Kotlin
-   sob outra licença permissiva)? Misturar licenças dentro do mesmo binário distribuído
-   geralmente não evita a obrigação do GPLv3 sobre o todo — vale decidir isso junto com
-   a pergunta 1, não separadamente.
-3. Vale a pena reaproveitar Discord Rich Presence de alguma forma (ex. um widget/atalho
-   que abre o Discord desktop do usuário com o status), ou é definitivamente descartado
-   para o celular?
-4. Quão crítico é o suporte a `armeabi-v7a` (32-bit)? Afeta o tamanho do APK e se vale
-   manter uma segunda ABI Rust compilada.
-5. O app deve oferecer, desde já, uma variante de build sem o crate Rust de podcasts
-   (só música local, 100% Kotlin) para quem quer o app mais leve, ou isso é prematuro
-   antes de medir o impacto real no tamanho do APK?
+**Etapa 10 — Social circle**, repositórios `ishell-core` + `ishell-android`. Objetivo:
+`invite:circle`/`accept`/`decline` para tornar uma relação persistente (não mais só
+"fixada" unilateralmente como na etapa 7, e sim um convite mútuo explícito), UI de
+gerenciamento do círculo persistente (listar, remover). Como testar: `cargo test` da
+transição círculo-temporário→persistente; manual entre dois aparelhos: convite, aceite,
+confirmar que a relação sobrevive a sair de alcance. Critério de pronto: círculo
+persistente funciona e é revogável. Risco: médio — a essa altura o protocolo subjacente
+já foi validado pelas etapas anteriores.
+
+**Trilha paralela (plataforma/polimento, repositório `ishell-android`, não bloqueia a
+ordem acima):** sync de temas + parser YAML + sistema de design "ricing" (antiga etapa
+4 da tarefa 1); hardening de foreground service Android 14+/Doze/bluetooth/rotação
+(antiga etapa 7); downloads de episódios de podcast (antiga etapa 8). Nenhum desses
+depende de identidade, playlists ou protocolo social — podem rodar a qualquer momento
+a partir da etapa 1, inclusive em paralelo às etapas 2-10, com a mesma definição de
+objetivo/teste/critério de pronto já descrita na tarefa 1.
+
+## 10. Decisões e perguntas em aberto
+
+**Decisões tomadas (tarefa 2 — respondem as perguntas em aberto da tarefa 1):**
+
+1. **Licença**: `ishell-android` e `ishell-core` são GPL-3.0-or-later. Nenhum arquivo
+   MIT já existente no `ishell` é relicenciado (ver justificativa completa em
+   [docs/core.md, seção 0](./core.md#0-onde-mora-o-núcleo-compartilhado) e a matriz de
+   compatibilidade de dependências na seção 1 do mesmo documento — nenhuma incompatível
+   com GPLv3).
+2. **Cabeçalho de licença**: uma linha SPDX igual em Rust e Kotlin
+   (`SPDX-License-Identifier: GPL-3.0-or-later`), mais um arquivo `LICENSE` na raiz de
+   `ishell-android` e de `ishell-core`.
+3. **Discord Rich Presence**: descartado no Android — não entra em nenhuma etapa do
+   plano.
+4. **ABIs**: só `arm64-v8a` para build publicado; `x86_64` apenas para emulador/debug,
+   nunca publicado. `armeabi-v7a` fora.
+5. **Variante sem o crate Rust**: não, por enquanto — toda a identidade/social da
+   tarefa 2 depende do `ishell-core`, então uma variante "100% Kotlin" deixou de ser só
+   sobre podcasts e teria que renunciar a boa parte do produto; não vale o esforço agora.
+
+**Perguntas em aberto (novas, da tarefa 2 — ver também [docs/core.md, seção 7](./core.md#7-decisões-vs-perguntas-em-aberto) e [docs/vision.md, seção 5](./vision.md#5-perguntas-em-aberto)):**
+
+1. `p2panda-core` como dependência direta do log de scrobbles/playlist no
+   `ishell-core`, ou formato próprio inspirado nele?
+2. Loro (CRDT de playlist) é relativamente novo — vale um spike de maturidade dedicado
+   antes da etapa 4, ou seguir direto e tratar como decisão reversível?
+3. Em `jam with me` (etapa 9): anfitrião controla a fila, ou qualquer participante?
+4. O que fazer quando um participante de uma sessão de jam não tem a faixa localmente?
+5. Duração padrão do TTL do círculo temporário (etapa 7).
+6. Como comunicar na UI/termos de uso o modelo "cada usuário é seu próprio controlador
+   de dados" sob a LGPD — provavelmente precisa de revisão jurídica real antes do
+   lançamento, não só deste documento (ver vision.md, seção 3).
 
 ## 11. Fontes
+
+> Fontes da camada de identidade/playlists/protocolo social (MusicBrainz, AcoustID,
+> Chromaprint, ListenBrainz, Podcasting 2.0, Loro, Automerge, iroh, p2panda,
+> rust-libp2p, ed25519-dalek, permissões BLE/mDNS/`ACCESS_LOCAL_NETWORK`, latência de
+> áudio/Bluetooth, risco de retransmissão de áudio, compatibilidade de licenças com
+> GPLv3) estão listadas em [docs/core.md](./core.md), não repetidas aqui.
 
 - Media3 — versão estável e changelog: [developer.android.com/jetpack/androidx/releases/media3](https://developer.android.com/jetpack/androidx/releases/media3)
 - `MediaSessionService`: [developer.android.com/reference/androidx/media3/session/MediaSessionService](https://developer.android.com/reference/androidx/media3/session/MediaSessionService); [código-fonte](https://github.com/androidx/media/blob/release/libraries/session/src/main/java/androidx/media3/session/MediaSessionService.java)
