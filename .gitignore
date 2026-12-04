@@ -1,0 +1,42 @@
+# Android / Gradle
+*.apk
+*.aab
+*.ap_
+*.aar
+*.dex
+*.class
+bin/
+gen/
+out/
+build/
+.gradle/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
+!debug.keystore
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.navigation/
+*.ipr
+*.iws
+
+# Kotlin
+*.kotlin_module
+
+# Rust
+target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
