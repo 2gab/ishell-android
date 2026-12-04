@@ -57,7 +57,9 @@ Princípios, nesta ordem de prioridade:
    sido trocado — a troca só começa depois do convite aceito.
 3. **O círculo temporário expira por padrão (TTL).** Uma conta encontrada por proximidade
    sai do círculo quando o TTL vence, a menos que o usuário a fixe deliberadamente
-   (ação explícita, não implícita por "já aceitei uma vez").
+   (ação explícita, não implícita por "já aceitei uma vez"). **Decisão (tarefa 3): TTL
+   padrão de 24h, renovado a cada novo encontro (cada vez que os dois aparelhos se veem
+   de novo dentro do alcance), e configurável pelo usuário.**
 4. **fastdream nunca expõe histórico bruto.** Só resumos/estatísticas agregadas,
    calculadas no aparelho de quem compartilha. O escopo exato do que será compartilhado é
    mostrado **antes** do aceite, não depois.
@@ -73,22 +75,38 @@ Princípios, nesta ordem de prioridade:
 7. **Revogação sempre disponível.** Qualquer convite aceito (fastdream pontual não se
    aplica, já que é instantâneo; jam e círculo sim) pode ser revogado/encerrado pelo
    usuário a qualquer momento, do lado dele, sem depender do outro lado concordar.
+8. **Dados recebidos de uma conexão encerrada não são apagados automaticamente**
+   (decisão, tarefa 3): se você remove alguém do círculo, os scrobbles/playlists que
+   você já tinha recebido dessa conta **ficam**, marcados como "de uma conexão
+   encerrada", e você pode apagá-los manualmente quando quiser — a remoção do círculo
+   não é, ela mesma, uma exclusão de dados. A UI do convite avisa **antes do aceite**
+   que cópias já enviadas não podem ser apagadas remotamente por quem as enviou
+   (mesmo princípio do Art. 18 da LGPD aplicado abaixo).
 
 **LGPD (Lei nº 13.709/2018) — princípios aplicáveis, análise geral, não parecer
 jurídico:** como o ishell não tem servidor central, cada usuário é, na prática, quem
 decide tratar e compartilhar os próprios dados e os dados que recebe de outros — um
 desenho que não se encaixa perfeitamente no modelo controlador/operador pensado pela lei
-para serviços centralizados; isso é, em si, uma pergunta em aberto (seção 4). Mesmo
-assim, os princípios do Art. 6º da LGPD (finalidade, adequação, necessidade,
-transparência, segurança, prevenção, não discriminação) orientam o desenho: coletar só o
-que o recurso precisa (necessidade — ex. fastdream não precisa do histórico bruto para
-gerar um resumo), deixar claro pra que serve cada dado antes de pedir consentimento
-(finalidade/transparência), e dar ao usuário os direitos do Art. 18 (acesso, correção,
-exclusão, portabilidade, revogação do consentimento) sobre os próprios dados — o que,
-num design P2P, significa: o usuário sempre pode exportar/apagar seu próprio histórico
-local, e revogar o compartilhamento futuro, mas **não** pode apagar remotamente uma cópia
-que outro usuário já recebeu antes da revogação (isso deve ser explicado na UI do
-convite, antes do aceite).
+para serviços centralizados. Os princípios do Art. 6º da LGPD (finalidade, adequação,
+necessidade, transparência, segurança, prevenção, não discriminação) orientam o desenho:
+coletar só o que o recurso precisa (necessidade — ex. fastdream não precisa do histórico
+bruto para gerar um resumo), deixar claro pra que serve cada dado antes de pedir
+consentimento (finalidade/transparência), e dar ao usuário os direitos do Art. 18
+(acesso, correção, exclusão, portabilidade, revogação do consentimento) sobre os
+próprios dados — o que, num design P2P, significa: o usuário sempre pode exportar/apagar
+seu próprio histórico local, e revogar o compartilhamento futuro, mas **não** pode
+apagar remotamente uma cópia que outro usuário já recebeu antes da revogação (regra 8
+acima).
+
+**Decisões (tarefa 3):**
+- **Revisão jurídica real antes do lançamento público** — este documento não substitui
+  isso, é só a análise de engenharia que orienta o desenho até lá.
+- **Tela curta de consentimento na primeira vez que qualquer recurso social é usado**
+  (fastdream, círculo, jam, scrobbling descentralizado), explicando o que sai do
+  aparelho e para quem, em linguagem direta — não um termo de uso genérico lido uma vez
+  só no onboarding. Essa tela **não bloqueia** o uso do player/podcasts/playlists
+  locais — só aparece quando o usuário de fato tenta usar algo que envolve outro
+  usuário.
 
 ## 4. O que NÃO faremos
 
@@ -113,12 +131,8 @@ convite, antes do aceite).
 ## 5. Perguntas em aberto
 
 Ver [docs/core.md](./core.md), seção de perguntas em aberto, para as decisões técnicas
-pendentes (protocolo, CRDT, transporte). Em nível de produto/privacidade, ficam abertas:
-
-1. Como o modelo de "cada usuário é seu próprio controlador de dados" sob a LGPD deve
-   ser comunicado na UI (termos de uso, onboarding) — isso provavelmente precisa de
-   revisão jurídica real antes de lançar, não só deste documento.
-2. Duração padrão do TTL do círculo temporário (minutos? horas? até o Bluetooth/Wi-Fi
-   sair de alcance?).
-3. O que acontece com scrobbles/playlists já recebidos de alguém que depois você remove
-   do círculo — ficam, são marcados como "de uma conexão encerrada", ou são apagados?
+pendentes (protocolo, CRDT, transporte). As perguntas de produto/privacidade da tarefa 2
+(LGPD/UI, TTL, dados de conexão encerrada) foram decididas na tarefa 3 — ver regras 3 e 8
+e a subseção de decisões acima. Não há novas perguntas de produto/privacidade em aberto
+neste momento; a revisão jurídica real da LGPD antes do lançamento continua sendo um
+passo necessário, não uma pergunta que este documento resolve.

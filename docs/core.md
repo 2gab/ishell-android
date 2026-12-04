@@ -41,7 +41,7 @@ MIT), mas o **binário combinado** que o `ishell-core` produz, por conter códig
 lado dele, só pode ser distribuído como um todo sob GPLv3 — isso é a mecânica normal de
 "licença permissiva dentro de projeto copyleft" (ver seção 1), não uma relicensing do
 arquivo. Isso, de qualquer forma, já é a situação atual do `ishell`: o binário `tui`
-distribuído hoje já ininclui `lib/src/podcast/mod.rs` (GPLv3) ao lado de código MIT sem
+distribuído hoje já inclui `lib/src/podcast/mod.rs` (GPLv3) ao lado de código MIT sem
 nenhuma separação de processo — o binário distribuído já está, na prática, sob os termos
 do GPLv3 como um todo, mesmo com o `Cargo.toml` raiz dizendo `license = "MIT"`. Isso é
 uma tensão pré-existente do projeto, não algo que este documento está introduzindo ou que
@@ -84,11 +84,16 @@ não é o caso aqui.
 
 Camadas, da mais interna para a mais externa:
 
-1. **ID interno estável**: ULID gerado na primeira vez que o ishell vê aquela gravação
-   em qualquer forma (arquivo local, import de playlist, scrobble recebido). É a chave
-   primária usada em todo o resto do modelo de dados — scrobbles, itens de playlist,
-   jam — nunca o caminho de arquivo nem o MBID diretamente, porque ambos podem mudar ou
-   nem existir ainda.
+1. **ID interno estável, e LOCAL (correção importante da tarefa 3)**: ULID gerado na
+   primeira vez que **aquele aparelho específico** vê a gravação em qualquer forma
+   (arquivo local, import de playlist, scrobble recebido). É a chave primária usada
+   *dentro daquele aparelho* — mas **nunca trafega em mensagem nenhuma do protocolo**
+   (`scrobble:append`, `jam:state`, `playlist:ops`, ou qualquer outra — seção 6): o
+   mesmo ULID não existe no outro lado, porque cada aparelho gera o seu
+   independentemente para a mesma gravação — inclusive **entre o desktop e o celular do
+   mesmo usuário**, que não compartilham banco local nenhum. O que trafega é a
+   **referência de gravação portátil** (ponto 5 abaixo); o ULID é só o resultado local
+   de resolver essa referência no próprio aparelho.
 2. **Identificadores externos, quando existem**: MusicBrainz Recording ID (MBID) —
    [UUID estável por design, inclusive após merges de entidades](https://musicbrainz.org/doc/MusicBrainz_Identifier);
    ISRC (código da *gravação*, não da composição, obtido de metadados/distribuidora, não
@@ -99,11 +104,18 @@ Camadas, da mais interna para a mais externa:
 3. **Resolução**: calcular o fingerprint Chromaprint do arquivo localmente (CPU, sem
    rede — viável offline), consultar o endpoint `/v2/lookup` da
    [API pública do AcoustID](https://acoustid.org/webservice) para tentar achar um MBID.
-   Essa consulta **exige rede e uma `client key` de aplicação**; a partir de
-   **1º de janeiro de 2027** também vai exigir uma `user key` em todo lookup (hoje
-   opcional para lookup, sempre obrigatória para submissão); rate limit documentado de
-   ~3 req/s por client key, e o serviço é **gratuito só para uso não-comercial**. **Não
-   funciona offline** — não há dump público de fingerprints para base local. Isso é
+   Essa consulta **exige rede e uma `client key` de aplicação**; a página oficial do
+   [webservice do AcoustID](https://acoustid.org/webservice) confirma, na própria
+   seção de lookup: "Lookups may include one, and from 1 January 2027 they require
+   one. A lookup without one is then refused with error code 21,
+   `user_key_required`" — ou seja, a partir de **1º de janeiro de 2027** uma
+   `user key` (hoje opcional em lookup) passa a ser obrigatória também em lookup, não
+   só em submissão (a [FAQ](https://acoustid.org/faq) menciona a `user key` só para o
+   endpoint `submit`, mas é a página do webservice, mais específica e mais recente,
+   que documenta essa extensão futura — tratar a doc do webservice como a fonte
+   primária aqui, não a FAQ). Rate limit documentado de ~3 req/s por client key, e o
+   serviço é **gratuito só para uso não-comercial**. **Não funciona offline** — não há
+   dump público de fingerprints para base local. Isso é
    exatamente o que o [MusicBrainz Picard](https://musicbrainz.org/doc/AcoustID) e o
    beets já fazem (fingerprint → lookup AcoustID → combinar score de fingerprint com
    metadados para escolher o melhor MBID).
@@ -119,16 +131,64 @@ Camadas, da mais interna para a mais externa:
    proposta aqui parece ser original deste projeto, não um padrão estabelecido — tratar
    como decisão de design nossa, não como algo "validado por prior art".
 
+5. **Referência de gravação portátil (o que de fato trafega no protocolo)**: toda
+   mensagem que referencia uma gravação — item de playlist no CRDT, scrobble
+   compartilhado, estado de jam — carrega uma `RecordingRef`, nunca o `recording_id`
+   (ULID) local de quem enviou. `RecordingRef` é, em ordem de preferência: (a) o MBID,
+   quando existir (já é globalmente estável — ponto 2); (b) senão, o fingerprint
+   Chromaprint comprimido + duração (não o fingerprint "crudo" inteiro, por tamanho de
+   mensagem); (c) senão (sem fingerprint possível), metadados normalizados
+   (artista+título+álbum, normalizados — minúsculas, sem acentos/pontuação).
+   **Algoritmo de resolução de quem recebe** (executado localmente, em cada aparelho,
+   de forma independente):
+   1. Se a `RecordingRef` tem MBID: procurar um `Recording` local já com esse MBID
+      anexado → usar seu `recording_id` local; senão criar um `Recording` novo local
+      (novo ULID) com esse MBID anexado — e, se por acaso esse aparelho já tinha um
+      `Recording` para o mesmo arquivo sem MBID ainda (resolvido antes só por hash/
+      fingerprint locais), é aqui que esse registro existente ganha o MBID anexado
+      (mesma lógica de "anexar, nunca substituir" do ponto 4).
+   2. Senão, se a `RecordingRef` tem fingerprint+duração: comparar contra os
+      fingerprints de todos os `Recording`s locais por **distância de Hamming**
+      normalizada num score de similaridade 0..1 (o mesmo algoritmo que o Chromaprint/
+      AcoustID usam para decidir se dois fingerprints são "a mesma música" mesmo vindos
+      de fontes diferentes — confirmado em implementações de terceiros como
+      [Chromaprint::Fingerprint#compare](https://www.rubydoc.info/gems/chromaprint/0.0.2/Chromaprint/Fingerprint:compare);
+      **não confirmado** como spec oficial do próprio acoustid.org, que não documenta
+      o algoritmo de comparação publicamente — tratar como o melhor dado disponível,
+      não como garantia), com duração dentro de uma pequena tolerância (ex. ±2s, a
+      calibrar). Acima de um limiar de similaridade, usar o `Recording` local
+      encontrado; senão, criar um `Recording` novo local (fingerprint+duração anexados,
+      sem arquivo local ainda — um registro "fantasma", útil até o usuário eventualmente
+      possuir um arquivo que bata com ele).
+   3. Senão (só metadados normalizados): comparar por igualdade/similaridade textual
+      contra `Recording`s locais existentes (confiança mais baixa); senão criar um
+      `Recording` novo local só com esses metadados.
+   Isso funciona igual entre dois usuários diferentes (scrobbling descentralizado, jam)
+   e entre dois aparelhos do mesmo usuário (ex. sincronizar uma playlist do desktop pro
+   celular) — não existe um caminho especial "mesma conta, então pode usar o ULID
+   direto"; a resolução por `RecordingRef` é sempre a mesma, em todo lugar.
+
 **Chromaprint no Android**: a biblioteca C oficial é [LGPL-2.1](https://github.com/acoustid/chromaprint/blob/master/LICENSE.md)
 (compatível com GPLv3 por linkagem, seção 1), mas **não tem suporte oficial a
 Android/NDK**. Existe um port **pure-Rust** —
 [chromaprint-next](https://github.com/attilagyorffy/chromaprint-next) (MIT, exceto
-módulo de resampling LGPL-2.1-or-later) — que evita FFI com C/NDK inteiramente e é
-descrito pelo próprio projeto como ~2x mais rápido que a referência em C nos benchmarks
-deles. **Recomendo esse port** especificamente por evitar FFI/toolchain C duplicado num
-app que já é majoritariamente Kotlin+Rust puro — mas marco como **não confirmado em
-produção** (é um projeto relativamente novo; precisa de validação própria, não vem com
-o mesmo histórico de uso do Chromaprint oficial).
+módulo de resampling LGPL-2.1-or-later), versão **0.1.0** — que evita FFI com C/NDK
+inteiramente. **Discordância com a correção pedida na tarefa 3**: fui instruído a
+trocar "~2x" por "~4%", citando o README; busquei o README diretamente na fonte
+(`raw.githubusercontent.com/attilagyorffy/chromaprint-next/main/README.md`) e ele diz
+hoje, textualmente, **"About 2x faster than C"** como resumo, com uma tabela de
+*speedup* contra a lib C de referência v1.6.2 que varia com a duração do áudio: 4.1x em
+2s, 2.9x em 10s, 2.1x em 30s, 2.0x em 60s, **1.9x em 120s** (120s de áudio em 9,0ms
+contra 17,4ms da lib C, 589 vs 304 Melem/s). Não encontrei "~4%" em lugar nenhum do
+README atual — mantenho "~2x" (a própria headline do projeto) em vez da correção
+pedida; o número "~4%" pode ter vindo de uma medição antiga de um PR específico
+já superada. Destaco, de qualquer forma, o ponto que o próprio projeto trata como mais
+importante: ele declara e testa **saída bit-idêntica** à implementação C de referência
+"across all five algorithm variants" — é essa garantia, não a velocidade, que mais
+importa aqui (interoperabilidade com qualquer sistema, incluindo o próprio AcoustID,
+que já use a lib C original). **Recomendo esse port** por evitar FFI/toolchain C
+duplicado — mas marco como **não confirmado em produção** (projeto novo, versão 0.1.0;
+precisa de validação própria via o spike descrito na seção 7).
 
 **Podcasts**: identidade de episódio = `podcast:guid` (feed) + `guid` (item), não ULID
 próprio — o `podcast:guid` já é um
@@ -136,7 +196,10 @@ próprio — o `podcast:guid` já é um
 namespace fixo (`ead4c236-bf58-58c6-a2c6-a6b28d128cb6`), conforme a spec oficial do
 Podcasting 2.0](https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/tags/guid.md).
 O `guid` de item RSS é estável só *dentro* daquele feed — por isso o par completo é
-necessário para unicidade global.
+necessário para unicidade global. Diferente de gravações musicais, o par
+`podcast:guid`+`guid` **já é, por construção, uma referência portátil** — qualquer
+aparelho que o calcule a partir da mesma URL de feed chega ao mesmo valor
+determinístico, sem precisar de nenhum algoritmo de resolução por similaridade.
 
 **Compatibilidade com ListenBrainz**: o
 [formato de "listen" documentado](https://listenbrainz.readthedocs.io/en/latest/users/json.html)
@@ -160,21 +223,38 @@ descentralizado do ishell (que é P2P, não contra o servidor do ListenBrainz).
   é a referência obrigatória a um `Recording.id` em vez de o arquivo ser a identidade.
 - **Feed/Episode (podcast)**: `podcast_guid` (UUIDv5, acima), `feed_url`, `item_guid`,
   `enclosure_url`, `published_at`.
-- **Play/Scrobble**: entrada do **log assinado append-only** de uma conta —
-  `{recording_id ou (podcast_guid, item_guid), started_at, duration_played, device_id,
-  prev_hash, signature}`. `prev_hash` encadeia com a entrada anterior da mesma conta
-  (formato inspirado no log Bamboo do p2panda — ver seção 5); agregação de estatísticas
-  (ex. "mais ouvida no ano") é feita localmente, por conta, sobre o próprio log.
+- **Play/Scrobble**: duas representações, não uma — **local**: `{recording_id (ULID),
+  started_at, duration_played, device_id}`, usada para consultas/agregação no próprio
+  aparelho; **de rede** (o que é de fato assinado, encadeado e trocado com outros
+  aparelhos/contas): `{recording_ref (RecordingRef, seção 2, ponto 5) ou (podcast_guid,
+  item_guid), started_at, duration_played, header: {seq_num, backlink, timestamp,
+  public_key, signature}}` — `header` segue o formato de operação do `p2panda-core`
+  (seção 5): `seq_num` é o número de sequência da entrada na conta, `backlink` referencia
+  o hash da entrada anterior da mesma conta (não "Bamboo", como eu tinha escrito antes —
+  Bamboo era do antigo `p2panda-rs`; o `p2panda-core` atual usa essa struct `Header`
+  diretamente). Quem recebe uma entrada de rede resolve o `recording_ref` para o próprio
+  `recording_id` local (algoritmo da seção 2) antes de guardar a representação local;
+  agregação de estatísticas (ex. "mais ouvida no ano") é sempre feita sobre a
+  representação local, por conta.
 - **Playlist e versões**: documento CRDT (Loro, seção 4) contendo a lista ordenada de
-  `recording_id`s + metadados (título); "versões" são os checkpoints/commits do próprio
-  histórico do CRDT; "fork" cria um novo `playlist_id` com um ponteiro `forked_from`
-  (playlist de origem + commit de origem), preservando proveniência para `:log`/`:diff`.
+  **`RecordingRef`s** (seção 2, ponto 5) — não `recording_id`s locais, pela mesma razão
+  do scrobble: o item precisa fazer sentido pra quem recebe a playlist, que tem seu
+  próprio ULID local, diferente do de quem criou o item. Cada aparelho resolve cada
+  `RecordingRef` da playlist para seu `Recording` local só na hora de exibir/tocar, sem
+  nunca escrever esse ULID de volta no documento CRDT compartilhado. Metadados do
+  documento (título); "versões" são os checkpoints/commits do próprio histórico do
+  CRDT; "fork" cria um novo `playlist_id` com um ponteiro `forked_from` (playlist de
+  origem + commit de origem), preservando proveniência para `:log`/`:diff`.
 - **Circle (círculo)**: por conta, lista de `{peer_account_id, joined_at, expires_at (ou
   null se fixado), pinned: bool}` — `expires_at` null só quando `pinned = true`
   (vision.md, regra 3).
 - **Jam session**: `{session_id, host_account_id, participants: [account_id],
-  policy: host_controls | anyone_controls, state: {recording_id, position_ms, playing,
-  updated_at}, clock_offsets: {account_id: offset_ms}}`.
+  policy: host_controls | suggest | anyone_controls (seção 7 — decisão da tarefa 3),
+  state: {recording_ref (RecordingRef, não recording_id — é transmitido em
+  `jam:state`), position_ms, playing, updated_at}, clock_offsets:
+  {account_id: offset_ms}}`. Cada participante resolve `recording_ref` para seu
+  `Recording` local antes de tocar; um participante sem correspondência local fica em
+  estado `waiting` (seção 6/7).
 
 ## 4. Playlists como git: CRDT de sequência
 
@@ -215,12 +295,13 @@ tecnicamente nova neste nicho específico, não um padrão validado por terceiro
 | `:diff <a> <b>` | Diferença entre duas versões/forks | Diff estrutural entre dois estados do `MovableList` |
 | `:merge <playlist>` | Traz e aplica as operações de outra cópia/fork | Merge CRDT automático (sempre convergente); se o resultado produzir uma intercalação "surpreendente" na mesma posição, mostrar um resumo pós-merge (não um prompt de conflito, que o CRDT não produz) |
 | `:fork <playlist> [nome]` | Cria uma cópia independente com histórico próprio a partir de um ponto | Novo `playlist_id` + novo `actor_id` Loro, com `forked_from` apontando para o snapshot de origem |
-| `:fetch <conta> <playlist>` | Busca a playlist de outro usuário do círculo | Pede ao peer (via transporte, seção 5) o log de operações daquela playlist; só funciona se o peer estiver no círculo (vision.md) |
+| `:fetch <conta> <playlist>` | Busca a playlist de outro usuário do círculo | Pede ao peer (via transporte, seção 5) o log de operações daquela playlist; cada item vem como `RecordingRef` (seção 2, ponto 5) e é resolvido para o `Recording` local na recepção; só funciona se o peer estiver no círculo (vision.md) |
 
 **Camada de integridade por cima do CRDT**: cada operação do CRDT é serializada, tem seu
-hash encadeado com a operação anterior do mesmo autor (formato de log assinado,
-análogo ao [p2panda](https://github.com/p2panda/p2panda)/Bamboo — ver seção 5) e é
-assinada com a chave Ed25519 da conta. Isso não conflita com o CRDT — são camadas
+hash encadeado com a operação anterior do mesmo autor (formato de operação do
+`p2panda-core` — `Header` com `seq_num`/`backlink`, não "Bamboo" como eu tinha escrito
+antes; ver correção na seção 5) e é assinada com a chave Ed25519 da conta. Isso não
+conflita com o CRDT — são camadas
 complementares: **o log garante integridade e autoria** (não é possível reescrever ou
 reordenar sem quebrar a cadeia/assinatura), **o CRDT resolve como combinar** entradas de
 autores diferentes num estado final consistente. Prior art direto dessa combinação:
@@ -241,15 +322,25 @@ caminho direto não é viável. É Rust puro, então viável via `cargo-ndk` com
 outro crate — **não confirmado** um exemplo oficial de app Android usando iroh
 especificamente; tratar como parte do spike de etapa.
 
-**Para o formato do log assinado (scrobbles, operações de playlist): avaliar
-[p2panda-core](https://crates.io/crates/p2panda-core)** (Apache-2.0 OR MIT) em vez de
-reinventar — seu modelo de dados já é literalmente "log assinado append-only por autor"
-(operações assinadas Ed25519, encadeadas em hash-chain, formato Bamboo), o que é
-exatamente o primitivo que scrobbles/operações de playlist precisam. **Decisão em
-aberto**: usar `p2panda-core` como dependência direta, ou só usar seu formato como
-referência e implementar um log mínimo próprio dentro do `ishell-core` (menos
-dependências externas, mais controle, mas reinventando algo que já existe e é testado) —
-ver seção 7.
+**Para o formato do log assinado (scrobbles, operações de playlist):
+[p2panda-core](https://crates.io/crates/p2panda-core)** (Apache-2.0 OR MIT), confirmado
+via [docs.rs/p2panda-core](https://docs.rs/p2panda-core/latest/p2panda_core/) — **correção
+da tarefa 3**: o formato atual **não** é "Bamboo" (isso era do antigo `p2panda-rs`); o
+`p2panda-core` de hoje usa uma struct `Header` com `seq_num` (número de sequência, começa
+em 0), `backlink` (hash da entrada anterior do mesmo autor, `None` na primeira), `timestamp`
+(Unix), `public_key` (do autor) e `signature` (Ed25519 sobre header+body, `None` antes de
+assinar) — `Operation` combina `Header`+`Body`. O hash usado internamente é BLAKE3. O
+crate também expõe um módulo `cbor` para codificar/decodificar nesse formato — por isso a
+recomendação de schema do protocolo v1 (seção 6/7) é CBOR, alinhado a essa escolha, em vez
+de inventar outro encoding.
+
+**Decisão (tarefa 3): `p2panda-core` como dependência direta**, mas **escondida atrás de
+um trait/interface próprio do `ishell-core`** (ex. um trait `SignedLog` com métodos
+`append`/`verify`/`backlink_of`, implementado hoje chamando `p2panda-core` por baixo) e
+com a **versão do `p2panda-core` fixada** no `Cargo.toml` (não uma faixa de versão
+aberta) — isso significa que trocar a implementação por outra no futuro (ou por um log
+próprio) fica contido na implementação do trait, sem vazar `p2panda_core::Header` para o
+resto do `ishell-core`/`ishell-android`.
 
 **Rejeitado**: [rust-libp2p](https://github.com/libp2p/rust-libp2p) (MIT, maduro,
 usado por IPFS/Ethereum) — tem mDNS próprio e é tecnicamente viável, mas é um stack
@@ -287,7 +378,10 @@ pares já convidados/conhecidos.
 Mensagens como envelopes assinados:
 `{type, protocol_version, sender_account_id, payload, timestamp, signature}`.
 `protocol_version` permite evolução — mensagens de tipo/versão desconhecida devem ser
-ignoradas silenciosamente pelo lado que não entende, nunca travar a conexão.
+ignoradas silenciosamente pelo lado que não entende, nunca travar a conexão. **Encoding
+decidido (tarefa 3, etapa 7 do plano): CBOR**, alinhado ao módulo `cbor` que o próprio
+`p2panda-core` já expõe (seção 5) — em vez de inventar/adotar um encoding diferente
+(ex. JSON ou protobuf) para a parte que não vem de lá.
 
 Tipos de mensagem propostos (nomes provisórios, não é decisão final de wire format):
 
@@ -295,18 +389,32 @@ Tipos de mensagem propostos (nomes provisórios, não é decisão final de wire 
   `accept` ou `decline`, nunca implícitos.
 - `fastdream:summary` — payload só com os agregados já calculados, acompanhado do escopo
   declarado (o que está incluído), enviado só depois do `accept`.
-- `jam:state` — broadcast do estado atual (`recording_id`, posição, play/pause),
-  enviado no início da sessão e a cada mudança relevante (não um stream contínuo).
+- `jam:state` — broadcast do estado atual (`recording_ref` — seção 2, ponto 5, nunca o
+  `recording_id` local de quem envia —, posição, play/pause), enviado no início da
+  sessão e a cada mudança relevante (não um stream contínuo).
 - `jam:clock_sync` — ping/pong com timestamps para estimar o offset de relógio entre
   pares (estilo NTP peer-to-peer — técnica genérica descrita em
   [Game Networking (2): Time, Tick, Clock Synchronisation](https://daposto.medium.com/game-networking-2-time-tick-clock-synchronisation-9a0e76101fe5);
   **não confirmado** um protocolo-padrão único e citável tipo RFC para o caso P2P puro
   sem servidor).
-- `scrobble:append` — uma entrada nova do log de scrobbles de quem envia, para quem
+- `jam:suggest` — um participante não-anfitrião sugere a próxima faixa (política padrão,
+  seção 7 — decisão da tarefa 3); `jam:policy_change` — o anfitrião libera o controle da
+  fila para todos os participantes (ou reassume).
+- `jam:participant_state` — um participante reporta seu próprio estado em relação à
+  faixa atual: `playing`, ou `waiting` quando não tem a faixa localmente — nesse caso o
+  payload inclui uma oferta de origem (de onde ele configurou baixar), e a fila mostra
+  quem está em `waiting`; só o anfitrião pode decidir pular a faixa para todo mundo
+  (decisão da tarefa 3 — nunca transmitir o áudio em si, mesmo para "resolver" um
+  participante em `waiting`).
+- `scrobble:append` — uma entrada nova do log de scrobbles de quem envia (seção 3,
+  representação "de rede", com `recording_ref` e `header` do `p2panda-core`), para quem
   estiver no círculo e tiver aceitado trocar scrobbles.
 - `playlist:ops` / `playlist:fetch` — troca de operações CRDT de uma playlist (resposta
-  ao comando `:fetch`).
-- `circle:ping` — presença/renovação de TTL enquanto dois peers estão em alcance.
+  ao comando `:fetch`), itens como `RecordingRef`.
+- `circle:ping` — presença/renovação de TTL enquanto dois peers estão em alcance; cada
+  `circle:ping` recebido de um peer já no círculo renova o TTL daquela entrada para
+  **24h a partir do momento do ping** (decisão da tarefa 3, seção 3 — TTL padrão de 24h,
+  renovado a cada novo encontro, configurável pelo usuário).
 
 **Por que jam sincroniza controle, não áudio** (reafirmando vision.md): a
 [documentação oficial do Android sobre latência de áudio](https://developer.android.com/ndk/guides/audio/audio-latency)
@@ -333,28 +441,139 @@ ver [Format Shifting](https://clearance-guide.com/blog/format-shifting/)).
 
 ## 7. Decisões vs perguntas em aberto
 
-**Decisões tomadas nesta tarefa:**
+**Decisões tomadas na tarefa 2:**
 - Licença: `ishell-core` inteiro GPL-3.0-or-later; nada existente no `ishell` é
   relicenciado.
 - Repositório dedicado `ishell-core`, consumido por `ishell` e `ishell-android` via git
   + rev fixo.
-- CRDT de sequência (Loro) em vez de merge 3-way manual.
-- Transporte P2P: iroh para conexão, inspiração/possível dependência direta em
-  p2panda-core para o formato de log assinado.
-- Identidade: ULID interno sempre presente; MBID/ISRC/AcoustID anexados quando
-  resolvidos, nunca substituindo o ID interno.
+- CRDT de sequência (Loro) em vez de merge 3-way manual; Automerge como plano B.
+- Transporte P2P: iroh para conexão.
+- Identidade: ULID interno sempre presente (e, correção da tarefa 3, sempre **local** —
+  seção 2); MBID/ISRC/AcoustID anexados quando resolvidos, nunca substituindo o ID
+  interno.
 - Jam sincroniza controle, nunca áudio.
 
-**Perguntas em aberto:**
-1. `p2panda-core` como dependência direta do log de scrobbles/playlist, ou só como
-   referência para um formato próprio mais simples dentro do `ishell-core`?
-2. Loro é novo (1.0 recente) — vale um spike dedicado de avaliação de maturidade antes de
-   comprometer o modelo de playlist a ele, ou seguir direto?
-3. Em `jam with me`, quem controla a fila: só o anfitrião, ou qualquer participante?
-4. O que fazer quando um participante de uma sessão de jam não tem a faixa localmente —
-   pular a pessoa, sugerir um download pela fonte que ela mesma configurou, ou outra
-   opção?
-5. Formato exato (schema/versionamento) do `protocol_version` 1 — este documento propõe
-   os tipos de mensagem, não o schema binário/JSON definitivo.
-6. Chromaprint via o port Rust (`chromaprint-next`) ou via FFI para a lib C oficial —
-   depende de quão madura a alternativa Rust se mostrar num spike real.
+**Decisões tomadas na tarefa 3 (respondem as perguntas em aberto da tarefa 2):**
+1. **`p2panda-core` como dependência direta** do log de scrobbles/operações de playlist,
+   escondida atrás de um trait próprio do `ishell-core` (ex. `SignedLog`), com a versão
+   do `p2panda-core` fixada — ver seção 5.
+2. **Spike de maturidade do Loro é obrigatório**, imediatamente antes da etapa de
+   playlists versionadas do plano (android.md, etapa 6): avaliar bindings uniffi/Android,
+   impacto no tamanho do `.so`, e estabilidade do formato salvo entre versões da lib
+   (dado que isso persiste dados reais do usuário). Automerge continua como plano B se
+   reprovar.
+3. **Em `jam with me`, o anfitrião controla a fila por padrão**; participantes
+   não-anfitriões podem **sugerir** a próxima faixa (`:jam suggest`, mensagem
+   `jam:suggest` — seção 6); o anfitrião pode **liberar o controle para todos**
+   (`jam:policy_change`) e reassumir depois.
+4. **Participante sem a faixa localmente**: fica em estado `waiting` nessa faixa
+   (mensagem `jam:participant_state`), a fila mostra quem está em `waiting`, e esse
+   participante recebe a oferta de baixar pela fonte que ele mesmo configurou. Pular a
+   faixa para todo mundo é uma opção exclusiva do anfitrião. **Nunca transmitir o áudio
+   em si** para "resolver" isso — mesmo princípio da seção 6.
+5. **Schema do protocolo v1: CBOR**, alinhado ao módulo `cbor` que o `p2panda-core` já
+   expõe (seção 5) — decidido na etapa de chaves + pareamento por QR do plano
+   (android.md, etapa 7), não antes (só ali o schema completo dos envelopes de mensagem
+   passa a ser necessário de verdade).
+6. **Chromaprint**: usar o port Rust `chromaprint-next`, mas com um **spike obrigatório
+   na etapa de identidade do plano** (android.md, etapa 4) comparando a saída dele com a
+   do `fpcalc` oficial (lib C) nos mesmos arquivos de teste, validando a promessa de
+   saída bit-idêntica antes de depender dele de verdade.
+
+**Correções estruturais aplicadas na tarefa 3** (não eram perguntas em aberto, eram
+erros a corrigir — ver seções 2, 3, 5 e 6 revisadas): o ULID é sempre local e nunca
+trafega; toda mensagem/CRDT usa a `RecordingRef` portátil; o formato de log do
+`p2panda-core` é `Header`/`seq_num`/`backlink`, não "Bamboo"; eventos assíncronos
+Rust→Kotlin (convites, estado de jam, presença no círculo) usam *callback
+interfaces*/*foreign traits* do uniffi, não polling nem só request/response — ver seção
+8 (nova) para a verificação dessa última correção.
+
+**Perguntas em aberto remanescentes:**
+1. A estratégia exata de guarda da chave Ed25519 no Android (software + wrap por AES do
+   Keystore, dado que Ed25519 nativo do Keystore só chega no Android 13 — seção 8) está
+   descrita como abordagem recomendada, mas ainda não validada num spike real; fica como
+   critério de pronto da etapa 5 do plano (android.md), não uma decisão encerrada.
+2. Se o crypto provider de TLS (seção 9) acabar sendo `ring` em vez do padrão
+   `aws-lc-rs`, isso exige configurar manualmente o `ClientConfig` do `rustls` por baixo
+   do `reqwest` (via `rustls-no-provider` + `use_preconfigured_tls`) — não é um simples
+   flag de feature; o esforço exato disso só fica claro no spike da etapa 1b.
+
+## 8. Verificação das correções estruturais (tarefa 3)
+
+**Eventos Rust→Kotlin via callback interfaces/foreign traits do uniffi**: confirmado na
+própria doc oficial — [Foreign traits — The UniFFI user guide](https://mozilla.github.io/uniffi-rs/latest/foreign_traits.html):
+"UniFFI traits can be implemented by foreign code. This means traits implemented in
+Python/Swift/Kotlin/Ruby, etc. can provide Rust code with capabilities not easily
+implemented in Rust". Na prática: uma trait Rust (ex. `SocialEventSink` com métodos
+`on_invite_received`/`on_jam_state_changed`/`on_circle_ping`) é implementada em Kotlin e
+passada para o `ishell-core` uma vez, na inicialização; o Rust guarda essa implementação
+(como um `Arc<dyn SocialEventSink>`) e chama seus métodos **a qualquer momento**,
+inclusive de dentro de uma task assíncrona reagindo a uma mensagem de rede recebida pelo
+`iroh` — não é preciso o Kotlin ter originado a chamada antes, e não é polling. É
+diferente de um stream/`Flow` nativo (que o uniffi de fato não tem, confirmado na
+tarefa 2) — o lado Kotlin recebe uma chamada de método por evento, não um fluxo
+contínuo — mas resolve exatamente o problema de "como notificar o Kotlin de algo que
+aconteceu dentro do Rust sem ele perguntar primeiro". Limitação documentada: referências
+em parâmetros de métodos de foreign trait não são suportadas (tudo por valor) e métodos
+devem retornar `Result` com um tipo de erro compatível, para lidar com falhas do lado
+estrangeiro — relevante para o desenho da interface, não um bloqueio.
+
+**Android Keystore e Ed25519**: confirmado via fonte oficial AOSP —
+[Hardware-backed Keystore | Android Open Source Project](https://source.android.com/docs/security/features/keystore):
+"Android 13 added v2 of the KeyMint HAL, which adds support for Curve25519 for both
+signing and key agreement" — ou seja, só a partir da API 33 o Android Keystore passa a
+suportar Ed25519/X25519 nativamente (gerado e usado dentro do hardware/TEE). A própria
+página de referência de
+[`KeyProperties`](https://developer.android.com/reference/android/security/keystore/KeyProperties)
+não lista nenhuma constante `KEY_ALGORITHM_ED25519`/`KEY_ALGORITHM_XDH` até a versão
+atual da doc — **não confirmado** exatamente como a API Java expõe esse algoritmo (pode
+ser via nome de algoritmo JCA direto em vez de uma constante dedicada); o fato
+confirmado com certeza, pela doc oficial da AOSP, é a adição de suporte a Curve25519 no
+HAL a partir do Android 13.
+
+Como o `minSdk` proposto é **26** (seção 9 do android.md), a conta Ed25519 (seção 3)
+precisa funcionar também nas versões 26-32, onde o Keystore não guarda esse tipo de
+chave. **Estratégia recomendada** (padrão geral de proteção de segredos no Android, não
+uma receita oficial específica para Ed25519 — marcar como "não confirmado" como
+orientação dedicada do Google para este algoritmo): gerar o par de chaves Ed25519 em
+software, do lado Rust (`ed25519-dalek`), e guardar a chave privada **encriptada** por
+uma chave AES-GCM gerada e nunca exportada do Android Keystore (`KeyProperties.KEY_ALGORITHM_AES`,
+suportado desde a API 23 — bem abaixo do `minSdk` proposto); o blob encriptado fica em
+armazenamento privado do app (não no Keystore, que só guarda a chave AES de embrulho).
+Em API 33+, uma evolução futura (não obrigatória para o MVP) seria migrar para uma
+chave Ed25519 nativa do Keystore, ganhando proteção de hardware/TEE direta — tratado
+como melhoria posterior, não como requisito da etapa 5 do plano. Esta estratégia
+continua sendo uma pergunta em aberto (item 1 acima) até validada num spike real.
+
+## 9. TLS: crypto provider do `rustls`
+
+Confirmado: a partir do **reqwest 0.13.0**, a feature `rustls` passa a selecionar o
+provider **`aws-lc-rs`** por padrão — não `ring` como em versões anteriores (ex.
+["reqwest v0.13.0-rc.1" — discussão oficial do projeto](https://github.com/seanmonstar/reqwest/discussions/2906):
+"In reqwest 0.13, the rustls feature selects the aws-lc-rs crypto provider"). Esse é
+exatamente o par que falhou no Termux: o comentário do próprio ishell em
+`lib/Cargo.toml:65-67` explica que "reqwest's default TLS backend (rustls + aws-lc-rs)
+needs to compile aws-lc-sys's C/assembly, whose build script auto-detects an
+Android-NDK-style layout that Termux's own (non-NDK) clang doesn't follow" — ou seja, o
+problema não é "Android" em geral, é especificamente o clang **não-NDK** do Termux não
+seguir o layout que o script de build do `aws-lc-sys` espera. Isso é uma pista forte
+(não uma garantia) de que, compilando para o NDK real via `cargo-ndk` — que *é* um
+toolchain no layout que esse script procura — `aws-lc-rs` pode simplesmente funcionar
+sem precisar trocar de provider.
+
+**Decisão/critério de pronto (etapa 1b do plano, android.md)**: provar uma das duas
+alternativas compilando limpo contra o NDK real antes de escolher por padrão:
+1. **Preferência inicial**: `aws-lc-rs` (o padrão do `reqwest` 0.13+) compilando direto
+   contra o NDK via `cargo-ndk`, sem workaround. Se funcionar, não há motivo pra trocar
+   de provider — mantém o caminho padrão do ecossistema.
+2. **Alternativa, se (1) falhar**: usar o feature `rustls-no-provider` do `reqwest` +
+   depender diretamente do `rustls` com o provider `ring` (build em C puro via `cc`, sem
+   CMake, sem a detecção de layout NDK que quebra no Termux), instalando esse
+   `CryptoProvider` manualmente como padrão do processo antes de qualquer chamada HTTP.
+   Isso não é um simples flag de feature — exige código de inicialização explícito (ver
+   pergunta em aberto 2 acima).
+
+Fontes: [reqwest v0.13.0-rc.1 — discussão oficial](https://github.com/seanmonstar/reqwest/discussions/2906);
+[reqwest#3068 — feat: add rustls Ring provider feature](https://github.com/seanmonstar/reqwest/pull/3068);
+comentário do próprio `ishell` em `lib/Cargo.toml:65-67`, `playback/Cargo.toml:57-62`,
+`tui/Cargo.toml:71-73`.
