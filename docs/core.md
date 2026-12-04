@@ -23,12 +23,20 @@ Estrutura proposta do workspace `ishell-core`:
 ishell-core/
 ├── core/            # lógica pura: identidade, modelo de dados, CRDT de playlist, protocolo — sem FFI
 ├── core-ffi/         # wrapper uniffi fino sobre core/, só para consumo via cargo-ndk no Android
+├── config/            # dado declarativo puro compartilhado (ex. modos.toml — ver android.md §6), não lógica
 ├── Cargo.toml        # workspace
 └── LICENSE           # GPL-3.0-or-later (ver seção 1)
 ```
 
 `core-ffi` existe separado de `core` para que o desktop (`ishell`) dependa só de `core`
-sem herdar `uniffi` como dependência — `uniffi` só importa pro lado Android.
+sem herdar `uniffi` como dependência — `uniffi` só importa pro lado Android. `config/`
+guarda dado puro (sem lógica, sem FFI) consumido por ambos os lados via parser próprio
+— é onde mora, por exemplo, a definição de modos (`ishell`/`player`/`podcast`/`jam`/...)
+proposta em [docs/android.md, seção 6](./android.md#modos-unidade-de-organização-da-ui):
+painéis+prioridade por modo, lida tanto pelo TUI (Rust, via `serde`+`toml`) quanto pelo
+app Android (Kotlin, parser TOML próprio), do mesmo jeito que os temas YAML já são
+copiados do `ishell` para o Android hoje — nenhum dos dois precisa de `uniffi` pra ler
+configuração estática.
 
 **Migração vs relicenciamento (resposta à regra "não relicencie nada que já existe"):**
 mover um arquivo GPLv3 existente do `ishell` (ex. `lib/src/podcast/mod.rs`) para dentro
@@ -118,7 +126,13 @@ Camadas, da mais interna para a mais externa:
    dump público de fingerprints para base local. Isso é
    exatamente o que o [MusicBrainz Picard](https://musicbrainz.org/doc/AcoustID) e o
    beets já fazem (fingerprint → lookup AcoustID → combinar score de fingerprint com
-   metadados para escolher o melhor MBID).
+   metadados para escolher o melhor MBID). **Requisito de produto (tarefa 4)**: como a
+   `user key` passa a ser obrigatória em lookup a partir de 2027 e o rate limit é por
+   chave, o app **deve permitir que cada usuário configure sua própria `user key`** do
+   AcoustID nas configurações (em vez de embutir uma única chave compartilhada por
+   todos os usuários do app, que esgotaria o rate limit rapidinho e colocaria todo
+   mundo sob a mesma conta para fins de limite/bloqueio) — a tela de configuração deve
+   explicar que isso exige o usuário ter (ou criar) uma conta gratuita no acoustid.org.
 4. **Sem match (sem rede, ou sem resultado no AcoustID)**: o ID interno (ULID) já
    resolvido no passo 1 continua sendo a identidade usada — não é "provisório" no sentido
    de precisar ser substituído depois, é a identidade real sempre; o MBID, quando/se
@@ -172,23 +186,33 @@ Camadas, da mais interna para a mais externa:
 (compatível com GPLv3 por linkagem, seção 1), mas **não tem suporte oficial a
 Android/NDK**. Existe um port **pure-Rust** —
 [chromaprint-next](https://github.com/attilagyorffy/chromaprint-next) (MIT, exceto
-módulo de resampling LGPL-2.1-or-later), versão **0.1.0** — que evita FFI com C/NDK
-inteiramente. **Discordância com a correção pedida na tarefa 3**: fui instruído a
-trocar "~2x" por "~4%", citando o README; busquei o README diretamente na fonte
-(`raw.githubusercontent.com/attilagyorffy/chromaprint-next/main/README.md`) e ele diz
-hoje, textualmente, **"About 2x faster than C"** como resumo, com uma tabela de
-*speedup* contra a lib C de referência v1.6.2 que varia com a duração do áudio: 4.1x em
-2s, 2.9x em 10s, 2.1x em 30s, 2.0x em 60s, **1.9x em 120s** (120s de áudio em 9,0ms
-contra 17,4ms da lib C, 589 vs 304 Melem/s). Não encontrei "~4%" em lugar nenhum do
-README atual — mantenho "~2x" (a própria headline do projeto) em vez da correção
-pedida; o número "~4%" pode ter vindo de uma medição antiga de um PR específico
-já superada. Destaco, de qualquer forma, o ponto que o próprio projeto trata como mais
-importante: ele declara e testa **saída bit-idêntica** à implementação C de referência
+módulo de resampling LGPL-2.1-or-later) — que evita FFI com C/NDK inteiramente.
+**Correção da tarefa 4 — duas medições, versões diferentes, sem escolher uma**: a
+versão **0.1.0** publicada no crates.io
+([docs.rs/crate/chromaprint-next/0.1.0](https://docs.rs/crate/chromaprint-next/0.1.0))
+traz o README daquele momento, que diz textualmente: "Faster than C — outperforms the
+C reference library by ~4% (269 vs 258 Melem/s at 120s), even though the C version
+uses Apple's hardware-optimised Accelerate/vDSP for FFT." O README **atual do
+repositório** (`main`, mais novo que a 0.1.0 publicada, portanto não necessariamente já
+refletido em nenhuma versão publicada ainda —
+[raw.githubusercontent.com/attilagyorffy/chromaprint-next/main/README.md](https://raw.githubusercontent.com/attilagyorffy/chromaprint-next/main/README.md))
+diz "About 2x faster than C" como resumo, com uma tabela de *speedup* contra a lib C de
+referência v1.6.2 que varia com a duração do áudio: 4.1x em 2s, 2.9x em 10s, 2.1x em
+30s, 2.0x em 60s, **1.9x em 120s** (120s de áudio em 9,0ms contra 17,4ms da lib C, 589
+vs 304 Melem/s). As duas afirmações são reais, cada uma correta para a versão/momento
+em que foi publicada — não é uma inconsistência a resolver escolhendo uma, é o projeto
+tendo melhorado o desempenho entre a 0.1.0 e o `main` atual (note também que os
+Melem/s absolutos mudaram — 269/258 na 0.1.0 vs 589/304 no `main` —, sugerindo mudança
+de metodologia de benchmark ou hardware entre as duas medições, não só otimização de
+código). Isso reforça, mais do que resolve, a necessidade do spike da seção 7: medir
+a versão que o `ishell-core` vai realmente fixar, não confiar em nenhum README. Destaco,
+de qualquer forma, o ponto que o próprio projeto trata como mais importante em ambas as
+versões: ele declara e testa **saída bit-idêntica** à implementação C de referência
 "across all five algorithm variants" — é essa garantia, não a velocidade, que mais
 importa aqui (interoperabilidade com qualquer sistema, incluindo o próprio AcoustID,
-que já use a lib C original). **Recomendo esse port** por evitar FFI/toolchain C
-duplicado — mas marco como **não confirmado em produção** (projeto novo, versão 0.1.0;
-precisa de validação própria via o spike descrito na seção 7).
+que usa a lib C original). **Recomendo esse port** por evitar FFI/toolchain C
+duplicado — mas marco como **não confirmado em produção** (projeto novo; precisa de
+validação própria via o spike descrito na seção 7).
 
 **Podcasts**: identidade de episódio = `podcast:guid` (feed) + `guid` (item), não ULID
 próprio — o `podcast:guid` já é um

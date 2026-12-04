@@ -299,11 +299,105 @@ Nada de Material padrão: componentes próprios sobre `compose-foundation`
   estado de playback, indicador de shuffle/repeat) em texto monoespaçado denso.
 - **Barra `:` como interação principal**: um campo de texto estilo terminal que abre
   com um toque (ou um gesto, ex. swipe-down a partir do topo) e aceita os mesmos
-  comandos do TUI (`play`, `pause`, `next`, `volume +10`, `shuffle`, `queue`, ...);
-  gestos mapeiam para os mesmos comandos por trás (swipe horizontal = `next`/`previous`,
-  long-press no progresso = `seek`, double-tap = `play`/`pause`) — a barra `:` continua
-  existindo para quem prefere digitar, os gestos não a substituem, só oferecem um
-  atalho.
+  comandos do TUI (`play`, `pause`, `next`, `volume +10`, `shuffle`, `queue`, ...) **e**
+  os comandos de modo/layout (`ishell`, `player`, `podcast`, `player+lyric`, ...) — ver
+  "Modos" abaixo; gestos mapeiam para os mesmos comandos por trás (swipe horizontal
+  dentro de um modo = `next`/`previous` de painel ou de faixa, long-press no progresso =
+  `seek`, double-tap = `play`/`pause`) — a barra `:` continua existindo para quem
+  prefere digitar, os gestos não a substituem, só oferecem um atalho.
+
+### Modos: unidade de organização da UI
+
+Decisão de produto (tarefa 4): o ishell continua organizado em **modos**
+(`ishell`, `player`, `podcast`, `jam`, ...), como no TUI hoje — não telas soltas
+desenhadas uma a uma.
+
+**Modo = conjunto declarativo de painéis com prioridade**, não uma tela desenhada à
+mão. Lendo `apply_layout_command` em `tui/src/ui/components/command_line.rs:245-313`
+do repositório `ishell` e o enum `Panel` em `tui/src/ui/model/mod.rs:79-92`, os
+modos/comandos de hoje já são exatamente isso — um conjunto de painéis (`NowPlaying`, `Playlist`, `Progress`,
+`Lyric`) mais duas flags (`show_sidebar`, `show_visualizer`) mais um eixo de conteúdo
+da sidebar (`MainLayoutMsg::TreeView` vs `Podcast`):
+
+| Modo/token | Painéis | Sidebar | Visualizer | Eixo da sidebar |
+|---|---|---|---|---|
+| `ishell` (reset total) | `Panel::ALL` (NowPlaying+Playlist+Progress+Lyric) | on | on | TreeView (biblioteca) |
+| `podcast` (standalone, não combinável) | `Panel::ALL` | on | on | Podcast (feeds/episódios) |
+| `player` (combinável) | NowPlaying+Progress (+Spacer se sozinho) | — | on | — |
+| `playlist` (combinável) | Playlist | — | — | — |
+| `lyric`/`lyrics` (combinável) | Lyric | — | — | — |
+| `library` (combinável) | — | on | — | — |
+
+No celular, a opção F acrescenta um modo que não existe no TUI hoje: **`jam`**
+(participantes, fila sugerida, controles de anfitrião/sugestão — seção 7 do
+docs/core.md). O arranjo visual (quantos painéis cabem, lado a lado ou um a um) **não**
+faz parte da definição do modo — é decidido pela plataforma a partir do tamanho de
+tela disponível: em retrato no celular, mostra 1-2 painéis pela ordem de prioridade e
+o resto fica a um swipe horizontal (dentro do mesmo modo, não troca de modo); em
+paisagem/tablet, mostra mais painéis lado a lado, respeitando a mesma prioridade. O
+TUI, se um dia adotar a mesma definição, aplicaria o mesmo princípio dentro do que o
+terminal permite (hoje ele já se aproxima disso com o `ORDER` const em
+`command_line.rs:300-313`, só que hardcoded por token, não por uma prioridade
+declarativa reutilizável).
+
+**Onde a definição mora**: um arquivo de dados declarativo (TOML), não código Rust com
+lógica — cada modo é só uma lista ordenada de painéis com prioridade, mais as duas
+flags e o eixo de sidebar quando aplicável. A cópia canônica vive em `ishell-core`
+(consistente com o padrão já estabelecido em [docs/core.md, seção 0](./core.md#0-onde-mora-o-núcleo-compartilhado)
+para o que é compartilhado entre desktop e Android), e cada lado (TUI em Rust, app em
+Kotlin) lê e interpreta esse mesmo arquivo com sua própria lib de parsing TOML — exatamente
+a mesma estratégia de "cópia versionada, parser por plataforma" já decidida para os
+temas YAML (item "Temas" acima), **não** uma chamada via `uniffi`/`core-ffi`. Motivo de
+não passar pela ponte FFI: definição de modo é configuração estática de UI, não lógica
+sensível a bugs/segurança como identidade ou criptografia — forçar uma travessia de
+processo pra isso a cada render seria complexidade sem ganho. Isso implica um PR novo
+no `ishell` (seção 7): adotar esse arquivo compartilhado no lugar do `Panel`/`ORDER`
+hardcoded hoje em `tui/src/ui/model/mod.rs`/`command_line.rs`, sem mudar o
+comportamento visível do TUI.
+
+**Visual de workspace i3/Hyprland**: a barra de status mostra o modo atual numerado e
+nomeado (ex. `1:ishell 2:player 3:podcast 4:jam`), no espírito dos módulos de workspace
+do waybar/polybar. Swipe horizontal na área de conteúdo troca de **modo** (diferente do
+swipe *dentro* de um modo para revelar painéis que não couberam — ver acima); tocar no
+indicador abre a lista/grade de modos disponíveis. Os comandos `:` de layout continuam
+valendo exatamente como hoje, incluindo combinações com `+` (`:player+lyric`): digitar
+um comando que bate com um modo nomeado navega pra aquele modo; uma combinação que não
+bate com nenhum nome vira um arranjo ad-hoc, mostrado no indicador como "custom" (sem
+número fixo) em vez de inventar um workspace numerado para toda combinação possível.
+
+**Modo ≠ sessão**: trocar de modo só muda quais painéis aparecem — nunca para ou
+altera a reprodução, nem uma sessão de `jam` em andamento. O indicador de `jam` (ex.
+`♪ jam: 3` participantes) fica permanente na barra de status **em qualquer modo**, não
+só no modo `jam`; o modo `jam` em si só mostra os painéis detalhados daquela sessão
+(participantes, sugestões, controles) — saído dele, a sessão continua, só os painéis
+ficam escondidos. Isso espelha a independência que já existe entre o estado de
+reprodução (no `MediaSessionService`/`ViewModel`, sobrevivendo a qualquer troca de UI)
+e a composição de tela.
+
+**Android — navegação e ciclo de vida do modo**: o gesto/botão de voltar do sistema
+retorna ao modo `ishell` (o "home" do app); já no `ishell`, voltar sai do app. Tocar na
+notificação de mídia abre o app direto no modo `player`. O modo atual sobrevive a
+rotação de tela e à morte do processo pelo sistema via `SavedStateHandle` — a doc
+oficial confirma que esses valores "persist after the process is killed by the system
+and remain available through the same object"
+([Saved State module for ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate))
+— guardando só o identificador do modo atual (um enum/string pequeno, exatamente o
+tipo de dado leve que esse mecanismo recomenda).
+
+*Navigation Compose vs estado próprio — recomendo estado próprio.* O Navigation
+Compose modela navegação como uma pilha (back stack): "As the user navigates forward
+to new content, it is pushed on top of the stack... When they go back... it is popped
+off" ([doc oficial](https://developer.android.com/guide/navigation/navigation-3/basics)) —
+pensado para navegação hierárquica entre telas-filhas, não para alternar entre
+workspaces paralelos sem relação de hierarquia (modo `player` não é "filho" de modo
+`podcast`). Forçar isso numa `NavController` exigiria manter a pilha artificialmente
+limitada a profundidade 1 só para o botão de voltar sempre cair no `ishell`, anulando a
+vantagem de usar a lib. Recomendo: o modo atual é um valor único (enum) num `ViewModel`
+com `SavedStateHandle`, com o comportamento específico de voltar (→ `ishell`; e dali,
+sair do app) implementado via
+[`BackHandler`](https://developer.android.com/guide/navigation/custom-back) do Compose,
+que intercepta o evento de voltar do sistema para rodar lógica própria em vez de
+depender de uma pilha de destinos.
 - **Temas dos mesmos YAML de `lib/themes`**: o formato (`colors.primary.background/
   foreground`, `colors.cursor`, `colors.normal.{black..white}`,
   `colors.bright.{black..white}`) é um mapa de cores simples — um parser YAML em Kotlin
@@ -321,10 +415,13 @@ fila. A densidade "terminal" (texto pequeno, muita informação por tela) precis
 ajuste deliberado de escala em telas pequenas — tamanho de fonte mínimo legível antes de
 "densidade autêntica".
 
-**Esboço ASCII das telas principais:**
+**Esboço ASCII das telas principais** (agora com o indicador de workspace no topo —
+modos numerados/nomeados, `●` marca o modo atual; `♪jam:N` é o indicador permanente de
+sessão de jam, visível em qualquer modo quando há uma ativa):
 
 ```
-┌─ Retrato: Now Playing ─────────────┐   ┌─ Retrato: Fila ────────────────────┐
+┌─ Retrato, modo "player" ───────────┐   ┌─ Retrato, modo "playlist" ─────────┐
+│ ◂ 1:ishell 2:●player 3:podcast ▸   │   │ ◂ 2:player 3:●playlist 4:jam ▸     │
 │ 00:42 ▮▮ 87% ░shuffle ░repeat       │   │ 00:42 ▮▮ 87%          [queue: 12]  │
 ├─────────────────────────────────────┤   ├─────────────────────────────────────┤
 │                                     │   │ ▸ 1. Song Title — Artist      3:21 │
@@ -343,17 +440,30 @@ ajuste deliberado de escala em telas pequenas — tamanho de fonte mínimo legí
 │ ⏮        ⏯        ⏭      [: cmd]   │
 └─────────────────────────────────────┘
 
-┌─ Paisagem: Now Playing + Fila ─────────────────────────────────────────────┐
-│ 00:42 ▮▮ 87%                                          [queue: 12]          │
-├───────────────────────────┬─────────────────────────────────────────────── ┤
-│   ▓▓▓▓▓▓▓▓▓▓▓▓            │ ▸ 1. Song Title — Artist              3:21      │
-│   ▓▓  capa  ▓▓            │   2. Next Song    — Artist            4:02      │
-│   ▓▓▓▓▓▓▓▓▓▓▓▓            │   3. Another One  — Artist            2:58      │
-│   Song Title / Artist     │   4. ...                                        │
-│   ▂▃▅▇▆▄▂▁ (visualizer)   │                                                 │
-│   ──●──── 1:20 / 3:21     │                                                 │
-│   ⏮  ⏯  ⏭   [: comando]  │                                                 │
-└───────────────────────────┴─────────────────────────────────────────────── ┘
+┌─ Retrato, modo "jam" (sessão ativa, indicador visível mesmo fora deste modo) ──┐
+│ ◂ 3:podcast 4:●jam 5:library ▸                              ♪jam:3 ▮▮        │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ anfitrião: você                              [liberar fila para todos]      │
+│ ▸ você        — tocando                                                     │
+│   @mari       — tocando                                                     │
+│   @duda       — waiting (sem a faixa) [sugerir download]                    │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ sugestões da fila:  "Next Track" — @mari   [aceitar] [recusar]              │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ Song Title — Artist              ──●──────────── 1:20/3:21   [: comando]    │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Paisagem, MESMO modo "player" (mais painéis lado a lado, mesma prioridade) ───────────────┐
+│ ◂ 1:ishell 2:●player 3:podcast 4:jam ▸                                      ♪jam:3 ▮▮      │
+├───────────────────────────┬────────────────────────────────────────────────────────────── ┤
+│   ▓▓▓▓▓▓▓▓▓▓▓▓            │ ▸ 1. Song Title — Artist              3:21      (fila — cabe   │
+│   ▓▓  capa  ▓▓            │   2. Next Song    — Artist            4:02       por ter mais  │
+│   ▓▓▓▓▓▓▓▓▓▓▓▓            │   3. Another One  — Artist            2:58       largura; em   │
+│   Song Title / Artist     │   4. ...                                        retrato ficaria│
+│   ▂▃▅▇▆▄▂▁ (visualizer)   │                                                  a um swipe)   │
+│   ──●──── 1:20 / 3:21     │                                                                │
+│   ⏮  ⏯  ⏭   [: comando]  │                                                                │
+└───────────────────────────┴────────────────────────────────────────────────────────────── ┘
 ```
 
 ## 7. Relação entre os repositórios
@@ -547,51 +657,74 @@ ishell-android/
 
 **Etapa 2 — Player utilizável**, repositório `ishell-android`. Objetivo: biblioteca
 local via `MediaStore`/SAF (seção 8), fila/playlist reordenável (tela, não CRDT ainda —
-isso vem na etapa 6), a barra `:` com os comandos já existentes no TUI (`play`, `pause`,
-`stop`, `next`, `previous`, `shuffle`, `repeat`, `volume`, `queue` — seção 3) + gestos
-equivalentes, sync de temas (`lib/themes` do `ishell`, cópia versionada) e a primeira
-passada do sistema de design "ricing" (painéis com borda/gap, fonte monoespaçada,
-paleta vinda do tema — seção 6). Como testar: `./gradlew testDebugUnitTest` (parser de
-comandos, parser de tema); manual no celular: importar a biblioteca local, montar uma
-fila, usar a barra `:` para todos os comandos do inventário da seção 3, trocar entre
-2-3 temas, girar a tela, testar com Bluetooth e em modo Doze/battery saver real (esta é
-a etapa onde o hardening de foreground service do Android 14+ citado na seção 8 é
-testado de fato, não um item isolado). Critério de pronto: biblioteca, fila, barra `:`
-e troca de tema funcionam juntos; reprodução sobrevive a Doze e a troca de dispositivo
-de áudio. Risco: médio — é a primeira etapa que integra várias peças (áudio + storage +
-UI + persistência de tema) ao mesmo tempo.
+isso vem na etapa 6), **o sistema de modos** (seção 6 — arquivo TOML declarativo de
+painéis+prioridade, modos `ishell`/`player`/`playlist`/`lyric`/`library` do TUI hoje,
+indicador de workspace na barra de status, swipe entre modos e entre painéis que não
+couberam, `BackHandler` + `SavedStateHandle` para o modo sobreviver a rotação/morte de
+processo), a barra `:` com os comandos já existentes no TUI (`play`, `pause`, `stop`,
+`next`, `previous`, `shuffle`, `repeat`, `volume`, `queue`, mais os comandos de
+modo/layout — seção 3) + gestos equivalentes, sync de temas (`lib/themes` do `ishell`,
+cópia versionada) e a primeira passada do sistema de design "ricing" (painéis com
+borda/gap, fonte monoespaçada, paleta vinda do tema — seção 6). Como testar:
+`./gradlew testDebugUnitTest` (parser de comandos, parser de tema, parser do arquivo
+de modos); manual no celular: importar a biblioteca local, montar uma fila, usar a
+barra `:` para todos os comandos do inventário da seção 3 (incluindo troca de modo e
+combinações com `+`), trocar entre 2-3 temas, girar a tela e confirmar que o modo atual
+não muda, forçar o sistema a matar o processo em segundo plano e reabrir confirmando
+que o modo é restaurado, testar o gesto de voltar (→ `ishell`, depois sai do app),
+testar com Bluetooth e em modo Doze/battery saver real (esta é a etapa onde o
+hardening de foreground service do Android 14+ citado na seção 8 é testado de fato,
+não um item isolado). Critério de pronto: biblioteca, fila, modos, barra `:` e troca de
+tema funcionam juntos; modo atual sobrevive a rotação e a morte de processo; reprodução
+sobrevive a Doze e a troca de dispositivo de áudio. Risco: médio — é a primeira etapa
+que integra várias peças (áudio + storage + UI + modos + persistência de tema) ao
+mesmo tempo.
 
-**Etapa 3 — Podcasts**, repositório `ishell-android` (lendo feeds/OPML ainda sem
-depender do `ishell-core` — isso migra para `ishell-core` só na etapa 4, quando a
-identidade de episódio existir). Objetivo: assinar feeds RSS, listar episódios,
-importar/exportar OPML, baixar enclosures (persistência local no sandbox do app,
-SAF opcional para exportar — seção 8), fila de podcast separada da fila de música.
-Como testar: `./gradlew testDebugUnitTest` (parsing de RSS/OPML contra feeds reais de
-teste). Como testar no celular: assinar um feed real, baixar um episódio, tocar
-offline, importar um OPML com várias assinaturas. Critério de pronto: um episódio
-baixado toca sem rede; um OPML real importa todas as assinaturas. Risco: baixo-médio.
+**Etapa 3 — Podcasts**, repositórios `ishell-core` + `ishell-android`. **Correção da
+tarefa 4**: não escrever parsing de RSS/OPML em Kotlin para migrar depois — a ponte
+`cargo-ndk`/`uniffi` já existe e foi provada desde a etapa 1b, então não há motivo pra
+implementar duas vezes a mesma lógica. Objetivo: migrar `lib/src/podcast/` (GPLv3,
+herdado do shellcaster) do `ishell` para um módulo do `ishell-core` desde o início —
+isso é **migração**, não relicenciamento (ambos já são GPLv3-or-later, ver
+[docs/core.md, seção 0](./core.md#0-onde-mora-o-núcleo-compartilhado)); calcular
+`podcast:guid` (UUIDv5 da URL do feed, spec oficial do Podcasting 2.0) **já nesta
+etapa** — ele não depende da camada de identidade de música (fingerprint/AcoustID/
+MBID da etapa 4), é só um hash determinístico da URL do feed, calculável
+independentemente; expor assinatura de feeds, listagem de episódios e import/export
+de OPML via `core-ffi`, consumido por `ishell-android` pela mesma ponte da etapa 1b.
+Downloads de enclosure ficam no lado Kotlin (persistência local no sandbox do app, SAF
+opcional para exportar — seção 8), por ser I/O de arquivo puro sem motivo pra passar
+pelo Rust. Como testar: `cargo test` do parsing de RSS/OPML migrado contra feeds reais
+de teste, e da geração de `podcast:guid` contra vetores de teste da spec oficial;
+`./gradlew connectedAndroidTest` chamando as funções reais via `core-ffi`. Como testar
+no celular: assinar um feed real, baixar um episódio, tocar offline, importar um OPML
+com várias assinaturas. Critério de pronto: um episódio baixado toca sem rede; um OPML
+real importa todas as assinaturas; `podcast:guid` calculado bate com o valor esperado
+pela spec. Risco: baixo-médio — o parsing em si já existe e funciona no `ishell`, o
+trabalho novo é empacotar para `cargo-ndk`/`uniffi`, caminho já provado na etapa 1b.
 
 **Etapa 4 — Camada de identidade**, repositório `ishell-core`. Objetivo: modelo
-`Recording`/`File`/`Episode` (seção 3 do core.md), ID interno (ULID) sempre presente e
-**local** (nunca trafega em mensagem nenhuma — ver correção da seção 2/3/6 do core.md),
-fingerprint Chromaprint opcional + lookup AcoustID opcional (anexando MBID quando
-resolvido, nunca substituindo o ID interno), `podcast:guid`+`guid` para episódios, e a
-**referência de gravação portátil** (MBID, senão fingerprint+duração, senão metadados
-normalizados — core.md seção 2) usada em qualquer troca entre aparelhos/contas.
+`Recording`/`File` para **música** (`Episode`/`podcast:guid` já ficaram prontos na
+etapa 3 — correção da tarefa 4: esta etapa não "migra podcasts" de novo, foca só na
+identidade de gravações musicais), ID interno (ULID) sempre presente e **local** (nunca
+trafega em mensagem nenhuma — ver correção da seção 2/3/6 do core.md), fingerprint
+Chromaprint opcional + lookup AcoustID opcional (anexando MBID quando resolvido, nunca
+substituindo o ID interno; e permitindo ao usuário configurar sua própria `user key`
+do AcoustID nas configurações — core.md seção 2), e a **referência de gravação
+portátil** (MBID, senão fingerprint+duração, senão metadados normalizados — core.md
+seção 2) usada em qualquer troca entre aparelhos/contas.
 **Spike obrigatório incluído nesta etapa (decisão da tarefa 3):** comparar a saída do
 `chromaprint-next` com a do `fpcalc` oficial (lib C) nos mesmos arquivos de teste, para
 validar a promessa de saída bit-idêntica antes de depender dele. Como testar:
-`cargo test` cobrindo resolução com/sem rede (mockando o AcoustID), geração de
-`podcast:guid` contra vetores de teste da spec oficial, e o spike de comparação
-`chromaprint-next` vs `fpcalc`. Como testar no celular: nenhum teste manual de UI ainda
+`cargo test` cobrindo resolução com/sem rede (mockando o AcoustID) e o spike de
+comparação `chromaprint-next` vs `fpcalc`. Como testar no celular: nenhum teste manual de UI ainda
 necessário — só confirmar via `core-ffi`/teste instrumentado que uma chamada real de
 `ishell-android` recebe um `Recording` com ID interno estável. **Critério de pronto
 (ampliado na tarefa 3):** dois arquivos idênticos (hash igual) resolvem para o mesmo
 `Recording.id`; **e** o mesmo som obtido de fontes diferentes (ex. um rip de um
 YouTube e um FLAC do mesmo álbum) resolve para a mesma referência de gravação
 portátil, com e sem rede disponível (com rede: via MBID/AcoustID; sem rede: via
-similaridade de fingerprint — ver core.md seção 2 revisada); um episódio de podcast
-resolve para o `podcast:guid` esperado. Risco: médio-alto — soma o risco original
+similaridade de fingerprint — ver core.md seção 2 revisada). Risco: médio-alto — soma o risco original
 (integração com AcoustID) ao risco novo de validar similaridade de fingerprint sem
 rede, que é lógica própria do projeto, sem prior art direto (core.md seção 2).
 
@@ -605,9 +738,22 @@ local (mais ouvidas, histórico) migrando o schema de `new_database`. Como testa
 `cargo test` contra o encadeamento de hash do log e a assinatura; unitário Kotlin
 chamando a query real via `core-ffi`. Como testar no celular: tocar algumas faixas no
 app das etapas 1-2 e confirmar que aparecem num histórico simples, assinado pela conta
-recém-criada. Critério de pronto: histórico persiste entre reinícios do app; a chave
-Ed25519 sobrevive a reinstalar o app só se o backup do Keystore permitir (documentar o
-comportamento esperado). Risco: médio. *(Opcional, não bloqueante: um PR espelho no
+recém-criada; desinstalar e reinstalar o app e confirmar que a conta (chave) **não**
+sobrevive sem um backup exportado manualmente (ver correção abaixo). **Critério de
+pronto (correção da tarefa 4):** histórico persiste entre reinícios do app; confirmado
+— não presumido — que a chave Ed25519 é **sempre perdida** ao desinstalar o app, sem
+exceção: chaves do Android Keystore são removidas quando o app é desinstalado
+(confirmado pela própria doc oficial de Restore Credentials, que usa o mesmo
+mecanismo: "Restore keys are deleted on the device when the user uninstalls your
+app" — [Restore Credentials | Android Developers](https://developer.android.com/identity/sign-in/restore-credentials-implementation-common))
+e **nunca entram no Auto Backup**: a [doc oficial do Auto Backup](https://developer.android.com/identity/data/autobackup)
+só cobre arquivos/SharedPreferences/banco de dados nos diretórios do app — material de
+Keystore nunca é um arquivo nesses diretórios, já que "key material never enters the
+application process" ([Android Keystore system](https://developer.android.com/privacy-and-security/keystore)).
+Como a conta **é** a chave, perdê-la sem backup não é um detalhe — é perder a
+identidade toda (ver vision.md). Por isso, a partir desta etapa, **nenhum recurso
+social pode ser liberado** antes do mecanismo de backup/recuperação da etapa 7 estar
+pronto. Risco: médio. *(Opcional, não bloqueante: um PR espelho no
 `ishell` trocando `lib/src/new_database` por uma dependência do `ishell-core`, sem
 mudar comportamento do desktop — pode esperar a API do `ishell-core` estabilizar.)*
 
@@ -630,18 +776,35 @@ correto. Risco: médio. *(Pode também ganhar um espelho dos mesmos comandos na 
 do `tui/src/ui/components/command_line.rs` do `ishell` desktop — PR separado e
 opcional, não bloqueante para o Android.)*
 
-**Etapa 7 — Chaves + pareamento por QR**, repositórios `ishell-core` +
-`ishell-android`. A chave Ed25519 já existe desde a etapa 5 — esta etapa é sobre
-**pareamento**, não geração de chave. Objetivo: geração/leitura de QR contendo chave
-pública + endereço iroh, handshake inicial de conexão via iroh, e a decisão do
-**schema do protocolo v1** (CBOR, alinhado ao `p2panda-core` — ver core.md seção 6
-revisada e justificativa). Como testar: `cargo test` da geração/verificação de
-assinatura e do (de)serializador CBOR dos envelopes de mensagem; manual no celular
-(dois aparelhos reais, não emulador — QR e câmera): aparelho A mostra o QR, aparelho B
-escaneia, os dois confirmam o `account_id` um do outro na tela. Critério de pronto:
-dois aparelhos reais trocam e confirmam identidade via QR, usando o schema CBOR
-decidido. Risco: médio-alto — primeira vez abrindo uma conexão P2P real (iroh) entre
-dois aparelhos físicos.
+**Etapa 7 — Chaves, backup/recuperação e pareamento por QR**, repositórios
+`ishell-core` + `ishell-android`. A chave Ed25519 já existe desde a etapa 5 — esta
+etapa é sobre **pareamento** e, obrigatoriamente antes de qualquer etapa social
+seguinte, sobre **backup/recuperação da conta** (correção da tarefa 4 — como a
+etapa 5 já estabeleceu que a chave é sempre perdida ao desinstalar sem backup, e a
+conta *é* a chave, nenhum recurso social pode liberar sem isto pronto, no máximo
+aqui). **Mecanismo recomendado**: frase de recuperação (mnemônico, estilo BIP39) de
+24 palavras derivada da seed de 32 bytes do par Ed25519, mostrada uma vez na criação
+da conta — precedente direto: o [Session Messenger](https://docs.getsession.org/session-network/session-protocol/account-restoration)
+(também sem servidor central, conta = par de chaves) usa exatamente esse padrão,
+gerando 16 bytes de entropia codificados num mnemônico de 13 palavras para recuperar
+a identidade em outro aparelho. Oferecer, como opção secundária, exportação de um
+arquivo encriptado por senha (AES-GCM, chave derivada da senha via uma KDF como
+Argon2) para quem preferir guardar um arquivo em vez de uma frase em papel. Objetivo
+adicional: geração/leitura de QR contendo chave pública + endereço iroh, handshake
+inicial de conexão via iroh, e a decisão do **schema do protocolo v1** (CBOR,
+alinhado ao `p2panda-core` — ver core.md seção 6 revisada e justificativa). Como
+testar: `cargo test` da geração/verificação de assinatura, da derivação determinística
+do mnemônico (mesma seed → mesmo mnemônico → mesma chave recuperada) e do
+(de)serializador CBOR dos envelopes de mensagem; manual no celular: anotar a frase de
+recuperação de uma conta, desinstalar o app, reinstalar, recuperar a conta pela frase
+e confirmar que o `account_id` é idêntico ao de antes; em dois aparelhos reais (QR e
+câmera): aparelho A mostra o QR, aparelho B escaneia, os dois confirmam o
+`account_id` um do outro na tela. Critério de pronto: conta recuperável só pela frase
+de recuperação, sem depender do Keystore/backup do sistema; dois aparelhos reais
+trocam e confirmam identidade via QR, usando o schema CBOR decidido. Risco:
+médio-alto — primeira vez abrindo uma conexão P2P real (iroh) entre dois aparelhos
+físicos, mais a UX sensível de mostrar/confirmar uma frase de recuperação sem
+perder o usuário no processo.
 
 **Etapa 8 — fastdream**, repositórios `ishell-core` + `ishell-android`. Objetivo:
 mensagens `invite:fastdream`/`accept`/`decline` + `fastdream:summary` (seção 6 do
@@ -751,14 +914,50 @@ texto completo de cada uma):**
 14. Schema do protocolo v1: CBOR, alinhado ao `p2panda-core`, decidido na etapa 7
     (chaves + QR).
 
+**Decisões tomadas (tarefa 4):**
+
+15. **Modos como abstração de UI** (seção 6): modo = conjunto declarativo de
+    painéis+prioridade, não tela desenhada à mão; definição canônica num arquivo TOML
+    em `ishell-core/config/` (dado puro, sem FFI), lido por TUI e Android cada um com
+    seu próprio parser — mesma estratégia já usada para os temas YAML. Indicador de
+    workspace na barra de status (numerado/nomeado, i3/Hyprland), swipe troca de modo,
+    comandos `:` continuam valendo. Estado próprio (`ViewModel`+`SavedStateHandle`) em
+    vez de Navigation Compose, com `BackHandler` para a regra "voltar → `ishell` →
+    sair" — justificativa completa na seção 6.
+16. **Etapa 3 (podcasts) migra `lib/src/podcast/` do `ishell` para o `ishell-core`
+    desde o início** (não escreve parsing em Kotlin para substituir depois); `podcast:guid`
+    calculado já nesta etapa, sem depender da camada de identidade (etapa 4). Etapa 4
+    não "migra podcasts" de novo, foca só em identidade musical.
+17. **Chaves do Android Keystore são removidas ao desinstalar e nunca entram em backup
+    automático** (confirmado com doc oficial — seção 7, etapa 5) — isso deixou de ser
+    hipótese ("só se o backup permitir") e passou a critério de pronto confirmado.
+    Nenhum recurso social é liberado antes do mecanismo de backup/recuperação da etapa
+    7 existir.
+18. **Backup/recuperação de conta**: frase de recuperação (mnemônico de 24 palavras
+    derivado da seed Ed25519) como mecanismo primário, exportação por senha como
+    secundário — decidido e justificado na etapa 7 (precedente: Session Messenger).
+19. **AcoustID**: mantida a exigência de `user key` a partir de 2027 com a citação
+    literal do webservice oficial (não removida); o app deve permitir ao usuário
+    configurar sua própria `user key` nas configurações, em vez de embutir uma chave
+    compartilhada.
+20. **chromaprint-next**: as duas medições de velocidade (0.1.0 publicada: ~4%, 269 vs
+    258 Melem/s; `main` atual, não publicada: ~2x, tabela 4.1x-1.9x) são citadas lado a
+    lado, sem escolher uma — são versões diferentes do projeto, não uma contradição a
+    resolver; a versão real a confiar é a que o spike da etapa 4 medir.
+
 **Perguntas em aberto remanescentes (ver também
 [docs/core.md, seção 7](./core.md#7-decisões-vs-perguntas-em-aberto)):**
 
-1. Estratégia de guarda da chave Ed25519 no Android (software + wrap por AES do
-   Keystore — seção 7, item 4 revisado) ainda não validada num spike real; critério de
-   pronto da etapa 5.
+1. Estratégia de **guarda do dia a dia** da chave Ed25519 no Android (software + wrap
+   por AES do Keystore — seção 7, item 4 revisado) ainda não validada num spike real;
+   critério de pronto da etapa 5. (Diferente da pergunta de **backup/recuperação**,
+   já decidida no item 18 acima — uma é "onde a chave mora no aparelho", a outra é "o
+   que fazer se o aparelho sumir".)
 2. Crypto provider de TLS (`aws-lc-rs` provado contra o NDK, ou migração manual para
    `ring`) — critério de pronto da etapa 1b (seção 7, item 5 revisado).
+3. Formato exato do arquivo TOML de modos (nomes de campo, como representar
+   prioridade — número inteiro? ordem na lista?) — a ser definido junto da
+   implementação da etapa 2, não travado neste documento.
 
 ## 11. Fontes
 
@@ -787,3 +986,11 @@ texto completo de cada uma):**
 - AntennaPod: [github.com/AntennaPod/AntennaPod](https://github.com/AntennaPod/AntennaPod)
 - youtubedl-android: [github.com/yausername/youtubedl-android](https://github.com/yausername/youtubedl-android); uso pelo Seal: [github.com/JunkFood02/Seal](https://github.com/JunkFood02/Seal), [releases](https://github.com/JunkFood02/Seal/releases)
 - Repositório ishell (referência, branch `main`): [github.com/2gab/ishell](https://github.com/2gab/ishell)
+- `SavedStateHandle` sobrevive à morte do processo: [Saved State module for ViewModel](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate)
+- Modelo de back stack do Navigation Compose: [Navigation 3 — Basics](https://developer.android.com/guide/navigation/navigation-3/basics)
+- `BackHandler`/navegação de volta customizada: [Provide custom back navigation](https://developer.android.com/guide/navigation/custom-back)
+- Auto Backup for Apps (domínios cobertos, Keystore não é um deles): [developer.android.com/identity/data/autobackup](https://developer.android.com/identity/data/autobackup)
+- Chaves do Keystore nunca saem do processo do sistema: [Android Keystore system](https://developer.android.com/privacy-and-security/keystore)
+- Chaves do Keystore são removidas ao desinstalar o app: [Restore Credentials | Android Developers](https://developer.android.com/identity/sign-in/restore-credentials-implementation-common)
+- Precedente de frase de recuperação para identidade P2P sem servidor: [Session Protocol — Account restoration](https://docs.getsession.org/session-network/session-protocol/account-restoration)
+- `chromaprint-next` 0.1.0 publicada: [docs.rs/crate/chromaprint-next/0.1.0](https://docs.rs/crate/chromaprint-next/0.1.0); README atual do repositório: [raw.githubusercontent.com/attilagyorffy/chromaprint-next/main/README.md](https://raw.githubusercontent.com/attilagyorffy/chromaprint-next/main/README.md)

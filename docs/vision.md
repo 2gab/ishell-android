@@ -82,6 +82,24 @@ Princípios, nesta ordem de prioridade:
    não é, ela mesma, uma exclusão de dados. A UI do convite avisa **antes do aceite**
    que cópias já enviadas não podem ser apagadas remotamente por quem as enviou
    (mesmo princípio do Art. 18 da LGPD aplicado abaixo).
+9. **A conta é a chave — sem backup, ela é perdida para sempre, sem recurso.**
+   (decisão, tarefa 4): no Android, as chaves do Keystore são removidas quando o app é
+   desinstalado e nunca entram em nenhum backup automático do sistema (ver
+   [docs/android.md, etapa 5](./android.md), com citações oficiais). Como a identidade
+   do usuário no ishell **é** o par de chaves Ed25519 (não um nome de usuário/senha
+   recuperável por e-mail, porque não há servidor para isso), perder a chave sem um
+   backup próprio significa perder, de forma **irrecuperável**: o acesso à própria
+   conta (um reinstall sem backup cria uma conta nova, irreconhecível pelos antigos
+   contatos); todo o círculo social e as relações de confiança nele (quem fixou/foi
+   fixado por você deixa de reconhecer a conta nova); a autoria das playlists e do log
+   de scrobbles já assinados por aquela chave (o histórico local pode ser reexportado
+   manualmente, mas a *assinatura*/autoria ligada à identidade antiga não é
+   recuperável); qualquer sessão de jam ou convite pendente. **Decisão (tarefa 4)**: o
+   app oferece, na criação da conta, uma frase de recuperação (mnemônico de 24
+   palavras derivado da seed da chave) como mecanismo primário, mais exportação de um
+   arquivo encriptado por senha como opção secundária — ver
+   [docs/android.md, etapa 7](./android.md) para a justificativa técnica e o precedente
+   (Session Messenger). Nenhum recurso social é liberado antes desse mecanismo existir.
 
 **LGPD (Lei nº 13.709/2018) — princípios aplicáveis, análise geral, não parecer
 jurídico:** como o ishell não tem servidor central, cada usuário é, na prática, quem
