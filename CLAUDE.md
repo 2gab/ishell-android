@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # CLAUDE.md — regras de trabalho neste repositório
 
 ## Git e fluxo de PR
@@ -22,11 +23,15 @@
 
 - Todo arquivo novo leva o cabeçalho `SPDX-License-Identifier: GPL-3.0-or-later`
   nas primeiras linhas (comentário no formato da linguagem do arquivo).
-- Este repositório é GPL-3.0-or-later. Migrar código GPLv3 de outro
-  repositório do projeto (`ishell`, `ishell-core`) para aqui não é
-  relicenciamento. Se aparecer código com licença permissiva incompatível
-  (ex. MIT sem GPL ao redor) sendo tratado como se já fosse GPLv3, parar e
-  perguntar antes de assumir.
+- O ishell desktop é fork do termusic e é majoritariamente MIT (exceção:
+  `lib/src/podcast/mod.rs`, GPLv3). Código MIT trazido de lá pode ser
+  incorporado: o arquivo mantém o aviso de copyright original e
+  `SPDX-License-Identifier: MIT` (ou `MIT AND GPL-3.0-or-later` se for
+  modificado aqui de forma substancial), e nunca é relicenciado
+  silenciosamente. Em caso de dúvida sobre a origem ou licença de um trecho,
+  parar e perguntar.
+- O script de SPDX aceita qualquer identificador; a regra GPL-3.0-or-later
+  vale para arquivos novos.
 - `scripts/check-spdx.sh` roda no CI e falha se faltar o cabeçalho em `.kt`,
   `.kts`, `.java`, `.rs`, `.sh` ou `.xml` versionado (exceto `build/` e gerados).
 - Imagens de referência de terceiros (moodboards, prints de outros apps) nunca
@@ -66,8 +71,10 @@ paisagem (`adb exec-out screencap`), listando os caminhos dos arquivos gerados.
 - `minSdk` 26 / `targetSdk` 37 (`compileSdk` 37.2) — não baixar sem motivo.
 - ABIs: só `arm64-v8a` em build publicado; `x86_64` é só para
   debug/emulador, nunca publicado; `armeabi-v7a` fora.
-- Núcleo Rust (`ishell-core`), quando consumido, é dependência Cargo por git
-  com `rev` fixo — nunca uma branch móvel.
+- O ishell-core entra como git submodule em `third_party/ishell-core`,
+  fixado num commit (nunca branch móvel), compilado com `cargo-ndk` por uma
+  task do Gradle; para desenvolvimento local, `ishell.core.dir` no
+  `local.properties` aponta para outro checkout.
 - Sem telemetria; descoberta por proximidade desligada por padrão; tema
   padrão `ishell`; visualizador só processa PCM enquanto está visível na tela
   (bateria).
