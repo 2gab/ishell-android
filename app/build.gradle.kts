@@ -45,6 +45,7 @@ android {
 
 dependencies {
     implementation(project(":core-player"))
+    implementation(project(":core-ffi"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
