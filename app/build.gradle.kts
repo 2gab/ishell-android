@@ -21,6 +21,14 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0-spike"
+        // Without this, JNA's @aar pulls in libjnidispatch.so for every ABI
+        // it ships (armeabi, armeabi-v7a, mips, mips64, x86 included) and
+        // AGP packages all of them — ABIs docs/android.md never asks this
+        // app to support. :core-ffi's cargo-ndk task only ever builds
+        // arm64-v8a and x86_64, so packaging is capped to match.
+        ndk {
+            abiFilters += setOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {
