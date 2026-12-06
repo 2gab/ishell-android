@@ -1,0 +1,66 @@
+# CLAUDE.md — regras de trabalho neste repositório
+
+## Git e fluxo de PR
+
+- Nunca commitar direto na `main`. Um branch por tarefa, prefixado por
+  `feat/`, `fix/`, `docs/` ou `chore/`.
+- Commits em [Conventional Commits](https://www.conventionalcommits.org/), em inglês.
+- Nunca dar `git push`, abrir PR ou fazer merge sozinho. Ao terminar uma tarefa:
+  escrever o corpo do PR em `/tmp/pr-<branch>.md` (seções "O que mudou" e "Como
+  testar", com comandos e passos) e entregar ao usuário os comandos prontos para
+  ele rodar:
+  ```
+  git push -u origin <branch>
+  gh pr create --base main --title "..." --body-file /tmp/pr-<branch>.md
+  ```
+- Subagentes só leem. Nenhum subagente escreve arquivo, commita ou dá push —
+  isso é feito sempre pelo agente principal.
+- Arquivos untracked que não pertencem à tarefa atual (ex. material de outra
+  tarefa em progresso) não são adicionados, movidos nem apagados.
+
+## Licença
+
+- Todo arquivo novo leva o cabeçalho `SPDX-License-Identifier: GPL-3.0-or-later`
+  nas primeiras linhas (comentário no formato da linguagem do arquivo).
+- Este repositório é GPL-3.0-or-later. Migrar código GPLv3 de outro
+  repositório do projeto (`ishell`, `ishell-core`) para aqui não é
+  relicenciamento. Se aparecer código com licença permissiva incompatível
+  (ex. MIT sem GPL ao redor) sendo tratado como se já fosse GPLv3, parar e
+  perguntar antes de assumir.
+- `scripts/check-spdx.sh` roda no CI e falha se faltar o cabeçalho em `.kt`,
+  `.kts`, `.java`, `.rs`, `.sh` ou `.xml` versionado (exceto `build/` e gerados).
+- Imagens de referência de terceiros (moodboards, prints de outros apps) nunca
+  entram no repositório.
+
+## Ambiente
+
+- Android SDK em `~/android-sdk`.
+- O Gradle roda com o JDK 27 instalado no sistema; o projeto usa toolchain
+  Java 17 (resolvido via plugin `foojay-resolver-convention`, ver
+  `settings.gradle.kts`) para compilar/testar.
+- Emulador padrão: `emulator-5554` (API 36, x86_64).
+- `local.properties` nunca é commitado (já no `.gitignore`).
+- Não instalar nada no sistema (`pacman`, `sdkmanager`, `rustup`,
+  `cargo install`, etc.) sem perguntar antes.
+
+## Verificação obrigatória antes de dizer que terminou
+
+```
+./gradlew assembleDebug testDebugUnitTest lint
+```
+
+Se a tarefa mexeu em UI: instalar no emulador e tirar screenshots em retrato e
+paisagem (`adb exec-out screencap`), listando os caminhos dos arquivos gerados.
+
+## Outras regras inferidas dos docs (`docs/android.md`, `docs/vision.md`, `docs/core.md`)
+
+- `minSdk` 26 / `targetSdk` 37 (`compileSdk` 37.2) — não baixar sem motivo.
+- ABIs: só `arm64-v8a` em build publicado; `x86_64` é só para
+  debug/emulador, nunca publicado; `armeabi-v7a` fora.
+- Núcleo Rust (`ishell-core`), quando consumido, é dependência Cargo por git
+  com `rev` fixo — nunca uma branch móvel.
+- Sem telemetria; descoberta por proximidade desligada por padrão; tema
+  padrão `ishell`; visualizador só processa PCM enquanto está visível na tela
+  (bateria).
+- `jam with me` sincroniza controle, nunca áudio; nenhum recurso social
+  compartilha histórico bruto, só resumos agregados ou estado de sessão.
