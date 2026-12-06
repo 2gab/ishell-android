@@ -59,12 +59,21 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus = */ true,
             )
+            // Default is false: without this, unplugging a wired/Bluetooth headset would
+            // keep playing out loud on the speaker instead of pausing (review item #1).
+            .setHandleAudioBecomingNoisy(true)
+            // Already the Builder's default (WAKE_MODE_LOCAL, unless a stuck...DetectionTimeoutMs
+            // is MAX_VALUE, which none of ours are — confirmed against the Media3 1.11.1 docs,
+            // see the PR description) — set explicitly so screen-off background playback (review
+            // item #2) doesn't depend on relying on an implicit default. Requires WAKE_LOCK,
+            // declared in this module's manifest.
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
         player.addListener(
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (isPlaying) visualizerPipeline.start() else visualizerPipeline.stop()
+                    visualizerPipeline.setPlaying(isPlaying)
                 }
             },
         )
@@ -75,7 +84,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
 
     override fun onDestroy() {
-        visualizerPipeline.stop()
+        visualizerPipeline.shutdown()
         mediaSession.release()
         player.release()
         serviceScope.cancel()

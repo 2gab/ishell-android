@@ -2,52 +2,31 @@
 
 package com.ishell.player
 
-import kotlin.math.min
-
 /**
- * Accumulates a sliding window of mono PCM samples and turns it into
- * dB-scaled bars via windowed FFT. Not thread-safe by itself; callers must
- * confine calls to a single thread/coroutine (see [VisualizerPipeline]).
+ * Turns a fixed-size, contiguous snapshot of mono PCM samples into
+ * dB-scaled bars via windowed FFT. Does not accumulate its own sliding
+ * window anymore — continuity across audio buffers is [PcmRingBuffer]'s job
+ * (see [VisualizerPipeline]); this class only ever sees one complete,
+ * already-contiguous window per call. Not thread-safe; confine calls to a
+ * single thread/coroutine.
  */
 class VisualizerEngine(
     private val fftSize: Int = DEFAULT_FFT_SIZE,
     private val barCount: Int = DEFAULT_BAR_COUNT,
 ) {
     private val window = Fft.hannWindow(fftSize)
-    private val samples = FloatArray(fftSize)
-    private var filled = 0
-
     private val real = FloatArray(fftSize)
     private val imag = FloatArray(fftSize)
 
-    /**
-     * Feeds newly decoded mono samples. Returns updated bars once the
-     * sliding window has enough data, `null` otherwise (e.g. right after
-     * playback starts).
-     */
-    fun process(newSamples: FloatArray): FloatArray? {
-        pushIntoWindow(newSamples)
-        if (filled < fftSize) return null
+    /** [samples] must contain exactly [fftSize] values. */
+    fun process(samples: FloatArray): FloatArray {
+        require(samples.size == fftSize) { "expected $fftSize samples, got ${samples.size}" }
 
         for (i in 0 until fftSize) real[i] = samples[i] * window[i]
         imag.fill(0f)
         Fft.transform(real, imag)
         val magnitudes = Fft.magnitudes(real, imag)
         return SpectrumAggregator.toBars(magnitudes, barCount)
-    }
-
-    private fun pushIntoWindow(newSamples: FloatArray) {
-        if (newSamples.isEmpty()) return
-        if (newSamples.size >= fftSize) {
-            System.arraycopy(newSamples, newSamples.size - fftSize, samples, 0, fftSize)
-            filled = fftSize
-            return
-        }
-        val incoming = newSamples.size
-        val keep = fftSize - incoming
-        System.arraycopy(samples, incoming, samples, 0, keep)
-        System.arraycopy(newSamples, 0, samples, keep, incoming)
-        filled = min(fftSize, filled + incoming)
     }
 
     companion object {

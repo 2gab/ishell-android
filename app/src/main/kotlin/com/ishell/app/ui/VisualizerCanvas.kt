@@ -4,18 +4,27 @@ package com.ishell.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ishell.player.VisualizerDisplay
 
-/** Draws the ~32 dB-scaled bars published by [VisualizerDisplay], ~30fps. */
+/**
+ * Draws the ~32 dB-scaled bars published by [VisualizerDisplay], ~30fps.
+ *
+ * Deliberately uses [collectAsStateWithLifecycle] rather than plain
+ * `collectAsState`: that's what actually drops [VisualizerDisplay]'s
+ * subscriber count to zero when the screen turns off (Activity `STOPPED`),
+ * which is what [com.ishell.player.VisualizerPipeline] relies on to stop
+ * running the FFT with nobody watching — a plain `collectAsState` would
+ * keep collecting regardless of lifecycle state and never let that happen.
+ */
 @Composable
 fun VisualizerCanvas(modifier: Modifier = Modifier) {
-    val bars by VisualizerDisplay.bars.collectAsState()
+    val bars by VisualizerDisplay.bars.collectAsStateWithLifecycle()
 
     Canvas(modifier = modifier) {
         val barCount = bars.size

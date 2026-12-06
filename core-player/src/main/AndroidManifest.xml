@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Required at runtime on API 33+ to show the playback notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Backs ExoPlayer's WAKE_MODE_LOCAL (its own default), which holds a
+         PowerManager.WakeLock while playing so audio doesn't stall with the
+         screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application>
         <service
