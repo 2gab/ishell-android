@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app
+
+import android.app.Application
+import android.content.ComponentName
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.ishell.player.PlaybackService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PlayerUiState(
+    val isPlaying: Boolean = false,
+    val currentTitle: String? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val queueSize: Int = 0,
+)
+
+/**
+ * Connects to [PlaybackService] through a [MediaController] (never binds
+ * the service directly) and exposes a small, Compose-friendly UI state.
+ */
+@UnstableApi // PlaybackService itself is @UnstableApi (see its own KDoc); referencing its class here inherits that.
+class PlayerViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val _uiState = MutableStateFlow(PlayerUiState())
+    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    private var controller: MediaController? = null
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            _uiState.value = _uiState.value.copy(currentTitle = mediaMetadata.title?.toString())
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            _uiState.value = _uiState.value.copy(
+                durationMs = player.duration.coerceAtLeast(0L),
+                queueSize = player.mediaItemCount,
+            )
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            val mediaController = MediaController.Builder(context, sessionToken).buildAsync().await()
+            controller = mediaController
+            mediaController.addListener(listener)
+
+            while (isActive) {
+                _uiState.value = _uiState.value.copy(positionMs = mediaController.currentPosition.coerceAtLeast(0L))
+                delay(200)
+            }
+        }
+    }
+
+    fun setPlaylist(uris: List<Uri>) {
+        val context = getApplication<Application>()
+        val items = uris.map { uri -> uri.toMediaItem(context) }
+        controller?.apply {
+            setMediaItems(items)
+            prepare()
+            play()
+        }
+    }
+
+    fun togglePlayPause() {
+        controller?.apply { if (isPlaying) pause() else play() }
+    }
+
+    fun skipToNext() {
+        controller?.seekToNextMediaItem()
+    }
+
+    fun skipToPrevious() {
+        controller?.seekToPreviousMediaItem()
+    }
+
+    override fun onCleared() {
+        controller?.removeListener(listener)
+        controller?.release()
+        controller = null
+    }
+
+    private fun Uri.toMediaItem(context: Application): MediaItem {
+        val displayName = context.contentResolver.query(this, null, null, null, null)?.use { cursor ->
+            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && nameColumn >= 0) cursor.getString(nameColumn) else null
+        }
+        return MediaItem.Builder()
+            .setUri(this)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(displayName ?: toString()).build())
+            .build()
+    }
+}
