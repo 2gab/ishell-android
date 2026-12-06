@@ -17,11 +17,12 @@ versão para a próxima — não uma data-limite.
 
 - A numeração de modos (1–8) e os tokens `C`/`0`/`9`/`J` seguem a convenção de
   barra `:` do TUI do `ishell` ([docs/android.md, seção 6](./android.md#modos-unidade-de-organização-da-ui)).
-  **Gap encontrado**: `docs/android.md` hoje só detalha os modos `ishell`,
+  **Gap resolvido**: `docs/android.md` detalhava só os modos `ishell`,
   `podcast`, `player`, `playlist`, `lyric` e `library` (mais `jam`, exclusivo do
-  Android); não descreve `monitor` nem `stats` como modos — eles aparecem só
-  como conceito de "histórico/estatísticas locais" (etapa 5 do plano). Não
-  decidi nada sobre isso aqui; ver corpo do PR.
+  Android); não descrevia `monitor` nem `stats` como modos — eles apareciam só
+  como conceito de "histórico/estatísticas locais" (etapa 5 do plano). O
+  design aprovado de ambos como modos de primeira classe está em
+  [docs/design.md, seções 6.7 e 6.8](./design.md#67-monitor).
 - `social circle` (persistente) é deliberadamente a última peça do protocolo
   social — só entra depois de fastdream, scrobbling e jam já funcionando sobre
   o círculo temporário ([docs/vision.md, seção 4](./vision.md#4-o-que-não-faremos)).
