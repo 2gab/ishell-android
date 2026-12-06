@@ -6,7 +6,8 @@ app Android devem seguir. A fonte da verdade são os mockups em
 [`docs/design/`](design/) (gerados num canvas de design, licença em
 [`docs/design/README.md`](design/README.md)); este documento descreve o que
 está neles e fixa os tokens/regras derivadas. Onde um mockup é ambíguo, a
-dúvida é listada na seção 11 em vez de resolvida por invenção.
+dúvida é listada na seção 12 em vez de resolvida por invenção; decisões já
+tomadas em revisão (não óbvias a partir dos mockups) estão na seção 11.
 
 Contexto normativo: [`CLAUDE.md`](../CLAUDE.md),
 [`docs/roadmap.md`](roadmap.md), [`docs/android.md`](android.md) (seção 6,
@@ -45,12 +46,15 @@ define o mesmo conjunto de tokens abaixo, só com valores diferentes.
 | `accent` | `#2dd4bf` | Destaque primário (títulos, modo ativo, valores-chave) |
 | `accent2` | `#22d3ee` | Destaque secundário (variação dentro do visualizador/progresso) |
 | `deep` | `#1e8a9a` / `#18505a` | Tons escuros de acento (barras não-pico do visualizador, silhueta do wallpaper) |
-| `selection` | `#f5c26b` com texto `#0f1419` | Linha/item selecionado (ex. biblioteca estilo ranger) |
-| `warn` | `#fb923c` | Reservado para estado de aviso (ver nota na seção 11 — não aparece usado nos mockups) |
+| `selection` | `#f5c26b` com texto `#0f1419` | Só item selecionado (ex. faixa marcada em `library`, estilo ranger) — nunca pendência/novidade |
+| `warn` | `#fb923c` | Pendente/novo/em andamento/atenção: `backup pending`, episódio novo (`●`), barra de progresso de download, estado `wait` em `jobs`, ponto de urgência da linha de status (`5•`) |
 | `ok` | `#86efac` | Estado positivo/concluído (ex. job `run`/`done`, match de acoustid) |
 | `err` | `#fb7185` | Estado negativo/removido (ex. contagem `-1` de diff em playlist) |
 
-Fonte: **JetBrains Mono** (OFL). Wallpaper padrão: montanhas em pixel art
+Fonte: **JetBrains Mono** (OFL) — empacotada no APK (a OFL permite
+redistribuição), com o arquivo `OFL.txt` junto; não é dependência de fonte
+do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
+Wallpaper padrão: montanhas em pixel art
 atrás dos painéis — visível como uma silhueta de skyline em tons de `deep`
 na metade inferior de cada mockup, sempre coberta por painéis translúcidos
 (`panel` a 80%) por cima.
@@ -60,24 +64,35 @@ na metade inferior de cada mockup, sempre coberta por painéis translúcidos
 pixel a pixel contra a faixa de amostra do tema `ishell` em
 [`09-config.png`](design/09-config.png) e batem exatamente com os valores
 acima; `bg`, `ok` e `err` também foram conferidos em outros mockups e
-batem. A única divergência encontrada está registrada na seção 11.
+batem.
+
+**`warn` vs `selection` (decisão)**: nos mockups, todo indicador de
+pendente/novo/em andamento (`backup pending`, episódio novo, barra de
+download, estado `wait` de job) foi desenhado em `selection` (`#f5c26b`),
+a mesma cor do item selecionado em `library`. Essa sobreposição não é a
+regra: `selection` significa só "isto está selecionado"; qualquer estado
+de pendência/novidade/atenção/andamento usa `warn` (`#fb923c`). A
+implementação segue esta regra, não o pixel exato dos mockups nesses
+pontos específicos — ver seção 11.
 
 ## 3. Estrutura de tela — a tríade
 
 Toda tela tem, de cima para baixo: os painéis do modo atual, e no rodapé
-uma tríade fixa de três linhas (visível em todos os mockups):
+uma tríade fixa, ocupando **duas linhas visíveis** (vista em todos os
+mockups):
 
 1. **Linha de status** — modos abertos como workspaces do i3 (`1 ISHELL
    2 3 4 ...`), modo atual destacado com fundo `accent`, indicador de
    reprodução à direita (`▶ 1:12 72%`).
-2. **Linha de comando `:`** — campo de texto estilo terminal, mostrado nos
-   mockups como o eco do último comando/gesto (ex. `: next ← swipe on
-   cover`, `: lyrics offset +100 → +120 ms · tap a line: seek`, `: set
-   viz=mirror · :w save · :q! discard`).
-3. **Área de eco** — a própria linha de comando funciona como área de eco
-   nestes mockups: gestos reconhecidos (swipe, tap, long-press) são
-   ecoados ali como o comando `:` equivalente que eles disparam (ex. um
-   swipe no player ecoa `: next`), não só comandos digitados.
+2. **Linha de comando/eco** — comando `:` e área de eco são a mesma linha
+   em dois estados, como no vim: em repouso, mostra o último eco (mensagem
+   do sistema ou o comando `:` equivalente ao último gesto reconhecido —
+   swipe, tap, long-press — ex. `: next ← swipe on cover`, `: lyrics
+   offset +100 → +120 ms · tap a line: seek`); ativada por um swipe ↑ ou
+   por tocar na própria linha, vira um campo de entrada `:` para digitar
+   comandos (ex. `: set viz=mirror`). A tríade continua sendo
+   status/comando/eco como três **papéis**, só que comando e eco
+   compartilham a mesma linha em vez de ocupar uma cada.
 
 ## 4. Modos e numeração
 
@@ -103,11 +118,12 @@ seção 6](android.md#modos-unidade-de-organização-da-ui)):
 
 A linha de status só mostra os modos que existem na versão instalada — por
 isso [`07-monitor.png`](design/07-monitor.png) e
-[`08-stats.png`](design/08-stats.png) terminam em `8`, e
-[`09-config.png`](design/09-config.png) é o único que acrescenta `C` à
-lista (modos combináveis entre si não mostram `C`, que é scratchpad). Um
-modo com novidade ganha um ponto de urgência anexado ao número, visto em
-[`04-library.png`](design/04-library.png) e
+[`08-stats.png`](design/08-stats.png) terminam em `8`. **`C` é
+scratchpad: só aparece na linha de status enquanto está aberto** — por
+isso só [`09-config.png`](design/09-config.png) o mostra; fechar o
+scratchpad tira `C` da lista, sem deixar uma posição fixa vazia. Um modo
+com novidade ganha um ponto de urgência em `warn` anexado ao número, visto
+em [`04-library.png`](design/04-library.png) e
 [`05-podcast.png`](design/05-podcast.png) como `5•` — o mesmo papel do
 workspace urgente do i3.
 
@@ -125,10 +141,8 @@ Cada painel tem **um só destino**:
 
 - **↗** — abre o modo correspondente aquele painel resume. Visto em
   [`06-lyrics.png`](design/06-lyrics.png) (mini now-playing com `2 ↗` para
-  voltar ao player) e no cabeçalho de identidade de
-  [`01-ishell.png`](design/01-ishell.png) (`0:profile ↗` — ver dúvida na
-  seção 11). Pelo mesmo princípio, tocar na capa/álbum no modo `ishell`
-  abre o modo `player`.
+  voltar ao player). Pelo mesmo princípio, tocar na capa/álbum no modo
+  `ishell` abre o modo `player`.
 - **⤢** — dá zoom no próprio painel em tela cheia, sem trocar de modo.
   Visto no canto do painel `cava` em [`02-player.png`](design/02-player.png)
   (abre [`02b-viz.png`](design/02b-viz.png)) e, de volta, como `↙` no canto
@@ -138,12 +152,18 @@ Cada painel tem **um só destino**:
 
 ### 6.1 `ishell` (home)
 
-Mockup: [`01-ishell.png`](design/01-ishell.png). Painel "agora": só o que está acontecendo no momento, para não poluir a
+Mockup: [`01-ishell.png`](design/01-ishell.png) — com uma correção: o
+mockup mostra um cabeçalho de identidade no topo (avatar, `@gab·7f3a`,
+estado `backup pending`, link `0:profile ↗`), mas isso é o estado da
+**1.5**, quando o modo `profile` existe. Na **1.0** não há conta/chave
+([`docs/roadmap.md`](roadmap.md)), então não há cabeçalho de identidade
+nem link de profile — os painéis abaixo sobem para ocupar o espaço que
+ele ocuparia. O cabeçalho entra junto com o modo `profile` na 1.5.
+
+Painel "agora": só o que está acontecendo no momento, para não poluir a
 home com os outros sete modos (que aparecem só via ponto de urgência na
 linha de status). De cima para baixo:
 
-- Cabeçalho de identidade: glifo de avatar, `@gab·7f3a`, estado de backup
-  (`backup pending`, em `selection`), link `0:profile ↗` à direita.
 - Painel "now playing": capa (pixel art), título, `artist`/`album`/`time`/
   `codec`/`queue`, barra de nível/progresso em gradiente `deep → accent →
   accent2 → selection`.
@@ -154,7 +174,7 @@ linha de status). De cima para baixo:
   painel `monitor` (barras `fp`/`dl`/`buf` — fingerprint, download, buffer
   — mais contadores do dia).
 - Wallpaper de montanhas visível por trás, sob todos os painéis.
-- Tríade no rodapé: linha de status com o mode `1 ISHELL` destacado (com o
+- Tríade no rodapé: linha de status com o modo `1 ISHELL` destacado (com o
   glifo da marca dentro do próprio destaque — ver seção 9), eco
   `: tap a pane to zoom · swipe ↑ for commands`.
 
@@ -173,9 +193,10 @@ transporte (prev/pause/next).
 [`02b-viz.png`](design/02b-viz.png) é o visualizador em tela cheia (via
 `⤢`): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
 painel, rótulo de estado (`viz · mirror · auto gain`) e faixa de frequência
-(`30 Hz – 16 kHz · log`); seletor de estilo (`bars`, um ícone sem rótulo —
-ver seção 11 —, `mirror` selecionado, `wave`); dica de rodapé `rotate for
-landscape · ← → skip · ↕ sensitivity`.
+(`30 Hz – 16 kHz · log`); seletor de estilo (`bars`, `blocks` — ícone
+▁▃▅▇, barras desenhadas com caracteres de bloco Unicode (▁▂▃▄▅▆▇█), como o
+`cava` em terminal —, `mirror` selecionado, `wave`); dica de rodapé
+`rotate for landscape · ← → skip · ↕ sensitivity`.
 
 ### 6.3 `playlist`
 
@@ -192,9 +213,14 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   tempo relativo.
 - Painel contextual inferior, que muda com a seleção: no estado capturado
   pelo mockup, uma faixa está selecionada e o painel mostra **preview**
-  (capa + metadados + `state: added, not committed`). O painel equivalente
-  para seleção de playlist/commit (**diff**) não está capturado em nenhum
-  mockup — ver seção 11.
+  (capa + metadados + `state: added, not committed`).
+- Para seleção de **playlist** ou **commit** (não capturado em PNG, mas
+  existente no canvas interativo), o painel vira **diff**: título
+  `diff · <atual>..<selecionada>` para playlist, ou `commit <hash>` para
+  commit; linhas `+ faixa` em `ok`, `− faixa` em `err`; uma linha final em
+  `faint` com o contexto da seleção (`11 unchanged`, `merged from
+  road-trip`, `playlist created`). Selecionar a própria playlist atual
+  mostra `no changes vs itself`.
 
 ### 6.4 `library`
 
@@ -210,10 +236,11 @@ hold: queue`.
 
 Mockup: [`05-podcast.png`](design/05-podcast.png). Abas de assinatura no topo (`[podcast A] 3`, `[podcast B] 1`, `[podcast
 C]`, `...`), contagem = não lidos. Painel de episódios com legenda de
-estado por glifo: `●` novo (`selection`), `↓` salvo, `◐` iniciado, `✓`
-concluído (`dim`, linha esmaecida). Painel de detalhe do episódio
+estado por glifo: `●` novo (`warn` — o mockup usa `selection`, mas é
+estado de novidade, não de seleção; ver seção 2), `↓` salvo, `◐` iniciado,
+`✓` concluído (`dim`, linha esmaecida). Painel de detalhe do episódio
 selecionado: data, duração+tamanho, barra de progresso de download
-(`selection`), velocidade de reprodução e toggle `skip silence`, link
+(`warn`, mesmo motivo), velocidade de reprodução e toggle `skip silence`, link
 `[show notes]`. Linha de ações (`play`/`queue`/velocidade). Eco mostra o
 progresso de download ao vivo (`↓ ep.42 38% · 4.1 MB/s · eta 0:12`).
 
@@ -234,8 +261,9 @@ status de identidade (`mbid ✓ matched`, `acoustid 0.97`); `levels` (barras
 L/R + `rms`) e `waveform` (30s) lado a lado; `output` (cadeia
 `media3 → audiotrack → speaker`, `latency 82ms compensated`, barra de
 `buffer`, `cpu%`, drenagem de bateria `%/h`); `jobs` (tabela `pid`/`job`/
-`state`/`%`, com `state` colorido — `run` em `ok`, `wait` em `selection`,
-`done` em `dim` — e dica `hold: kill`).
+`state`/`%`, com `state` colorido — `run` em `ok`, `wait` em `warn`
+(o mockup usa `selection`; ver seção 2), `done` em `dim` — e dica
+`hold: kill`).
 
 ### 6.8 `stats`
 
@@ -255,8 +283,8 @@ como uma faixa de 8 swatches (os tokens centrais da seção 2); tema atual
 marcado com `●`; linha `+ import alacritty / kitty / base16 / wal`. Painel
 `look`: grupos de opção single-select — `layout` (`rice`/`tiles`),
 `wallpaper` (`mountains`/`image`/`none`), `density` (`comfortable`/
-`compact`), `viz` (`bars`/ícone sem rótulo — mesma dúvida da seção 6.2 —/
-`mirror`/`wave`), `cover` (`pixel`/`ansi`/`full` — `full` é a capa real sem
+`compact`), `viz` (`bars`/`blocks`/`mirror`/`wave` — ver seção 6.2 para
+`blocks`), `cover` (`pixel`/`ansi`/`full` — `full` é a capa real sem
 filtro, "pixel"/"ansi" são os filtros deliberados descritos em
 [`docs/android.md`, seção 6](android.md#6-design-traduzindo-a-estética-terminalricing-para-compose));
 linha de resumo de fonte/tamanho/opacidade de painel. Atalhos para
@@ -271,6 +299,9 @@ Estilo `cava`:
 
 - Bandas logarítmicas, faixa de frequência `30 Hz – 16 kHz` (rótulo visto
   em [`02b-viz.png`](design/02b-viz.png)).
+- Quatro estilos de render: `bars`, `blocks` (barras desenhadas com
+  caracteres de bloco Unicode ▁▂▃▄▅▆▇█, como o `cava` em terminal),
+  `mirror`, `wave`.
 - Ganho automático (`auto gain`).
 - Gravidade/queda suave (decay visível na diferença de altura entre barras
   vizinhas nos mockups, sem corte abrupto).
@@ -327,7 +358,7 @@ ondas, traço branco, fundo transparente). **Este documento não gera o
 - **Uso na linha de status**: visto em
   [`01-ishell.png`](design/01-ishell.png), o glifo da marca aparece dentro
   do destaque do modo `1 ISHELL` quando esse é o modo atual — não aparece
-  dentro do destaque de nenhum outro modo atual nos demais mockups. Function:
+  dentro do destaque de nenhum outro modo atual nos demais mockups:
   marcador de "home"/identidade do app embutido no indicador de workspace,
   não um ornamento repetido em cada pílula de modo.
 
@@ -347,36 +378,25 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
   sessão ativa, sem ocupar um número fixo permanente na linha de status
   fora dela.
 
-## 11. Perguntas em aberto
+## 11. Decisões tomadas na revisão
 
-1. **Token `warn` (`#fb923c`) não aparece usado em nenhum mockup.** Todo
-   indicador de "pendente/novo/atenção" conferido pixel a pixel — `backup
-   pending` em [`01-ishell.png`](design/01-ishell.png), o glifo de episódio
-   novo (`●`) em [`05-podcast.png`](design/05-podcast.png), a barra de
-   progresso de download salvo no mesmo mockup, e o estado `wait` da
-   tabela de jobs em [`07-monitor.png`](design/07-monitor.png) — usa
-   exatamente `selection` (`#f5c26b`), não `warn`. Não mudei o token (regra
-   da tarefa); fica em aberto se `warn` tem algum uso futuro distinto de
-   `selection` ou se é redundante.
-2. **`01-ishell.png` mostra modos fora do escopo da 1.0.** O cabeçalho de
-   identidade tem um link `0:profile ↗`, e a linha de status desse mockup
-   lista modos até `9` e `0` (`1 ISHELL 2 3 4 5 6 7 8 9 0`) — mas
-   `docs/roadmap.md` só inclui modos `1`–`8` e `C` na 1.0 (`0`/profile é
-   1.5, `9`/circle é 2.0). Todos os outros oito mockups de modo param em
-   `8` (ou acrescentam só `C`, nunca `9`/`0`). Não ficou claro se
-   `01-ishell.png` é um estado mais antigo do mockup (anterior ao corte de
-   escopo da 1.0) ou se o cabeçalho de identidade/link de profile deveria,
-   de fato, entrar já na 1.0 como item somente-leitura.
-3. **Estilo de visualizador sem rótulo.** Em
-   [`02b-viz.png`](design/02b-viz.png) e em
-   [`09-config.png`](design/09-config.png), o seletor de estilo do
-   visualizador mostra 4 opções; 3 têm rótulo de texto (`bars`, `mirror`,
-   `wave`) e uma mostra só um ícone (barras curtas em degrau) sem nome.
-   Não decidi um nome para essa quarta opção.
-4. **Painel contextual de `playlist` para seleção de playlist/commit.**
-   [`03-playlist.png`](design/03-playlist.png) só captura o estado do
-   painel contextual quando uma **faixa** está selecionada (preview).
-   Nenhum mockup mostra o painel equivalente para quando uma **playlist**
-   ou um **commit** está selecionado (diff) — a seção 6.3 descreve essa
-   interação a partir da intenção de produto (estilo `lazygit`), não de um
-   mockup visto.
+1. **`warn` vs `selection`**: `selection` é só para item selecionado;
+   pendente/novo/em andamento/atenção (incl. o ponto de urgência `5•`) usa
+   `warn` — os mockups usam `selection` nesses pontos, mas a implementação
+   segue esta regra (seção 2).
+2. **`01-ishell.png` era o estado da 1.5**: na 1.0 não há cabeçalho de
+   identidade nem link `0:profile ↗`, e a linha de status mostra só `1`–`8`
+   (+`C` enquanto aberto); o cabeçalho entra na 1.5 junto com o modo
+   `profile` (seção 6.1).
+3. **Quarta opção do visualizador é `blocks`**: barras em caracteres de
+   bloco Unicode (▁▂▃▄▅▆▇█), como o `cava` em terminal (seções 6.2, 6.9,
+   7).
+4. **Painel contextual de `playlist`/`commit` é diff**: título
+   `diff · <atual>..<selecionada>` ou `commit <hash>`, linhas `+`/`−` em
+   `ok`/`err`, linha final em `faint` com contexto; a playlist atual
+   mostra `no changes vs itself` (seção 6.3).
+
+## 12. Perguntas em aberto
+
+Nenhuma no momento. Dúvidas levantadas em revisões futuras entram aqui,
+uma por item, sem resolver por invenção.

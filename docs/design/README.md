@@ -18,9 +18,10 @@ delas é esta nota, conforme `CLAUDE.md`.
 A fonte usada nos mockups, **JetBrains Mono**, é licenciada sob a
 [SIL Open Font License 1.1](https://openfontlicense.org/) pela JetBrains;
 não é redistribuída neste repositório (nem como arquivo de fonte, nem
-embutida nos PNGs além do uso visual de referência) — o app a referencia
-como dependência de fonte do sistema/empacotada separadamente quando a
-etapa de implementação chegar lá.
+embutida nos PNGs além do uso visual de referência). A OFL permite
+redistribuição: o app vai empacotar a fonte no APK (com o `OFL.txt` junto),
+não depender da fonte do sistema — isso é trabalho da etapa 2, não deste
+diretório.
 
 Imagens de referência de terceiros (moodboards, prints de outros apps)
 não entram neste diretório nem em nenhum outro lugar do repositório.
