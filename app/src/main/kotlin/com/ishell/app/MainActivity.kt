@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.media3.common.util.UnstableApi
@@ -22,6 +23,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // targetSdk 37 forces edge-to-edge regardless; call it explicitly so we own the
+        // system bar styling instead of getting whatever default triggered content being
+        // drawn from y=0 under the status bar (review bug #1) -- PlayerScreen's root
+        // handles the resulting inset padding itself via WindowInsets.safeDrawing.
+        enableEdgeToEdge()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
