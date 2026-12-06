@@ -1,0 +1,26 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# Ativos de design — licença
+
+Os arquivos PNG deste diretório (telas de referência da versão 1.0 e as
+logos em `brand/`) são originais do projeto ishell e estão sob
+**GPL-3.0-or-later**, a mesma licença do restante do repositório. Imagens
+não levam cabeçalho SPDX embutido (não é um formato de texto); a licença
+delas é esta nota, conforme `CLAUDE.md`.
+
+- `01-ishell.png`, `02-player.png`, `02b-viz.png`, `03-playlist.png`,
+  `04-library.png`, `05-podcast.png`, `06-lyrics.png`, `07-monitor.png`,
+  `08-stats.png`, `09-config.png`: mockups de referência de cada modo,
+  gerados num canvas de design — fonte da verdade visual para
+  [`../design.md`](../design.md).
+- `brand/ishell_icon_1024.png`: logo com fundo (token `bg`).
+- `brand/ishell_mark_1024.png`: só a marca, fundo transparente.
+
+A fonte usada nos mockups, **JetBrains Mono**, é licenciada sob a
+[SIL Open Font License 1.1](https://openfontlicense.org/) pela JetBrains;
+não é redistribuída neste repositório (nem como arquivo de fonte, nem
+embutida nos PNGs além do uso visual de referência) — o app a referencia
+como dependência de fonte do sistema/empacotada separadamente quando a
+etapa de implementação chegar lá.
+
+Imagens de referência de terceiros (moodboards, prints de outros apps)
+não entram neste diretório nem em nenhum outro lugar do repositório.
