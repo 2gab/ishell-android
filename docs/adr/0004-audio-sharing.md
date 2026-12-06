@@ -20,6 +20,22 @@ Bluetooth A2DP, ausência de garantia de sincronismo fino) e em
 - `jam` sincroniza **controle** (o quê, posição, play/pause), nunca o sinal de
   áudio.
 
+## Jam
+
+- **Transmite só controle e metadados mínimos**: `RecordingRef`, título,
+  artista, posição, play/pause/seek, estado da fila — nunca áudio, letra ou
+  capa.
+- **Quem não tem a faixa localmente** vê "você não tem essa faixa" e pode
+  procurá-la nas próprias fontes configuradas, ou pular — o app nunca envia
+  o arquivo de outro participante para resolver isso, nem como fallback.
+- **Letras e capas**: cada participante busca na própria fonte (nunca
+  recebidas de outro participante do jam).
+- **Execução pública** (ex. jam tocando num estabelecimento comercial) é
+  responsabilidade de quem executa a obra perante o ECAD — mencionar isso
+  nos termos de uso do app.
+- **Fastdream e scrobbling seguem a mesma regra**: só metadados e
+  `RecordingRef` trafegam, nunca áudio.
+
 ## Consequências
 
 - Evita a zona cinzenta de direitos autorais de retransmitir o sinal de áudio

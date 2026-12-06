@@ -27,3 +27,5 @@ versão para a próxima — não uma data-limite.
   o círculo temporário ([docs/vision.md, seção 4](./vision.md#4-o-que-não-faremos)).
 - Áudio nunca é retransmitido entre dispositivos em nenhuma versão — `jam`
   sincroniza só controle ([docs/adr/0004-audio-sharing.md](./adr/0004-audio-sharing.md)).
+- Antes de lançamento público amplo: revisão de LGPD e de propriedade
+  intelectual ([docs/adr/0003-yit.md](./adr/0003-yit.md)).

@@ -32,6 +32,15 @@
 - Imagens de referência de terceiros (moodboards, prints de outros apps) nunca
   entram no repositório.
 
+## Conteúdo
+
+- Sem downloader no app principal; áudio nunca vai para outra pessoa (só
+  controle/metadados); exemplos/testes/fixtures só com conteúdo Creative
+  Commons ou domínio público; nada de contornar DRM — ver
+  [docs/adr/0001-distribution.md](docs/adr/0001-distribution.md),
+  [docs/adr/0003-yit.md](docs/adr/0003-yit.md) e
+  [docs/adr/0004-audio-sharing.md](docs/adr/0004-audio-sharing.md).
+
 ## Ambiente
 
 - Android SDK em `~/android-sdk`.
