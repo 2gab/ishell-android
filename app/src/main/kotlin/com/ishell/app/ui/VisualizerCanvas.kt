@@ -8,8 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VisualizerDisplay
 
 /**
@@ -25,6 +25,7 @@ import com.ishell.player.VisualizerDisplay
 @Composable
 fun VisualizerCanvas(modifier: Modifier = Modifier) {
     val bars by VisualizerDisplay.bars.collectAsStateWithLifecycle()
+    val tokens = IshellTheme.tokens
 
     Canvas(modifier = modifier) {
         val barCount = bars.size
@@ -37,15 +38,18 @@ fun VisualizerCanvas(modifier: Modifier = Modifier) {
             val magnitude = bars[i].coerceIn(0f, 1f)
             val barHeight = size.height * magnitude
             val left = i * (barWidth + gap)
+            // deep -> accent -> accent2, matching the gradient docs/design.md §6.1
+            // describes for the now-playing level bar, reused here for `cava`.
+            val color = when {
+                magnitude > 0.66f -> tokens.accent2
+                magnitude > 0.33f -> tokens.accent
+                else -> tokens.deep
+            }
             drawRect(
-                color = BAR_COLOR,
+                color = color,
                 topLeft = Offset(left, size.height - barHeight),
                 size = Size(barWidth, barHeight.coerceAtLeast(1f)),
             )
         }
     }
 }
-
-// Placeholder terminal-green; the real "ricing" palette comes from the theme
-// system in a later stage (docs/android.md §6) — not in scope for this spike.
-private val BAR_COLOR = Color(0xFF39FF88)

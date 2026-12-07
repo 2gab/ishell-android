@@ -11,8 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
 import androidx.media3.common.util.UnstableApi
-import com.ishell.app.ui.PlayerScreen
+import com.ishell.app.ui.IshellApp
 import com.ishell.coreffi.IshellCore
 
 private const val TAG = "MainActivity"
@@ -31,16 +32,25 @@ class MainActivity : ComponentActivity() {
 
         // targetSdk 37 forces edge-to-edge regardless; call it explicitly so we own the
         // system bar styling instead of getting whatever default triggered content being
-        // drawn from y=0 under the status bar (review bug #1) -- PlayerScreen's root
+        // drawn from y=0 under the status bar (review bug #1) -- IshellApp's root
         // handles the resulting inset padding itself via WindowInsets.safeDrawing.
         enableEdgeToEdge()
+
+        // The ishell theme is always dark (docs/design.md §2's `bg` is near-black,
+        // no light variant) -- "light appearance" status/nav bars render *dark*
+        // icons, which would be invisible here, so force light (not dark) icons
+        // explicitly rather than relying on enableEdgeToEdge()'s own heuristic.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         setContent {
-            PlayerScreen(viewModel = viewModel)
+            IshellApp(playerViewModel = viewModel)
         }
     }
 }
