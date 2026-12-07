@@ -14,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.ishell.app.command.PlayerActions
 import com.ishell.player.PlaybackService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,9 +27,14 @@ import kotlinx.coroutines.launch
 data class PlayerUiState(
     val isPlaying: Boolean = false,
     val currentTitle: String? = null,
+    val currentArtist: String? = null,
+    val nextTitle: String? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val queueSize: Int = 0,
+    val currentIndex: Int = 0,
+    val queueTitles: List<String> = emptyList(),
+    val volumePercent: Int = 0,
 )
 
 /**
@@ -36,7 +42,7 @@ data class PlayerUiState(
  * the service directly) and exposes a small, Compose-friendly UI state.
  */
 @UnstableApi // PlaybackService itself is @UnstableApi (see its own KDoc); referencing its class here inherits that.
-class PlayerViewModel(application: Application) : AndroidViewModel(application) {
+class PlayerViewModel(application: Application) : AndroidViewModel(application), PlayerActions {
 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -49,13 +55,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-            _uiState.value = _uiState.value.copy(currentTitle = mediaMetadata.title?.toString())
+            _uiState.value = _uiState.value.copy(
+                currentTitle = mediaMetadata.title?.toString(),
+                currentArtist = mediaMetadata.artist?.toString(),
+            )
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
+            val queueTitles = (0 until player.mediaItemCount).map { index ->
+                player.getMediaItemAt(index).mediaMetadata.title?.toString() ?: "?"
+            }
+            val nextIndex = player.currentMediaItemIndex + 1
             _uiState.value = _uiState.value.copy(
                 durationMs = player.duration.coerceAtLeast(0L),
                 queueSize = player.mediaItemCount,
+                currentIndex = player.currentMediaItemIndex,
+                queueTitles = queueTitles,
+                nextTitle = queueTitles.getOrNull(nextIndex),
             )
         }
     }
@@ -69,7 +85,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             mediaController.addListener(listener)
 
             while (isActive) {
-                _uiState.value = _uiState.value.copy(positionMs = mediaController.currentPosition.coerceAtLeast(0L))
+                _uiState.value = _uiState.value.copy(
+                    positionMs = mediaController.currentPosition.coerceAtLeast(0L),
+                    volumePercent = (mediaController.volume * 100).toInt().coerceIn(0, 100),
+                )
                 delay(200)
             }
         }
@@ -85,9 +104,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun togglePlayPause() {
+    override fun play() {
+        controller?.play()
+    }
+
+    override fun pause() {
+        controller?.pause()
+    }
+
+    override fun togglePlayPause() {
         controller?.apply { if (isPlaying) pause() else play() }
     }
+
+    override fun next() = skipToNext()
+
+    override fun previous() = skipToPrevious()
 
     fun skipToNext() {
         controller?.seekToNextMediaItem()
