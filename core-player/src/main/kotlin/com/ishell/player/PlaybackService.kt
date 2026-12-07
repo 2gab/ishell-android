@@ -36,7 +36,10 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        visualizerPipeline = VisualizerPipeline(serviceScope)
+        // `{ player.currentPosition }` is read lazily -- `player` is assigned later in this
+        // same method, but only by the time anything actually invokes this lambda (see
+        // VisualizerPipeline's KDoc for why this is the real, latency-corrected position).
+        visualizerPipeline = VisualizerPipeline(serviceScope, audiblePositionMs = { player.currentPosition })
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(

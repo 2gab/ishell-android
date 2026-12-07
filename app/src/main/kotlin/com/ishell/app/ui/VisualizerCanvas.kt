@@ -4,16 +4,32 @@ package com.ishell.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VisualizerDisplay
+import kotlin.math.roundToInt
+
+/** Visual pitch (bar + gap) a band is drawn at, used to derive the bar count from the pane's width (docs/design.md §7). */
+private val TARGET_BAR_PITCH = 8.dp
+private const val MIN_BARS = 8
+private const val MAX_BARS = 96
 
 /**
- * Draws the ~32 dB-scaled bars published by [VisualizerDisplay], ~30fps.
+ * Draws the log-band bars published by [VisualizerDisplay], ~30fps, and
+ * reports this pane's own width to [VisualizerDisplay.setRequestedBarCount]
+ * so the pipeline aggregates into however many bands actually fit here
+ * (docs/design.md §7 — band count follows the pane, not a fixed constant).
  *
  * Deliberately uses [collectAsStateWithLifecycle] rather than plain
  * `collectAsState`: that's what actually drops [VisualizerDisplay]'s
@@ -26,8 +42,17 @@ import com.ishell.player.VisualizerDisplay
 fun VisualizerCanvas(modifier: Modifier = Modifier) {
     val bars by VisualizerDisplay.bars.collectAsStateWithLifecycle()
     val tokens = IshellTheme.tokens
+    val density = LocalDensity.current
+    var widthPx by remember { mutableIntStateOf(0) }
 
-    Canvas(modifier = modifier) {
+    LaunchedEffect(widthPx) {
+        if (widthPx <= 0) return@LaunchedEffect
+        val pitchPx = with(density) { TARGET_BAR_PITCH.toPx() }
+        val desired = (widthPx / pitchPx).roundToInt().coerceIn(MIN_BARS, MAX_BARS)
+        VisualizerDisplay.setRequestedBarCount(desired)
+    }
+
+    Canvas(modifier = modifier.onSizeChanged { widthPx = it.width }) {
         val barCount = bars.size
         if (barCount == 0) return@Canvas
 
