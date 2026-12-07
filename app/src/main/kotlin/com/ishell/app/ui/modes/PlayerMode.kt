@@ -3,7 +3,12 @@
 package com.ishell.app.ui.modes
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,38 +19,58 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerUiState
+import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.components.Pane
-import com.ishell.app.ui.components.PixelCover
+import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import kotlin.math.abs
+
+/** Below this drag distance, a cover gesture hasn't committed to an axis yet (docs/design.md §6.2). */
+private val AXIS_LOCK_THRESHOLD = 12.dp
+
+/** Total horizontal drag needed on the cover to count as a prev/next swipe, not a stray touch. */
+private val SWIPE_THRESHOLD = 56.dp
+
+/** Vertical drag distance on the cover worth one percentage point of device volume. */
+private val VOLUME_DRAG_PX_PER_PERCENT = 3.dp
 
 /**
- * Mode `2` — `player` (docs/design.md §6.2), reusing the spike's existing
- * transport/visualizer rather than the richer 2b content: no artwork-derived
- * palette (by design, §6.2), no repeat/shuffle (no such state exists yet),
- * no `⤢` full-screen visualizer target (that's 2b's new visualizer).
+ * Mode `2` — `player` (docs/design.md §6.2): cover (with its own skip/volume
+ * gestures), metadata block, interactive progress bar, `cava` (zoomable via
+ * `⤢`), next-track/repeat/shuffle/volume row, transport.
  *
- * Transport taps go through [onPrevious]/[onTogglePlayPause]/[onNext]
- * instead of calling a `PlayerViewModel` directly: those callbacks are
- * expected to route through the same `CommandRouter` the `:` command line
- * uses, so a transport *tap* echoes the same `": next"`-style text a typed
- * command would (docs/design.md §3) — see the call site in `IshellApp`.
+ * Transport taps and gestures all go through callbacks the caller wires to
+ * the same `CommandRouter` the `:` command line uses, so every one of them
+ * echoes the matching `":"`-style text and TalkBack announcement a typed
+ * command would (docs/design.md §3, §8) — see the call site in `IshellApp`.
  *
  * docs/design.md item 9 (landscape): a cover sized by *width* (square,
  * `aspectRatio(1f)`) would be taller than the whole screen once the screen
@@ -62,6 +87,11 @@ fun PlayerMode(
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onVolumeChange: (Int) -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onZoomViz: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -77,22 +107,24 @@ fun PlayerMode(
                 modifier = Modifier.fillMaxSize().then(outerPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Pane(
-                    label = "cover",
+                CoverPane(
+                    uiState = uiState,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onVolumeChange = onVolumeChange,
                     modifier = Modifier.fillMaxHeight(),
-                    contentDescription = "capa do álbum",
-                ) {
-                    PixelCover(
-                        seed = uiState.currentTitle?.hashCode() ?: 0,
-                        modifier = Modifier.fillMaxHeight().aspectRatio(1f),
-                    )
-                }
+                    coverModifier = Modifier.fillMaxHeight().aspectRatio(1f),
+                )
 
                 PlayerDetails(
                     uiState = uiState,
                     onPrevious = onPrevious,
                     onTogglePlayPause = onTogglePlayPause,
                     onNext = onNext,
+                    onSeek = onSeek,
+                    onCycleRepeat = onCycleRepeat,
+                    onToggleShuffle = onToggleShuffle,
+                    onZoomViz = onZoomViz,
                     modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 )
             }
@@ -101,22 +133,24 @@ fun PlayerMode(
                 modifier = Modifier.fillMaxSize().then(outerPadding).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Pane(
-                    label = "cover",
+                CoverPane(
+                    uiState = uiState,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onVolumeChange = onVolumeChange,
                     modifier = Modifier.fillMaxWidth(),
-                    contentDescription = "capa do álbum",
-                ) {
-                    PixelCover(
-                        seed = uiState.currentTitle?.hashCode() ?: 0,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                    )
-                }
+                    coverModifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                )
 
                 PlayerDetails(
                     uiState = uiState,
                     onPrevious = onPrevious,
                     onTogglePlayPause = onTogglePlayPause,
                     onNext = onNext,
+                    onSeek = onSeek,
+                    onCycleRepeat = onCycleRepeat,
+                    onToggleShuffle = onToggleShuffle,
+                    onZoomViz = onZoomViz,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -125,11 +159,125 @@ fun PlayerMode(
 }
 
 /**
- * Track metadata + progress, `cava`, and transport — each inside its own
- * [Pane] (visual review item 2): text and controls must never sit directly
- * on the wallpaper, bare, where a bright patch of it can make them
- * unreadable. Every stacked pane here needs >=16dp of clearance above it for
- * the same label-straddles-the-border reason noted in [PlayerMode] (item 5).
+ * The cover pane with its own gesture surface (docs/design.md §6.2): a
+ * horizontal swipe skips prev/next, a vertical drag adjusts device volume —
+ * both echoed through the same commands a typed `:next`/`:vol` would be
+ * (§3). The axis is locked on whichever direction the drag committed to
+ * first so a diagonal touch doesn't fire both at once.
+ */
+@Composable
+private fun CoverPane(
+    uiState: PlayerUiState,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onVolumeChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    coverModifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { SWIPE_THRESHOLD.toPx() }
+    val axisLockThresholdPx = with(density) { AXIS_LOCK_THRESHOLD.toPx() }
+    val volumeDragPxPerPercent = with(density) { VOLUME_DRAG_PX_PER_PERCENT.toPx() }
+    val latestVolume = rememberUpdatedState(uiState.volumePercent)
+    val latestOnVolumeChange = rememberUpdatedState(onVolumeChange)
+    val latestOnPrevious = rememberUpdatedState(onPrevious)
+    val latestOnNext = rememberUpdatedState(onNext)
+
+    Pane(
+        label = "cover",
+        modifier = modifier,
+        contentDescription = "capa do álbum, $DRAG_HINT",
+    ) {
+        Box(
+            modifier = coverModifier.pointerInputAxisDrag(
+                axisLockThresholdPx = axisLockThresholdPx,
+                onHorizontalDragEnd = { totalDx ->
+                    when {
+                        totalDx <= -swipeThresholdPx -> latestOnNext.value()
+                        totalDx >= swipeThresholdPx -> latestOnPrevious.value()
+                    }
+                },
+                onVerticalDrag = { totalDy, baseVolume, lastApplied ->
+                    val candidate = (baseVolume - (totalDy / volumeDragPxPerPercent).toInt()).coerceIn(0, 100)
+                    if (candidate != lastApplied) latestOnVolumeChange.value(candidate)
+                    candidate
+                },
+                currentVolume = { latestVolume.value },
+            ),
+        ) {
+            TrackCover(
+                coverArt = uiState.coverArt,
+                seed = uiState.currentTitle?.hashCode() ?: 0,
+                modifier = Modifier.fillMaxSize(),
+            )
+            BasicText(
+                text = DRAG_HINT,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                style = TextStyle(
+                    color = IshellTheme.tokens.faint,
+                    fontFamily = IshellFontFamily,
+                    fontSize = (IshellTheme.density.bodyTextSp - 2).sp,
+                ),
+            )
+        }
+    }
+}
+
+private const val DRAG_HINT = "↕ vol · ← → skip"
+
+/**
+ * One [Modifier.pointerInput] gesture detector shared by [CoverPane]: tracks
+ * cumulative drag distance from the gesture's start, locks onto whichever
+ * axis exceeds [axisLockThresholdPx] first, then either reports the total
+ * horizontal distance once the gesture ends ([onHorizontalDragEnd]) or
+ * recomputes the target volume continuously as the vertical drag continues
+ * ([onVerticalDrag], called again only when the rounded percent actually
+ * changes).
+ */
+private fun Modifier.pointerInputAxisDrag(
+    axisLockThresholdPx: Float,
+    onHorizontalDragEnd: (totalDx: Float) -> Unit,
+    onVerticalDrag: (totalDy: Float, baseVolume: Int, lastApplied: Int) -> Int,
+    currentVolume: () -> Int,
+): Modifier = this.then(
+    Modifier.pointerInput(Unit) {
+        var axis: DragAxis? = null
+        var totalDx = 0f
+        var totalDy = 0f
+        var baseVolume = 0
+        var lastApplied = 0
+        detectDragGestures(
+            onDragStart = {
+                axis = null
+                totalDx = 0f
+                totalDy = 0f
+                baseVolume = currentVolume()
+                lastApplied = baseVolume
+            },
+            onDragEnd = { if (axis == DragAxis.Horizontal) onHorizontalDragEnd(totalDx) },
+        ) { change, dragAmount ->
+            change.consume()
+            totalDx += dragAmount.x
+            totalDy += dragAmount.y
+            if (axis == null && (abs(totalDx) > axisLockThresholdPx || abs(totalDy) > axisLockThresholdPx)) {
+                axis = if (abs(totalDx) > abs(totalDy)) DragAxis.Horizontal else DragAxis.Vertical
+            }
+            if (axis == DragAxis.Vertical) {
+                lastApplied = onVerticalDrag(totalDy, baseVolume, lastApplied)
+            }
+        }
+    },
+)
+
+private enum class DragAxis { Horizontal, Vertical }
+
+/**
+ * Track metadata + interactive progress, `cava`, next-track/repeat/shuffle/
+ * volume, and transport — each inside its own [Pane] (visual review item 2):
+ * text and controls must never sit directly on the wallpaper, bare, where a
+ * bright patch of it can make them unreadable. Every stacked pane here needs
+ * >=16dp of clearance above it for the same label-straddles-the-border
+ * reason noted in [PlayerMode] (item 5).
  */
 @Composable
 private fun PlayerDetails(
@@ -137,8 +285,14 @@ private fun PlayerDetails(
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onZoomViz: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Pane(
             label = "track",
@@ -148,14 +302,20 @@ private fun PlayerDetails(
             Column {
                 BasicText(
                     text = uiState.currentTitle ?: "no track loaded",
-                    style = TextStyle(color = IshellTheme.tokens.accent, fontFamily = IshellFontFamily, fontSize = (IshellTheme.density.bodyTextSp + 5).sp),
+                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 5).sp),
                 )
                 MetaRow("artist", uiState.currentArtist ?: "—")
-                MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
+                MetaRow("album", albumRow(uiState.currentAlbum, uiState.year))
+                // No "plays" count here (unlike the mockup's "track 1/14 · plays 14"):
+                // that needs scrobble/play-count storage, which doesn't exist until the
+                // `stats` mode's backing infra does (docs/design.md §6.8, out of scope here).
+                MetaRow("track", trackRow(uiState.trackNumber, uiState.totalTrackCount))
+                MetaRow("codec", formatCodecSummary(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz))
 
-                ProgressBar(
+                InteractiveProgressBar(
                     positionMs = uiState.positionMs,
                     durationMs = uiState.durationMs,
+                    onSeek = onSeek,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
             }
@@ -165,8 +325,36 @@ private fun PlayerDetails(
             label = "cava",
             modifier = Modifier.fillMaxWidth().height(96.dp),
             contentDescription = "cava, visualizador de áudio",
+            onZoom = onZoomViz,
         ) {
             VisualizerCanvas(modifier = Modifier.fillMaxSize())
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoBox(modifier = Modifier.weight(1f)) {
+                BasicText(
+                    text = "next " + (uiState.nextTitle ?: "—"),
+                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                )
+            }
+            InfoBox(modifier = Modifier.weight(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClickableLabel(
+                        text = "shuffle ${if (uiState.shuffleEnabled) "on" else "off"}",
+                        onClick = onToggleShuffle,
+                        contentDescription = "embaralhar, ${if (uiState.shuffleEnabled) "ativado" else "desativado"}",
+                    )
+                    ClickableLabel(
+                        text = "repeat ${uiState.repeatMode.token}",
+                        onClick = onCycleRepeat,
+                        contentDescription = uiState.repeatMode.announcement,
+                    )
+                    BasicText(
+                        text = "${uiState.volumePercent}%",
+                        style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                }
+            }
         }
 
         val hasQueue = uiState.queueSize > 0
@@ -175,29 +363,60 @@ private fun PlayerDetails(
             modifier = Modifier.fillMaxWidth(),
             contentDescription = "controles de reprodução",
         ) {
-            Column {
-                if (uiState.nextTitle != null) {
-                    BasicText(
-                        text = "next ${uiState.nextTitle}",
-                        style = TextStyle(color = IshellTheme.tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = if (uiState.nextTitle != null) 8.dp else 0.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    TransportButton("prev", enabled = hasQueue, onClick = onPrevious)
-                    TransportButton(
-                        label = if (uiState.isPlaying) "pause" else "play",
-                        enabled = hasQueue,
-                        onClick = onTogglePlayPause,
-                    )
-                    TransportButton("next", enabled = hasQueue, onClick = onNext)
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                TransportButton("prev", enabled = hasQueue, onClick = onPrevious)
+                TransportButton(
+                    label = if (uiState.isPlaying) "pause" else "play",
+                    enabled = hasQueue,
+                    onClick = onTogglePlayPause,
+                )
+                TransportButton("next", enabled = hasQueue, onClick = onNext)
             }
         }
     }
+}
+
+private fun albumRow(album: String?, year: Int?): String = when {
+    album == null -> "—"
+    year == null -> album
+    else -> "$album · $year"
+}
+
+private fun trackRow(trackNumber: Int?, totalTrackCount: Int?): String = when {
+    trackNumber == null -> "—"
+    totalTrackCount == null -> "$trackNumber"
+    else -> "$trackNumber / $totalTrackCount"
+}
+
+@Composable
+private fun InfoBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .background(IshellTheme.tokens.panel)
+            .border(1.dp, IshellTheme.tokens.border)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ClickableLabel(text: String, onClick: () -> Unit, contentDescription: String) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    BasicText(
+        text = text,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+    )
 }
 
 @Composable
@@ -217,28 +436,54 @@ private fun MetaRow(label: String, value: String) {
     }
 }
 
-/** Non-interactive (no seek yet — that's new playback logic, out of scope for this etapa). */
+/**
+ * Tap or drag anywhere on the bar to seek (docs/design.md §6.2) — the hit
+ * target stays >=48dp tall (§8) even though the visible track is a thin
+ * 4dp line centered inside it.
+ */
 @Composable
-private fun ProgressBar(positionMs: Long, durationMs: Long, modifier: Modifier = Modifier) {
+private fun InteractiveProgressBar(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    val latestDuration = rememberUpdatedState(durationMs)
+    val latestOnSeek = rememberUpdatedState(onSeek)
+
+    fun seekAtX(x: Float) {
+        val duration = latestDuration.value
+        if (duration <= 0 || trackWidthPx <= 0f) return
+        val targetFraction = (x / trackWidthPx).coerceIn(0f, 1f)
+        latestOnSeek.value((targetFraction * duration).toLong())
+    }
 
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         BasicText(formatMs(positionMs), style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
-        Canvas(
+        Box(
             modifier = Modifier
                 .padding(horizontal = 8.dp)
                 .weight(1f)
-                .height(4.dp),
+                .heightIn(min = 48.dp)
+                .onSizeChanged { trackWidthPx = it.width.toFloat() }
+                .pointerInput(Unit) { detectTapGestures(onPress = { seekAtX(it.x) }) }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { seekAtX(it.x) },
+                        onHorizontalDrag = { change, _ -> seekAtX(change.position.x) },
+                    )
+                }
+                .semantics { contentDescription = "arrastar para avançar na faixa" },
+            contentAlignment = Alignment.CenterStart,
         ) {
-            drawRect(color = tokens.border, size = size)
-            drawRect(color = tokens.accent, size = Size(size.width * fraction, size.height))
-            drawRect(
-                color = tokens.fg,
-                topLeft = Offset((size.width * fraction - 1f).coerceAtLeast(0f), 0f),
-                size = Size(2f, size.height),
-            )
+            Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                drawRect(color = tokens.border, size = size)
+                drawRect(color = tokens.accent, size = Size(size.width * fraction, size.height))
+                drawRect(
+                    color = tokens.fg,
+                    topLeft = Offset((size.width * fraction - 1f).coerceAtLeast(0f), 0f),
+                    size = Size(2f, size.height),
+                )
+            }
         }
         BasicText(formatMs(durationMs), style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
     }

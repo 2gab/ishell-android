@@ -18,6 +18,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ishell.app.command.PlayerActions
+import com.ishell.app.command.RepeatMode
 import com.ishell.player.PlaybackService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,8 @@ data class PlayerUiState(
     val sampleRateHz: Int? = null,
     /** Embedded cover art bytes (any format `BitmapFactory` can decode), or `null` if the file has none. */
     @Suppress("ArrayInDataClass") val coverArt: ByteArray? = null,
+    val repeatMode: RepeatMode = RepeatMode.Off,
+    val shuffleEnabled: Boolean = false,
 )
 
 /**
@@ -113,6 +116,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 bitrateKbps = format?.bitrate?.takeIf { it > 0 }?.let { it / 1000 },
                 sampleRateHz = format?.sampleRate?.takeIf { it > 0 },
             )
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _uiState.value = _uiState.value.copy(repeatMode = repeatMode.toRepeatMode())
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _uiState.value = _uiState.value.copy(shuffleEnabled = shuffleModeEnabled)
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
@@ -183,6 +194,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun isPlaying(): Boolean = controller?.isPlaying ?: false
 
+    override fun seekTo(ms: Long) {
+        controller?.seekTo(ms)
+    }
+
+    override fun setVolumePercent(percent: Int) {
+        val c = controller ?: return
+        val info = c.deviceInfo
+        val range = (info.maxVolume - info.minVolume).coerceAtLeast(1)
+        val volume = info.minVolume + (range * percent.coerceIn(0, 100) + 50) / 100
+        c.setDeviceVolume(volume, /* flags = */ 0)
+    }
+
+    override fun cycleRepeat(): RepeatMode {
+        val next = (controller?.repeatMode ?: Player.REPEAT_MODE_OFF).toRepeatMode().next()
+        controller?.repeatMode = next.toPlayerRepeatMode()
+        return next
+    }
+
+    override fun toggleShuffle(): Boolean {
+        val next = !(controller?.shuffleModeEnabled ?: false)
+        controller?.shuffleModeEnabled = next
+        return next
+    }
+
     fun skipToNext() {
         controller?.seekToNextMediaItem()
     }
@@ -208,6 +243,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val info = deviceInfo
         val range = (info.maxVolume - info.minVolume).coerceAtLeast(1)
         return (100 * (deviceVolume - info.minVolume) / range).coerceIn(0, 100)
+    }
+
+    private fun Int.toRepeatMode(): RepeatMode = when (this) {
+        Player.REPEAT_MODE_ALL -> RepeatMode.All
+        Player.REPEAT_MODE_ONE -> RepeatMode.One
+        else -> RepeatMode.Off
+    }
+
+    private fun RepeatMode.toPlayerRepeatMode(): Int = when (this) {
+        RepeatMode.Off -> Player.REPEAT_MODE_OFF
+        RepeatMode.All -> Player.REPEAT_MODE_ALL
+        RepeatMode.One -> Player.REPEAT_MODE_ONE
     }
 
     private fun Player.queueRemainingMs(): Long {

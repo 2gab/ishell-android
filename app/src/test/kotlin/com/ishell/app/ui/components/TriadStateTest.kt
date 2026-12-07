@@ -4,18 +4,24 @@ package com.ishell.app.ui.components
 
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.PlayerActions
+import com.ishell.app.command.RepeatMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 private class FakeActions : PlayerActions {
     private var playing = false
+    private var repeatMode = RepeatMode.Off
     override fun play() { playing = true }
     override fun pause() { playing = false }
     override fun togglePlayPause() { playing = !playing }
     override fun next() {}
     override fun previous() {}
     override fun isPlaying(): Boolean = playing
+    override fun seekTo(ms: Long) {}
+    override fun setVolumePercent(percent: Int) {}
+    override fun cycleRepeat(): RepeatMode { repeatMode = repeatMode.next(); return repeatMode }
+    override fun toggleShuffle(): Boolean = false
 }
 
 class TriadStateTest {

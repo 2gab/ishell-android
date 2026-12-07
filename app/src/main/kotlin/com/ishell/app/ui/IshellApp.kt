@@ -23,6 +23,7 @@ import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
+import com.ishell.app.modes.VisualizerViewModel
 import com.ishell.app.ui.components.MountainWallpaper
 import com.ishell.app.ui.components.Triad
 import com.ishell.app.ui.components.rememberTriadState
@@ -40,17 +41,19 @@ import com.ishell.app.ui.theme.IshellTheme
 fun IshellApp(
     playerViewModel: PlayerViewModel,
     modeViewModel: ModeViewModel = viewModel(),
+    visualizerViewModel: VisualizerViewModel = viewModel(),
 ) {
     IshellTheme {
         val mode by modeViewModel.currentMode.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
 
-        val router = remember(playerViewModel, modeViewModel) {
+        val router = remember(playerViewModel, modeViewModel, visualizerViewModel) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
                 onQuit = modeViewModel::goHome,
+                onSetVizStyle = visualizerViewModel::setStyle,
             )
         }
 
@@ -81,6 +84,12 @@ fun IshellApp(
                             onPrevious = { triadState.applyEcho(router.previous()) },
                             onTogglePlayPause = { triadState.applyEcho(router.togglePlayPause()) },
                             onNext = { triadState.applyEcho(router.next()) },
+                            onSeek = { ms -> triadState.applyEcho(router.seek(ms)) },
+                            onVolumeChange = { percent -> triadState.applyEcho(router.setVolume(percent)) },
+                            onCycleRepeat = { triadState.applyEcho(router.cycleRepeat()) },
+                            onToggleShuffle = { triadState.applyEcho(router.toggleShuffle()) },
+                            // The full-screen visualizer zoom itself lands in a later commit (docs/design.md §5, §6.2 — 02b-viz.png).
+                            onZoomViz = {},
                             modifier = Modifier.fillMaxSize(),
                         )
                         else -> IshellHomeMode(
