@@ -24,8 +24,22 @@ android {
     }
 
     buildTypes {
+        // Without a per-build-type `ndk.abiFilters`, JNA's @aar ships
+        // libjnidispatch.so for armeabi, armeabi-v7a, mips, mips64 and x86
+        // too (none of which docs/android.md asks this app to support), and
+        // a single shared defaultConfig filter can't also enforce "x86_64 is
+        // debug/emulator-only, never published" — that needs debug and
+        // release to end up with different ABI sets.
+        debug {
+            ndk {
+                abiFilters += setOf("arm64-v8a", "x86_64")
+            }
+        }
         release {
             isMinifyEnabled = false
+            ndk {
+                abiFilters += setOf("arm64-v8a")
+            }
         }
     }
 
@@ -45,6 +59,7 @@ android {
 
 dependencies {
     implementation(project(":core-player"))
+    implementation(project(":core-ffi"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

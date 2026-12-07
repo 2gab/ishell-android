@@ -5,6 +5,7 @@ package com.ishell.app
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.ui.PlayerScreen
+import com.ishell.coreffi.IshellCore
+
+private const val TAG = "MainActivity"
 
 @UnstableApi // PlayerViewModel is @UnstableApi (see its own KDoc).
 class MainActivity : ComponentActivity() {
@@ -23,6 +27,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i(TAG, "ishell-core version: ${IshellCore.version()}")
+
         // targetSdk 37 forces edge-to-edge regardless; call it explicitly so we own the
         // system bar styling instead of getting whatever default triggered content being
         // drawn from y=0 under the status bar (review bug #1) -- PlayerScreen's root

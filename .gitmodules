@@ -1,0 +1,3 @@
+[submodule "third_party/ishell-core"]
+	path = third_party/ishell-core
+	url = https://github.com/2gab/ishell-core.git

@@ -24,3 +24,4 @@ rootProject.name = "ishell-android"
 
 include(":app")
 include(":core-player")
+include(":core-ffi")
