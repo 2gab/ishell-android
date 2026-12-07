@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -43,6 +44,17 @@ data class PlayerUiState(
      * undercounts for a freshly queued, never-played track; best-effort, not
      * exact "time left in the queue"). */
     val queueRemainingMs: Long = 0L,
+    // Tag-sourced metadata (docs/design.md §6.2) — all null until the current
+    // track actually carries the tag; no invented placeholder values.
+    val currentAlbum: String? = null,
+    val year: Int? = null,
+    val trackNumber: Int? = null,
+    val totalTrackCount: Int? = null,
+    val codec: String? = null,
+    val bitrateKbps: Int? = null,
+    val sampleRateHz: Int? = null,
+    /** Embedded cover art bytes (any format `BitmapFactory` can decode), or `null` if the file has none. */
+    @Suppress("ArrayInDataClass") val coverArt: ByteArray? = null,
 )
 
 /**
@@ -57,15 +69,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private var controller: MediaController? = null
 
+    /**
+     * Display name (from the content resolver, at [setPlaylist] time) for
+     * each queued file — the fallback title source (docs/design.md §6.2).
+     * Media3 only extracts a file's real tags once it's actually prepared
+     * for playback, so an upcoming, never-played queue entry has no tag data
+     * to fall back *from* yet; this map is what makes a filename available
+     * for it regardless.
+     */
+    private var fileDisplayNames: Map<Uri, String> = emptyMap()
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
         }
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            val fileName = controller?.currentMediaItem?.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
             _uiState.value = _uiState.value.copy(
-                currentTitle = mediaMetadata.title?.toString(),
+                currentTitle = resolveTitle(mediaMetadata.title?.toString(), fileName),
                 currentArtist = mediaMetadata.artist?.toString(),
+                currentAlbum = mediaMetadata.albumTitle?.toString(),
+                year = mediaMetadata.recordingYear ?: mediaMetadata.releaseYear,
+                trackNumber = mediaMetadata.trackNumber,
+                totalTrackCount = mediaMetadata.totalTrackCount,
+                coverArt = mediaMetadata.artworkData,
             )
         }
 
@@ -76,9 +104,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             controller?.let { _uiState.value = _uiState.value.copy(volumePercent = it.deviceVolumePercent()) }
         }
 
+        // Codec/bitrate/sample rate (docs/design.md §6.2) come from the actually
+        // selected audio track's Format, not from MediaMetadata (which doesn't carry them).
+        override fun onTracksChanged(tracks: Tracks) {
+            val format = tracks.selectedAudioFormat()
+            _uiState.value = _uiState.value.copy(
+                codec = codecLabel(format?.sampleMimeType),
+                bitrateKbps = format?.bitrate?.takeIf { it > 0 }?.let { it / 1000 },
+                sampleRateHz = format?.sampleRate?.takeIf { it > 0 },
+            )
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             val queueTitles = (0 until player.mediaItemCount).map { index ->
-                player.getMediaItemAt(index).mediaMetadata.title?.toString() ?: "?"
+                val item = player.getMediaItemAt(index)
+                val fileName = item.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
+                // Only the current item has live, tag-extracted metadata to prefer over the
+                // filename (see fileDisplayNames's KDoc) -- an upcoming item just shows its file name.
+                val tagTitle = if (index == player.currentMediaItemIndex) player.mediaMetadata.title?.toString() else null
+                resolveTitle(tagTitle, fileName)
             }
             val nextIndex = player.currentMediaItemIndex + 1
             _uiState.value = _uiState.value.copy(
@@ -112,7 +156,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     fun setPlaylist(uris: List<Uri>) {
         val context = getApplication<Application>()
-        val items = uris.map { uri -> uri.toMediaItem(context) }
+        fileDisplayNames = uris.associateWith { it.queryDisplayName(context) ?: it.toString() }
+        val items = uris.map { uri -> MediaItem.fromUri(uri) }
         controller?.apply {
             setMediaItems(items)
             prepare()
@@ -176,14 +221,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         return currentRemaining + upcoming
     }
 
-    private fun Uri.toMediaItem(context: Application): MediaItem {
-        val displayName = context.contentResolver.query(this, null, null, null, null)?.use { cursor ->
+    private fun Uri.queryDisplayName(context: Application): String? =
+        context.contentResolver.query(this, null, null, null, null)?.use { cursor ->
             val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (cursor.moveToFirst() && nameColumn >= 0) cursor.getString(nameColumn) else null
         }
-        return MediaItem.Builder()
-            .setUri(this)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(displayName ?: toString()).build())
-            .build()
+
+    /** The selected track's [Format][androidx.media3.common.Format] in the first audio group, or `null`. */
+    private fun Tracks.selectedAudioFormat(): androidx.media3.common.Format? {
+        for (group in groups) {
+            if (group.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until group.length) {
+                if (group.isTrackSelected(i)) return group.getTrackFormat(i)
+            }
+        }
+        return null
     }
 }

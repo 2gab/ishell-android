@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.ui.components.CurrentTrackMarker
 import com.ishell.app.ui.components.Pane
-import com.ishell.app.ui.components.PixelCover
+import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -127,7 +127,8 @@ private fun NowPlayingPane(
         openModeDescription = "abrir modo player",
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            PixelCover(
+            TrackCover(
+                coverArt = uiState.coverArt,
                 seed = uiState.currentTitle?.hashCode() ?: 0,
                 modifier = Modifier
                     .size(96.dp)
