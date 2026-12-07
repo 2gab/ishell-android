@@ -4,6 +4,7 @@ package com.ishell.app.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -60,15 +61,20 @@ fun IshellApp(
         // (docs/design.md §8), not just typed/tapped commands.
         BackHandler(enabled = mode != ModeRegistry.HOME) { triadState.applyEcho(router.quit()) }
 
-        Box(Modifier.fillMaxSize()) {
-            MountainWallpaper(Modifier.fillMaxSize())
-
+        // Solid `bg` across the *entire* screen first, including under the system
+        // bars -- edge-to-edge means this app draws there too, and it must never
+        // show the wallpaper (or anything else) bleeding through that area.
+        Box(Modifier.fillMaxSize().background(IshellTheme.tokens.bg)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
+                // Wallpaper is confined to the mode content area only -- it must
+                // end above the tríade, not bleed behind it or the gesture bar.
                 Box(Modifier.weight(1f).fillMaxWidth()) {
+                    MountainWallpaper(Modifier.fillMaxSize())
+
                     when (mode) {
                         2 -> PlayerMode(
                             uiState = uiState,
@@ -90,6 +96,7 @@ fun IshellApp(
                     triadState = triadState,
                     router = router,
                     currentMode = mode,
+                    hasTrack = uiState.currentTitle != null,
                     isPlaying = uiState.isPlaying,
                     positionMs = uiState.positionMs,
                     volumePercent = uiState.volumePercent,
