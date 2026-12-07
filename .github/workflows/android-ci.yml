@@ -64,7 +64,7 @@ jobs:
           workspaces: third_party/ishell-core
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+        run: cargo install cargo-ndk --version 4.1.2 --locked
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.4.1
