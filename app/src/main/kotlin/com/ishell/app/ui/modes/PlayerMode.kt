@@ -66,10 +66,15 @@ fun PlayerMode(
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth > maxHeight
+        // Extra top clearance for the same reason IshellHomeMode has it: a
+        // pane's label straddles its own top border by -9dp, so the first
+        // pane in the mode needs more than a plain 8dp gutter above it or
+        // the label pokes into the status bar inset (visual review item 4).
+        val outerPadding = Modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)
 
         if (isWide) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(8.dp),
+                modifier = Modifier.fillMaxSize().then(outerPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Pane(
@@ -93,8 +98,8 @@ fun PlayerMode(
             }
         } else {
             Column(
-                modifier = Modifier.fillMaxSize().padding(8.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize().then(outerPadding).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Pane(
                     label = "cover",
@@ -119,6 +124,13 @@ fun PlayerMode(
     }
 }
 
+/**
+ * Track metadata + progress, `cava`, and transport — each inside its own
+ * [Pane] (visual review item 2): text and controls must never sit directly
+ * on the wallpaper, bare, where a bright patch of it can make them
+ * unreadable. Every stacked pane here needs >=16dp of clearance above it for
+ * the same label-straddles-the-border reason noted in [PlayerMode] (item 5).
+ */
 @Composable
 private fun PlayerDetails(
     uiState: PlayerUiState,
@@ -127,21 +139,27 @@ private fun PlayerDetails(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column {
-            BasicText(
-                text = uiState.currentTitle ?: "no track loaded",
-                style = TextStyle(color = IshellTheme.tokens.accent, fontFamily = IshellFontFamily, fontSize = (IshellTheme.density.bodyTextSp + 5).sp),
-            )
-            MetaRow("artist", uiState.currentArtist ?: "—")
-            MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
-        }
-
-        ProgressBar(
-            positionMs = uiState.positionMs,
-            durationMs = uiState.durationMs,
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Pane(
+            label = "track",
             modifier = Modifier.fillMaxWidth(),
-        )
+            contentDescription = "faixa, ${uiState.currentTitle ?: "nenhuma faixa carregada"}",
+        ) {
+            Column {
+                BasicText(
+                    text = uiState.currentTitle ?: "no track loaded",
+                    style = TextStyle(color = IshellTheme.tokens.accent, fontFamily = IshellFontFamily, fontSize = (IshellTheme.density.bodyTextSp + 5).sp),
+                )
+                MetaRow("artist", uiState.currentArtist ?: "—")
+                MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
+
+                ProgressBar(
+                    positionMs = uiState.positionMs,
+                    durationMs = uiState.durationMs,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+        }
 
         Pane(
             label = "cava",
@@ -151,25 +169,33 @@ private fun PlayerDetails(
             VisualizerCanvas(modifier = Modifier.fillMaxSize())
         }
 
-        if (uiState.nextTitle != null) {
-            BasicText(
-                text = "next ${uiState.nextTitle}",
-                style = TextStyle(color = IshellTheme.tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
-            )
-        }
-
         val hasQueue = uiState.queueSize > 0
-        Row(
+        Pane(
+            label = "transport",
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            contentDescription = "controles de reprodução",
         ) {
-            TransportButton("prev", enabled = hasQueue, onClick = onPrevious)
-            TransportButton(
-                label = if (uiState.isPlaying) "pause" else "play",
-                enabled = hasQueue,
-                onClick = onTogglePlayPause,
-            )
-            TransportButton("next", enabled = hasQueue, onClick = onNext)
+            Column {
+                if (uiState.nextTitle != null) {
+                    BasicText(
+                        text = "next ${uiState.nextTitle}",
+                        style = TextStyle(color = IshellTheme.tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = if (uiState.nextTitle != null) 8.dp else 0.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    TransportButton("prev", enabled = hasQueue, onClick = onPrevious)
+                    TransportButton(
+                        label = if (uiState.isPlaying) "pause" else "play",
+                        enabled = hasQueue,
+                        onClick = onTogglePlayPause,
+                    )
+                    TransportButton("next", enabled = hasQueue, onClick = onNext)
+                }
+            }
         }
     }
 }
