@@ -69,6 +69,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             )
         }
 
+        // Status-line volume is the device's media volume, not the player's own gain
+        // (docs/design.md §3 review item #1) -- this fires immediately on a physical
+        // volume-button press, rather than waiting for the next poll tick.
+        override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
+            controller?.let { _uiState.value = _uiState.value.copy(volumePercent = it.deviceVolumePercent()) }
+        }
+
         override fun onEvents(player: Player, events: Player.Events) {
             val queueTitles = (0 until player.mediaItemCount).map { index ->
                 player.getMediaItemAt(index).mediaMetadata.title?.toString() ?: "?"
@@ -95,7 +102,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             while (isActive) {
                 _uiState.value = _uiState.value.copy(
                     positionMs = mediaController.currentPosition.coerceAtLeast(0L),
-                    volumePercent = (mediaController.volume * 100).toInt().coerceIn(0, 100),
+                    volumePercent = mediaController.deviceVolumePercent(),
                     queueRemainingMs = mediaController.queueRemainingMs(),
                 )
                 delay(200)
@@ -129,6 +136,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun previous() = skipToPrevious()
 
+    override fun isPlaying(): Boolean = controller?.isPlaying ?: false
+
     fun skipToNext() {
         controller?.seekToNextMediaItem()
     }
@@ -141,6 +150,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         controller?.removeListener(listener)
         controller?.release()
         controller = null
+    }
+
+    /**
+     * The device's real `STREAM_MUSIC` volume (docs/design.md §3 review item #1), via
+     * [Player.getDeviceVolume]/[Player.getDeviceInfo] -- requires
+     * `setDeviceVolumeControlEnabled(true)` on the service's `ExoPlayer` (see
+     * `PlaybackService`), without which both would just echo an internal, unconnected
+     * value rather than the hardware level.
+     */
+    private fun Player.deviceVolumePercent(): Int {
+        val info = deviceInfo
+        val range = (info.maxVolume - info.minVolume).coerceAtLeast(1)
+        return (100 * (deviceVolume - info.minVolume) / range).coerceIn(0, 100)
     }
 
     private fun Player.queueRemainingMs(): Long {

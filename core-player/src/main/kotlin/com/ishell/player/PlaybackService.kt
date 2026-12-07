@@ -59,6 +59,13 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus = */ true,
             )
+            // The status line shows the device's media volume, not the player's
+            // own gain (docs/design.md §3 review item #1) -- this makes
+            // getDeviceVolume()/getDeviceInfo() reflect the real
+            // STREAM_MUSIC level, and setDeviceVolume() actually change it,
+            // instead of both being a no-op local-only value disconnected
+            // from the hardware volume buttons.
+            .setDeviceVolumeControlEnabled(true)
             // Default is false: without this, unplugging a wired/Bluetooth headset would
             // keep playing out loud on the speaker instead of pausing (review item #1).
             .setHandleAudioBecomingNoisy(true)

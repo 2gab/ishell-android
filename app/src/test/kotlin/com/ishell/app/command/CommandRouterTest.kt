@@ -8,18 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private class FakeActions : PlayerActions {
+private class FakeActions(private var playing: Boolean = false) : PlayerActions {
     var played = false
     var paused = false
     var toggled = false
     var nextCount = 0
     var previousCount = 0
 
-    override fun play() { played = true }
-    override fun pause() { paused = true }
-    override fun togglePlayPause() { toggled = true }
+    override fun play() { played = true; playing = true }
+    override fun pause() { paused = true; playing = false }
+    override fun togglePlayPause() { toggled = true; playing = !playing }
     override fun next() { nextCount++ }
     override fun previous() { previousCount++ }
+    override fun isPlaying(): Boolean = playing
 }
 
 class CommandRouterTest {
@@ -74,8 +75,29 @@ class CommandRouterTest {
         assertEquals("faixa anterior", router.dispatch(":prev").announcement)
         assertEquals(1, actions.previousCount)
 
-        assertEquals("alternar reprodução", router.dispatch(":toggle").announcement)
+        assertTrue(router.dispatch(":toggle").announcement in setOf("reproduzindo", "pausado"))
         assertTrue(actions.toggled)
+    }
+
+    @Test
+    fun `toggle echoes the real resulting effect, not the literal toggle text`() {
+        // Starts paused (FakeActions default) -- toggling plays.
+        val toPlay = router.dispatch(":toggle")
+        assertEquals(": play", toPlay.commandText)
+        assertEquals("reproduzindo", toPlay.announcement)
+        assertTrue(actions.toggled)
+
+        // Now playing -- toggling again pauses.
+        val toPause = router.dispatch(":toggle")
+        assertEquals(": pause", toPause.commandText)
+        assertEquals("pausado", toPause.announcement)
+    }
+
+    @Test
+    fun `gesture toggle also echoes the real resulting effect`() {
+        val echo = router.togglePlayPause()
+        assertEquals(": play", echo.commandText)
+        assertEquals("reproduzindo", echo.announcement)
     }
 
     @Test

@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.ui.components
+
+import com.ishell.app.command.CommandRouter
+import com.ishell.app.command.PlayerActions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+private class FakeActions : PlayerActions {
+    private var playing = false
+    override fun play() { playing = true }
+    override fun pause() { playing = false }
+    override fun togglePlayPause() { playing = !playing }
+    override fun next() {}
+    override fun previous() {}
+    override fun isPlaying(): Boolean = playing
+}
+
+class TriadStateTest {
+
+    private val router = CommandRouter(
+        actions = FakeActions(),
+        switchMode = { it == 1 },
+        onQuit = {},
+    )
+
+    @Test
+    fun `empty colon closes the input line without an E492 error, like vim`() {
+        val state = TriadState()
+        val restingEcho = state.echo
+
+        state.beginEditing()
+        assertEquals(true, state.isEditing)
+
+        state.inputText = ""
+        state.submit(router)
+
+        assertFalse(state.isEditing)
+        // The resting eco is untouched -- no E492, no change at all (docs/design.md §3 review item #3).
+        assertEquals(restingEcho, state.echo)
+    }
+
+    @Test
+    fun `blank-only input also closes without an error`() {
+        val state = TriadState()
+        val restingEcho = state.echo
+
+        state.beginEditing()
+        state.inputText = "   "
+        state.submit(router)
+
+        assertFalse(state.isEditing)
+        assertEquals(restingEcho, state.echo)
+    }
+
+    @Test
+    fun `non-empty input dispatches through the router as usual`() {
+        val state = TriadState()
+        state.beginEditing()
+        state.inputText = "1"
+        state.submit(router)
+
+        assertFalse(state.isEditing)
+        assertEquals(": 1", state.echo.commandText)
+    }
+}

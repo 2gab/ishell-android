@@ -24,6 +24,9 @@ interface PlayerActions {
     fun togglePlayPause()
     fun next()
     fun previous()
+
+    /** Current playback state, queried *before* [togglePlayPause] so its echo can name the real resulting effect. */
+    fun isPlaying(): Boolean
 }
 
 /**
@@ -67,7 +70,14 @@ class CommandRouter(
         }
         Command.Play -> { actions.play(); Echo(": play", "reproduzindo") }
         Command.Pause -> { actions.pause(); Echo(": pause", "pausado") }
-        Command.Toggle -> { actions.togglePlayPause(); Echo(": toggle", "alternar reprodução") }
+        // Echoes the real resulting effect, not the literal "toggle" text typed/tapped
+        // (docs/design.md §3 review item #2): read the state before flipping it, since
+        // the effect is its negation.
+        Command.Toggle -> {
+            val willPlay = !actions.isPlaying()
+            actions.togglePlayPause()
+            if (willPlay) Echo(": play", "reproduzindo") else Echo(": pause", "pausado")
+        }
         Command.Next -> { actions.next(); Echo(": next", "próxima faixa") }
         Command.Previous -> { actions.previous(); Echo(": prev", "faixa anterior") }
         Command.Quit -> { onQuit(); Echo(": q", "modo ishell") }
