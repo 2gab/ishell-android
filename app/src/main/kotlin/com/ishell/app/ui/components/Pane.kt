@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ishell.app.ui.theme.IshellFontFamily
+import com.ishell.app.ui.theme.IshellTheme
+
+/**
+ * A bordered panel, i3/sway-style (docs/design.md §5): 1px [border][com.ishell.app.ui.theme.IshellTokens.border],
+ * a lowercase [label] sitting on the top-left edge of that border, and up to
+ * two corner actions — `↗` to open the mode this pane summarizes, `⤢` to
+ * zoom the pane to full screen. Each pane has at most one of its own
+ * destination (hence two separate optional callbacks, not a list).
+ */
+@Composable
+fun Pane(
+    label: String,
+    modifier: Modifier = Modifier,
+    contentDescription: String = label,
+    onOpenMode: (() -> Unit)? = null,
+    onZoom: (() -> Unit)? = null,
+    openModeDescription: String = "abrir modo",
+    zoomDescription: String = "zoom no painel $label",
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+
+    Box(
+        modifier = modifier
+            .semantics { this.contentDescription = contentDescription }
+            .background(tokens.panel)
+            .border(1.dp, tokens.border),
+    ) {
+        // Content lives in its own padded inner box so it never fights the
+        // label for vertical space: the label is positioned independently,
+        // straddling the border above this box's top edge (negative offset).
+        Box(modifier = Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+            content()
+        }
+
+        BasicText(
+            text = label.lowercase(),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .absoluteOffset(x = 6.dp, y = (-9).dp)
+                .background(tokens.panelOpaque)
+                .padding(horizontal = 4.dp),
+            style = TextStyle(
+                color = tokens.dim,
+                fontFamily = IshellFontFamily,
+                fontSize = (density.bodyTextSp - 2).sp,
+            ),
+        )
+
+        if (onOpenMode != null || onZoom != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .absoluteOffset(y = (-9).dp)
+                    .background(tokens.panelOpaque),
+            ) {
+                onOpenMode?.let { PaneActionGlyph(glyph = "↗", contentDescription = openModeDescription, onClick = it) }
+                onZoom?.let { PaneActionGlyph(glyph = "⤢", contentDescription = zoomDescription, onClick = it) }
+            }
+        }
+    }
+}
+
+/**
+ * One pane corner action. Visually small (matches the mockups' dense glyph
+ * row) but the *tappable* area is clamped to the 48dp touch target floor
+ * (docs/design.md §8) regardless of density — the touch area extrapolates
+ * past the visible glyph rather than shrinking with it.
+ */
+@Composable
+private fun PaneActionGlyph(
+    glyph: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val tokens = IshellTheme.tokens
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .wrapContentSize(Alignment.Center)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+                role = androidx.compose.ui.semantics.Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = glyph,
+            modifier = Modifier.clearAndSetSemantics { },
+            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = 14.sp),
+        )
+    }
+}
