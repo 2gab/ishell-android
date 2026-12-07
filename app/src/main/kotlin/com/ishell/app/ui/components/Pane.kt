@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -55,7 +55,16 @@ fun Pane(
     ) {
         // Content lives in its own padded inner box so it never fights the
         // label for vertical space: the label is positioned independently,
-        // straddling the border above this box's top edge (negative offset).
+        // breaking the top border visually from just inside this box's own
+        // bounds. It deliberately does NOT poke *above* y=0 (a negative offset
+        // used to, to literally straddle the border): a parent that clips to
+        // its own bounds -- e.g. Modifier.verticalScroll's viewport, which this
+        // Pane can land inside as its first child -- would clip anything
+        // poking past this Box's top edge regardless of how much padding sits
+        // further out, since that padding only affects *where* this Box is
+        // placed, not the scroll viewport's own clip region (visual review
+        // item 4 caught this concretely: "track"'s label clipped by the status
+        // bar in PlayerMode's landscape layout).
         Box(modifier = Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
             content()
         }
@@ -64,7 +73,7 @@ fun Pane(
             text = label.lowercase(),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .absoluteOffset(x = 6.dp, y = (-9).dp)
+                .absoluteOffset(x = 6.dp, y = 1.dp)
                 .background(tokens.panelOpaque)
                 .padding(horizontal = 4.dp),
             style = TextStyle(
@@ -78,11 +87,15 @@ fun Pane(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .absoluteOffset(y = (-9).dp)
+                    .absoluteOffset(y = 1.dp)
                     .background(tokens.panelOpaque),
             ) {
-                onOpenMode?.let { PaneActionGlyph(glyph = "↗", contentDescription = openModeDescription, onClick = it) }
-                onZoom?.let { PaneActionGlyph(glyph = "⤢", contentDescription = zoomDescription, onClick = it) }
+                onOpenMode?.let {
+                    PaneCornerAction(glyph = PaneActionGlyph.OpenMode, contentDescription = openModeDescription, onClick = it)
+                }
+                onZoom?.let {
+                    PaneCornerAction(glyph = PaneActionGlyph.Zoom, contentDescription = zoomDescription, onClick = it)
+                }
             }
         }
     }
@@ -92,11 +105,14 @@ fun Pane(
  * One pane corner action. Visually small (matches the mockups' dense glyph
  * row) but the *tappable* area is clamped to the 48dp touch target floor
  * (docs/design.md §8) regardless of density — the touch area extrapolates
- * past the visible glyph rather than shrinking with it.
+ * past the visible glyph rather than shrinking with it. The glyph itself is
+ * drawn on a [Canvas] (see [PaneActionGlyphIcon]), not as text — `↗`/`⤢`
+ * aren't guaranteed to exist in JetBrains Mono, and a missing glyph falls
+ * back to a color emoji font that ignores the surrounding text color.
  */
 @Composable
-private fun PaneActionGlyph(
-    glyph: String,
+private fun PaneCornerAction(
+    glyph: PaneActionGlyph,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
@@ -112,10 +128,6 @@ private fun PaneActionGlyph(
             },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
-            text = glyph,
-            modifier = Modifier.clearAndSetSemantics { },
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = 14.sp),
-        )
+        PaneActionGlyphIcon(glyph = glyph, color = tokens.dim, modifier = Modifier.size(12.dp))
     }
 }

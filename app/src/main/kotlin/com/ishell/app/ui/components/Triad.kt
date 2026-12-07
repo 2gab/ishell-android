@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -95,6 +97,7 @@ fun Triad(
     triadState: TriadState,
     router: CommandRouter,
     currentMode: Int,
+    hasTrack: Boolean,
     isPlaying: Boolean,
     positionMs: Long,
     volumePercent: Int,
@@ -104,6 +107,7 @@ fun Triad(
     Column(modifier = modifier.background(tokens.panelOpaque)) {
         StatusLine(
             currentMode = currentMode,
+            hasTrack = hasTrack,
             isPlaying = isPlaying,
             positionMs = positionMs,
             volumePercent = volumePercent,
@@ -115,6 +119,7 @@ fun Triad(
 @Composable
 private fun StatusLine(
     currentMode: Int,
+    hasTrack: Boolean,
     isPlaying: Boolean,
     positionMs: Long,
     volumePercent: Int,
@@ -136,19 +141,26 @@ private fun StatusLine(
             }
         }
 
-        val playGlyph = if (isPlaying) "▶" else "⏸"
-        val playbackText = "$playGlyph ${formatMs(positionMs)} $volumePercent%"
-        BasicText(
-            text = playbackText,
-            modifier = Modifier.clearAndSetSemantics {
-                contentDescription = if (isPlaying) {
-                    "reproduzindo, ${formatMs(positionMs)}, volume $volumePercent por cento"
-                } else {
-                    "pausado, ${formatMs(positionMs)}, volume $volumePercent por cento"
-                }
-            },
-            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-        )
+        val playbackGlyph = when {
+            !hasTrack -> PlaybackGlyph.Stopped
+            isPlaying -> PlaybackGlyph.Playing
+            else -> PlaybackGlyph.Paused
+        }
+        val playbackAnnouncement = when {
+            !hasTrack -> "parado, nenhuma faixa carregada"
+            isPlaying -> "reproduzindo, ${formatMs(positionMs)}, volume $volumePercent por cento"
+            else -> "pausado, ${formatMs(positionMs)}, volume $volumePercent por cento"
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = playbackAnnouncement },
+        ) {
+            PlaybackGlyphIcon(glyph = playbackGlyph, color = tokens.fg, modifier = Modifier.size((density.bodyTextSp - 2).dp))
+            BasicText(
+                text = " ${formatMs(positionMs)} $volumePercent%",
+                style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            )
+        }
     }
 }
 
@@ -169,9 +181,13 @@ private fun ModePill(number: Int, label: String, isCurrent: Boolean) {
         // docs/design.md §9: the brand mark glyph only ever appears inside the
         // highlighted pill of mode 1, and only while it's the current mode.
         if (isCurrent && number == 1) {
+            // Tinted to the pill's own text color (foreground, §9) via SrcIn —
+            // the source PNG has real gradient colors, but SrcIn replaces every
+            // opaque pixel with the tint regardless, using only its alpha shape.
             Image(
                 painter = painterResource(R.drawable.ic_ishell_mark),
                 contentDescription = null,
+                colorFilter = ColorFilter.tint(foreground),
                 modifier = Modifier.padding(end = 4.dp).heightIn(max = (density.bodyTextSp + 2).dp),
             )
         }
