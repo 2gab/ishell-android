@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Pre-API-31 counterpart to data_extraction_rules.xml, same "nothing backed up"
+     intent, see docs/adr/0005-defaults.md. Moot in practice alongside
+     android:allowBackup="false" (which already disables Auto Backup on every API
+     level this app supports), kept only so lint's own MissingBackupContent check
+     doesn't nag for a config that would matter if allowBackup ever changed. -->
+<full-backup-content>
+    <exclude domain="root" />
+</full-backup-content>
