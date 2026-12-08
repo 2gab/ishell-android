@@ -45,6 +45,8 @@
   [docs/adr/0001-distribution.md](docs/adr/0001-distribution.md),
   [docs/adr/0003-yit.md](docs/adr/0003-yit.md) e
   [docs/adr/0004-audio-sharing.md](docs/adr/0004-audio-sharing.md).
+- Fontes remotas só do próprio usuário, sem SDK proprietário — ver
+  [ADR 0006](docs/adr/0006-remote-sources.md).
 
 ## Ambiente
 
