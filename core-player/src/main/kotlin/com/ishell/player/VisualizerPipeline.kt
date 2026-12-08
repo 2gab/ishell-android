@@ -31,17 +31,32 @@ import java.nio.ByteBuffer
  * see it (ADR 0005). The sink itself short-circuits on the same
  * `hasObservers` check, so PCM isn't even decoded while nobody is watching.
  *
- * [audiblePositionMs] is how output-latency compensation is measured: the
- * tee point sits *before* the sink's own resampling/buffering and the
- * AudioTrack hardware buffer, so "how much PCM has been tee'd so far"
- * (tracked from the same buffers [handleBuffer] already decodes) runs ahead
- * of "what's actually audible right now". [audiblePositionMs] should be the
- * real `Player.getCurrentPosition()` — Media3 computes that by correcting
- * for the sink's measured `AudioTrack` timestamp internally, so the
- * difference between the two is the pipeline's true end-to-end latency
- * without this class needing its own `AudioTrack` reflection. See
- * `PlaybackService` for the wiring and the PR description for the measured
- * value.
+ * ## Latency compensation (docs/design.md §7)
+ *
+ * [outputLatencyMs] delays when a computed frame of bars is actually
+ * *published* (see [enqueueForDisplay]/[flushDueFrames]), so what's drawn
+ * corresponds to what's audible, not to what's merely been decoded.
+ *
+ * The first approach tried here compared "how many PCM frames have been
+ * tee'd so far" (from the same buffers [handleBuffer] decodes) against
+ * `Player.getCurrentPosition()` (which Media3 computes correctly using the
+ * sink's measured `AudioTrack` timestamp). On a real device this turned out
+ * to measure the wrong thing: `handleBuffer` runs the moment ExoPlayer
+ * *decodes* a buffer, which it does well ahead of real time (it keeps
+ * several seconds of decoded audio queued), so that gap is the decode-ahead
+ * buffer's depth, not a fixed hardware latency — it grew unboundedly over
+ * a single track's playback (84ms → 600ms+ in under 30s) instead of
+ * settling at a stable value, confirmed by the measured-latency log this
+ * class used to emit.
+ *
+ * `DefaultAudioSink` doesn't expose the underlying `AudioTrack` for a direct
+ * `getTimestamp()` read, so [outputLatencyMs] instead comes from the
+ * device's minimum output buffer duration (`PROPERTY_OUTPUT_FRAMES_PER_BUFFER`
+ * / `PROPERTY_OUTPUT_SAMPLE_RATE`, see `PlaybackService`) — a real
+ * `AudioManager` property, not a true round-trip hardware-latency reading
+ * (there isn't a public API for that), but a genuine, stable, device-reported
+ * number, which the decode-ahead comparison never was. See the PR
+ * description for the measured value.
  *
  * `TeeAudioProcessor` (and the `AudioProcessor` interface it implements)
  * are marked `@UnstableApi` by Media3 — see docs/android.md §8.
@@ -49,7 +64,7 @@ import java.nio.ByteBuffer
 @UnstableApi
 class VisualizerPipeline(
     private val scope: CoroutineScope,
-    private val audiblePositionMs: () -> Long = { 0L },
+    private val outputLatencyMs: Long = 0L,
 ) {
 
     private val ring = PcmRingBuffer(capacity = VisualizerEngine.DEFAULT_FFT_SIZE * 2)
@@ -63,17 +78,22 @@ class VisualizerPipeline(
     private var sinkEncoding = C.ENCODING_INVALID
     private var sinkSampleRateHz = 0
 
-    /** Total mono samples ever tee'd (see [audiblePositionMs]'s KDoc) — only written from the sink's thread. */
-    @Volatile private var totalFramesDecoded = 0L
-
-    private var smoothedLatencyMs = 0f
-    private var lastLatencyLogNanos = 0L
-
     private val pendingDisplay = ArrayDeque<Pair<Long, FloatArray>>()
 
     private val isPlaying = MutableStateFlow(false)
     private var loopJob: Job? = null
     private val coordinatorJob: Job
+
+    init {
+        Log.i(TAG, "output latency estimate: ${outputLatencyMs}ms (AudioManager.PROPERTY_OUTPUT_LATENCY)")
+        coordinatorJob = scope.launch {
+            combine(isPlaying, VisualizerDisplay.subscriberCount) { playing, subscribers ->
+                playing && subscribers > 0
+            }.distinctUntilChanged().collect { shouldRun ->
+                if (shouldRun) startLoop() else stopLoop()
+            }
+        }
+    }
 
     val audioProcessor: TeeAudioProcessor = TeeAudioProcessor(
         object : TeeAudioProcessor.AudioBufferSink {
@@ -88,23 +108,10 @@ class VisualizerPipeline(
                 // runs on an internal ExoPlayer thread, so it must stay cheap either way.
                 if (!VisualizerDisplay.hasObservers) return
                 val mono = PcmDecoder.extractMonoSamples(buffer, sinkEncoding, sinkChannelCount)
-                if (mono.isNotEmpty()) {
-                    ring.write(mono)
-                    totalFramesDecoded += mono.size
-                }
+                if (mono.isNotEmpty()) ring.write(mono)
             }
         },
     )
-
-    init {
-        coordinatorJob = scope.launch {
-            combine(isPlaying, VisualizerDisplay.subscriberCount) { playing, subscribers ->
-                playing && subscribers > 0
-            }.distinctUntilChanged().collect { shouldRun ->
-                if (shouldRun) startLoop() else stopLoop()
-            }
-        }
-    }
 
     fun setPlaying(playing: Boolean) {
         isPlaying.value = playing
@@ -131,7 +138,7 @@ class VisualizerPipeline(
                     val gained = autoGain.apply(raw, dtSeconds)
                     val displayed = gravityFor(bandCount).update(gained, dtSeconds)
 
-                    enqueueForDisplay(displayed, measureLatencyMs())
+                    enqueueForDisplay(displayed)
                 }
                 flushDueFrames()
                 delay(FRAME_INTERVAL_MS)
@@ -155,27 +162,8 @@ class VisualizerPipeline(
         }
     }
 
-    /** See the class KDoc for the measurement technique; smoothed and clamped to stay sane across seeks/track changes. */
-    private fun measureLatencyMs(): Long {
-        if (sinkSampleRateHz <= 0) return 0L
-        val decodedMs = totalFramesDecoded * 1000L / sinkSampleRateHz
-        val audibleMs = audiblePositionMs()
-        val rawLatencyMs = (decodedMs - audibleMs).coerceIn(0L, MAX_LATENCY_MS)
-
-        smoothedLatencyMs += (rawLatencyMs - smoothedLatencyMs) * LATENCY_SMOOTHING
-        logLatencyAtMostOncePerSecond(smoothedLatencyMs)
-        return smoothedLatencyMs.toLong()
-    }
-
-    private fun logLatencyAtMostOncePerSecond(latencyMs: Float) {
-        val now = System.nanoTime()
-        if (now - lastLatencyLogNanos < 1_000_000_000L) return
-        lastLatencyLogNanos = now
-        Log.i(TAG, "measured output latency ~${latencyMs.toInt()} ms (decoded-vs-audible position, smoothed)")
-    }
-
-    private fun enqueueForDisplay(bars: FloatArray, latencyMs: Long) {
-        pendingDisplay.addLast((SystemClock.elapsedRealtime() + latencyMs) to bars)
+    private fun enqueueForDisplay(bars: FloatArray) {
+        pendingDisplay.addLast((SystemClock.elapsedRealtime() + outputLatencyMs) to bars)
     }
 
     /** Publishes only the most recently *due* frame -- any older ones that became due in the same tick are superseded, not queued up. */
@@ -191,7 +179,5 @@ class VisualizerPipeline(
     private companion object {
         const val TAG = "VisualizerPipeline"
         const val FRAME_INTERVAL_MS = 33L // ~30 fps
-        const val MAX_LATENCY_MS = 1_000L
-        const val LATENCY_SMOOTHING = 0.15f
     }
 }

@@ -3,6 +3,7 @@
 package com.ishell.player
 
 import android.content.Context
+import android.media.AudioManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -17,9 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 /**
  * [MediaSessionService] wrapping an [ExoPlayer]: promotes itself to a
@@ -36,19 +34,10 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
 
-    /**
-     * `ExoPlayer.getCurrentPosition()` may only be called on the app's main
-     * thread (it throws otherwise) -- but [VisualizerPipeline] reads
-     * [audiblePositionMs] from its own background FFT loop. This is sampled
-     * on the main thread (same dispatcher [serviceScope] already uses) and
-     * handed over as a plain `@Volatile` field, safe to read from any thread.
-     */
-    @Volatile private var lastKnownPositionMs = 0L
-
     override fun onCreate() {
         super.onCreate()
 
-        visualizerPipeline = VisualizerPipeline(serviceScope, audiblePositionMs = { lastKnownPositionMs })
+        visualizerPipeline = VisualizerPipeline(serviceScope, outputLatencyMs = outputLatencyEstimateMs())
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -98,13 +87,6 @@ class PlaybackService : MediaSessionService() {
         )
 
         mediaSession = MediaSession.Builder(this, player).build()
-
-        serviceScope.launch {
-            while (isActive) {
-                lastKnownPositionMs = player.currentPosition
-                delay(POSITION_SAMPLE_INTERVAL_MS)
-            }
-        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
@@ -117,7 +99,22 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private companion object {
-        const val POSITION_SAMPLE_INTERVAL_MS = 33L // matches VisualizerPipeline's own ~30fps tick
+    /**
+     * Best-effort output latency estimate for the visualizer (see
+     * [VisualizerPipeline]'s KDoc for why this, not a decode-position
+     * comparison). There's no public `AudioManager` property for the output
+     * path's actual hardware/mixer latency (`PROPERTY_OUTPUT_LATENCY` isn't
+     * real API, despite showing up in some latency-measurement snippets) --
+     * `PROPERTY_OUTPUT_FRAMES_PER_BUFFER` / `PROPERTY_OUTPUT_SAMPLE_RATE` is
+     * the one actually documented (Android's own low-latency-audio guidance
+     * uses exactly this division): the device's minimum output buffer
+     * duration. Static device properties -- read once, not per-frame.
+     */
+    private fun outputLatencyEstimateMs(): Long {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0L
+        val sampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toLongOrNull() ?: return 0L
+        val framesPerBuffer = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toLongOrNull() ?: return 0L
+        if (sampleRate <= 0) return 0L
+        return framesPerBuffer * 1000L / sampleRate
     }
 }
