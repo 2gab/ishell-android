@@ -82,6 +82,9 @@ fun IshellApp(
         LaunchedEffect(libraryViewModel) {
             libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
         }
+        LaunchedEffect(uiState.currentMediaId) {
+            libraryViewModel.setPlayingTrack(uiState.currentMediaId)
+        }
         // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
         // mode) -- just whether the full-screen visualizer overlay is currently shown
         // on top of whichever mode opened it. rememberSaveable, not plain remember: a

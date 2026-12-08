@@ -35,6 +35,8 @@ import kotlinx.coroutines.withContext
 
 data class PlayerUiState(
     val isPlaying: Boolean = false,
+    /** The current `MediaItem.mediaId` — the recording's ULID when it came from the library, `null` otherwise/when nothing's loaded. */
+    val currentMediaId: String? = null,
     val currentTitle: String? = null,
     val currentArtist: String? = null,
     val nextTitle: String? = null,
@@ -137,6 +139,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val currentFileName = player.currentMediaItem?.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
             val metadata = player.mediaMetadata
             _uiState.value = _uiState.value.copy(
+                currentMediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() },
                 currentTitle = resolveTitle(metadata.title?.toString(), currentFileName),
                 currentArtist = metadata.artist?.toString(),
                 currentAlbum = metadata.albumTitle?.toString(),

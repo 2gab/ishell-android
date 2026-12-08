@@ -173,7 +173,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 albums = albums,
                 selectedIndex = 0,
             )
-            peekTracksFor(artist.name, albums.getOrNull(0)?.title)
         }
     }
 
@@ -212,12 +211,27 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun peekTracksFor(artist: String, album: String?) {
+    /**
+     * Called whenever the player's current track changes (any source, not
+     * just this library), so the browse columns can mark it: `▶` on the
+     * exact track, a discrete `•` on its artist/album rows (docs/design.md
+     * §6.4) — those can be in a different artist/album than what's currently
+     * being browsed, hence resolving the full row via [IshellCore.Library.track]
+     * rather than assuming it's already loaded in [LibraryUiState.tracks].
+     */
+    fun setPlayingTrack(mediaId: String?) {
+        if (mediaId == _uiState.value.playingTrackId) return
+        if (mediaId == null) {
+            _uiState.value = _uiState.value.copy(playingTrackId = null, playingArtist = null, playingAlbum = null)
+            return
+        }
         viewModelScope.launch {
-            val tracks = runCatching { library().tracks(artist, album) }.getOrDefault(emptyList())
-            if (_uiState.value.level.let { it == LibraryLevel.Artists || it is LibraryLevel.Albums }) {
-                _uiState.value = _uiState.value.copy(tracks = tracks)
-            }
+            val track = runCatching { library().track(mediaId) }.getOrNull() ?: return@launch
+            _uiState.value = _uiState.value.copy(
+                playingTrackId = mediaId,
+                playingArtist = effectiveArtist(track),
+                playingAlbum = track.album,
+            )
         }
     }
 

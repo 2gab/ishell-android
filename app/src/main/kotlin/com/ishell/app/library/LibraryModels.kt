@@ -21,11 +21,13 @@ sealed interface ScanState {
 /**
  * Everything [com.ishell.app.ui.modes.LibraryMode] needs to render. [artists]
  * is always the full top-level list (doubles as the parent column at
- * [LibraryLevel.Albums]); [albums] is either the current column
- * ([LibraryLevel.Albums]) or the landscape "next" peek column at
- * [LibraryLevel.Artists]; [tracks] is either the current column
- * ([LibraryLevel.Tracks]) or the peek column at [LibraryLevel.Albums] — same
- * lazy-one-level-ahead shape `ranger` itself uses.
+ * [LibraryLevel.Albums]); [albums] is the current column at
+ * [LibraryLevel.Albums] (and the parent column at [LibraryLevel.Tracks]);
+ * [tracks] is the current column at [LibraryLevel.Tracks]. [playingTrackId]/
+ * [playingArtist]/[playingAlbum] identify whatever the player is currently on
+ * — possibly in a different artist/album than the one being browsed — so the
+ * tracks column can mark it with `▶` and the artist/album columns with a
+ * discrete `•`, docs/design.md §6.4.
  */
 data class LibraryUiState(
     val permissionGranted: Boolean = true,
@@ -36,6 +38,9 @@ data class LibraryUiState(
     val tracks: List<IshellCore.TrackRow> = emptyList(),
     val selectedIndex: Int = 0,
     val sources: List<IshellCore.SourceRow> = emptyList(),
+    val playingTrackId: String? = null,
+    val playingArtist: String? = null,
+    val playingAlbum: String? = null,
 ) {
     val breadcrumb: String
         get() = when (val level = level) {
@@ -61,3 +66,14 @@ data class LibraryUiState(
             }
         }
 }
+
+/**
+ * Mirrors `ishell-core`'s own `effective_artist` fallback (album_artist, else
+ * artist, else "unknown artist") so a playing compilation track can be
+ * matched back to its [IshellCore.ArtistRow.name] grouping, not just its own
+ * (track-level) artist tag.
+ */
+fun effectiveArtist(track: IshellCore.TrackRow): String =
+    track.albumArtist?.takeIf { it.isNotBlank() }
+        ?: track.artist?.takeIf { it.isNotBlank() }
+        ?: "unknown artist"
