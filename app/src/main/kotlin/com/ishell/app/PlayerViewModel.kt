@@ -144,13 +144,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             )
 
             val queueTitles = computeQueueTitles(player)
-            val nextIndex = player.currentMediaItemIndex + 1
             _uiState.value = _uiState.value.copy(
                 durationMs = player.duration.coerceAtLeast(0L),
                 queueSize = player.mediaItemCount,
                 currentIndex = player.currentMediaItemIndex,
                 queueTitles = queueTitles,
-                nextTitle = queueTitles.getOrNull(nextIndex),
+                nextTitle = nextTitleFor(player, queueTitles),
             )
         }
     }
@@ -170,13 +169,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             resolveTitle(liveTagTitle, eagerTitle)
         }
 
+    /**
+     * Follows the real `:repeat` behavior (review item #1), not just "current index + 1":
+     * `one` loops the same track, so "next" is the current track again; `all` wraps the
+     * last track back to the first instead of reading "—"; `off` is the only case where
+     * running out of queue means there genuinely isn't a next track.
+     */
+    private fun nextTitleFor(player: Player, queueTitles: List<String>): String? {
+        if (queueTitles.isEmpty()) return null
+        val nextIndex = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> player.currentMediaItemIndex
+            Player.REPEAT_MODE_ALL -> (player.currentMediaItemIndex + 1) % queueTitles.size
+            else -> player.currentMediaItemIndex + 1
+        }
+        return queueTitles.getOrNull(nextIndex)
+    }
+
     /** Recomputes [PlayerUiState.queueTitles]/[PlayerUiState.nextTitle] once [queuedTitles] resolves, without waiting for the next player event. */
     private fun refreshQueueTitles(player: Player) {
         val queueTitles = computeQueueTitles(player)
-        val nextIndex = player.currentMediaItemIndex + 1
         _uiState.value = _uiState.value.copy(
             queueTitles = queueTitles,
-            nextTitle = queueTitles.getOrNull(nextIndex),
+            nextTitle = nextTitleFor(player, queueTitles),
         )
     }
 
@@ -209,15 +223,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             play()
         }
 
-        // MediaMetadataRetriever does blocking I/O -- off the main thread, then hop back
-        // to update state (queuedTitles itself is only ever read/written from Main).
+        // MediaMetadataRetriever does blocking I/O, one file at a time -- all of it off
+        // the main thread, so a large queue never stalls the UI. Each title is applied
+        // (a quick hop to Main, since queuedTitles/_uiState are only ever touched from
+        // there) as soon as that one file resolves, not batched until the whole queue
+        // has been read -- on a large queue, `next`/`up next` fill in progressively
+        // instead of sitting on file names for however long the full scan takes.
         viewModelScope.launch(Dispatchers.IO) {
-            val titles = uris.associateWith { uri ->
-                resolveTitle(context.readTagTitle(uri), fileDisplayNames[uri] ?: uri.toString())
-            }
-            withContext(Dispatchers.Main) {
-                queuedTitles = titles
-                controller?.let { refreshQueueTitles(it) }
+            val resolved = mutableMapOf<Uri, String>()
+            for (uri in uris) {
+                resolved[uri] = resolveTitle(context.readTagTitle(uri), fileDisplayNames[uri] ?: uri.toString())
+                withContext(Dispatchers.Main) {
+                    queuedTitles = resolved.toMap()
+                    controller?.let { refreshQueueTitles(it) }
+                }
             }
         }
     }
