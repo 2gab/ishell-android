@@ -4,7 +4,6 @@ package com.ishell.app.ui.modes
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -365,13 +364,21 @@ private fun PlayerDetails(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfoBox(modifier = Modifier.weight(1f)) {
+            Pane(
+                label = "next",
+                modifier = Modifier.weight(1f),
+                contentDescription = "próxima faixa, ${uiState.nextTitle ?: "nenhuma"}",
+            ) {
                 BasicText(
-                    text = "next " + (uiState.nextTitle ?: "—"),
+                    text = uiState.nextTitle ?: "—",
                     style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
                 )
             }
-            InfoBox(modifier = Modifier.weight(1f)) {
+            Pane(
+                label = "mode",
+                modifier = Modifier.weight(1f),
+                contentDescription = "modo de reprodução",
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ClickableLabel(
                         text = "shuffle ${if (uiState.shuffleEnabled) "on" else "off"}",
@@ -423,20 +430,6 @@ private fun trackRow(trackNumber: Int?, totalTrackCount: Int?): String = when {
     trackNumber == null -> "—"
     totalTrackCount == null -> "$trackNumber"
     else -> "$trackNumber / $totalTrackCount"
-}
-
-@Composable
-private fun InfoBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .background(IshellTheme.tokens.panel)
-            .border(1.dp, IshellTheme.tokens.border)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        content()
-    }
 }
 
 @Composable
