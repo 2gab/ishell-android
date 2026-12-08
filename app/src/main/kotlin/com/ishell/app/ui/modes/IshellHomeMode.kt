@@ -21,8 +21,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ishell.app.PlayerUiState
+import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.components.CurrentTrackMarker
 import com.ishell.app.ui.components.Pane
+import com.ishell.app.ui.components.ThemePaletteRow
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.formatMs
@@ -30,8 +32,11 @@ import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VizStyle
 
-/** `up next` never shows more than this many queued titles (docs/design.md §6.1 visual review item 3). */
-private const val MAX_UP_NEXT_LINES = 6
+/** `up next` never shows more than this many queued titles (docs/design.md §6.1). */
+private const val MAX_UP_NEXT_LINES = 8
+
+/** `cava`'s floor so it never collapses to an unreadable strip in landscape (same idea as `PlayerMode`'s own floor). */
+private val CAVA_MIN_HEIGHT = 120.dp
 
 /**
  * Mode `1` — `ishell` home (docs/design.md §6.1), state 1.0: no identity
@@ -41,7 +46,8 @@ private const val MAX_UP_NEXT_LINES = 6
  *
  * Panes are sized to their *content*, not stretched to fill the mode area
  * (visual review item 3): `cava` gets a fixed quarter of the available
- * height, `up next` wraps its (capped) line count. Whatever's left below
+ * height (floored at [CAVA_MIN_HEIGHT] so it never collapses to a sliver in
+ * landscape), `up next` wraps its (capped) line count. Whatever's left below
  * shows the wallpaper through — this composable never paints that area
  * itself, so [com.ishell.app.ui.components.MountainWallpaper], drawn as an
  * earlier sibling in `IshellApp`, shows through untouched.
@@ -57,7 +63,7 @@ fun IshellHomeMode(
     onZoomViz: () -> Unit = {},
 ) {
     BoxWithConstraints(modifier = modifier) {
-        val cavaHeight = maxHeight * 0.25f
+        val cavaHeight = (maxHeight * 0.25f).coerceAtLeast(CAVA_MIN_HEIGHT)
 
         Column(
             modifier = Modifier
@@ -129,34 +135,40 @@ private fun NowPlayingPane(
         onOpenMode = if (hasTrack) onOpenPlayer else null,
         openModeDescription = "abrir modo player",
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            TrackCover(
-                coverArt = uiState.coverArt,
-                seed = uiState.currentTitle?.hashCode() ?: 0,
-                modifier = Modifier
-                    .size(96.dp)
-                    .clickable(enabled = hasTrack) { onOpenPlayer() },
-            )
-
-            Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-                BasicText(
-                    text = uiState.currentTitle ?: "no track loaded",
-                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 3).sp),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                TrackCover(
+                    coverArt = uiState.coverArt,
+                    seed = uiState.currentTitle?.hashCode() ?: 0,
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clickable(enabled = hasTrack) { onOpenPlayer() },
                 )
-                if (hasTrack) {
-                    MetaRow("artist", uiState.currentArtist ?: "—")
-                    MetaRow("time", "${formatMs(uiState.positionMs)} / ${formatMs(uiState.durationMs)}")
-                    MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
-                } else {
+
+                Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
                     BasicText(
-                        text = if (libraryHasTracks) "nada tocando — :4" else "library vazia — :4",
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .clickable { onOpenLibrary() },
-                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        text = uiState.currentTitle ?: "no track loaded",
+                        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 3).sp),
                     )
+                    if (hasTrack) {
+                        MetaRow("artist", uiState.currentArtist ?: "—")
+                        MetaRow("album", uiState.currentAlbum ?: "—")
+                        MetaRow("time", "${formatMs(uiState.positionMs)} / ${formatMs(uiState.durationMs)}")
+                        MetaRow("codec", formatCodecSummary(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz))
+                        MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
+                    } else {
+                        BasicText(
+                            text = if (libraryHasTracks) "nada tocando · :4 abre a library" else "library vazia · :4 para adicionar música",
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .clickable { onOpenLibrary() },
+                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        )
+                    }
                 }
             }
+
+            ThemePaletteRow(tokens = tokens, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         }
     }
 }
