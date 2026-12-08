@@ -21,9 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,6 +61,9 @@ private val SWIPE_THRESHOLD = 56.dp
 
 /** Vertical drag distance on the cover worth one percentage point of device volume. */
 private val VOLUME_DRAG_PX_PER_PERCENT = 3.dp
+
+/** `cava`'s floor in either orientation (review item #3 — the old fixed 96dp read as a thin strip, not a usable visualizer). */
+private val CAVA_MIN_HEIGHT = 120.dp
 
 /**
  * Mode `2` — `player` (docs/design.md §6.2): cover (with its own skip/volume
@@ -128,12 +130,19 @@ fun PlayerMode(
                     onToggleShuffle = onToggleShuffle,
                     onZoomViz = onZoomViz,
                     vizStyle = vizStyle,
-                    modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    isWide = true,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
         } else {
+            // Capped to ~40% of the available height (review item #3): sizing the cover
+            // purely by width (as landscape does, by height) could leave too little room
+            // for track/cava/next-row/transport to all fit without scrolling on a
+            // medium_phone-sized device.
+            val coverSize = minOf(maxWidth, maxHeight * 0.4f)
+
             Column(
-                modifier = Modifier.fillMaxSize().then(outerPadding).verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxSize().then(outerPadding),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 CoverPane(
@@ -142,7 +151,7 @@ fun PlayerMode(
                     onNext = onNext,
                     onVolumeChange = onVolumeChange,
                     modifier = Modifier.fillMaxWidth(),
-                    coverModifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                    coverModifier = Modifier.size(coverSize),
                 )
 
                 PlayerDetails(
@@ -155,7 +164,8 @@ fun PlayerMode(
                     onToggleShuffle = onToggleShuffle,
                     onZoomViz = onZoomViz,
                     vizStyle = vizStyle,
-                    modifier = Modifier.fillMaxWidth(),
+                    isWide = false,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
         }
@@ -214,9 +224,16 @@ private fun CoverPane(
                 seed = uiState.currentTitle?.hashCode() ?: 0,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Review item #6: a bright patch of the cover underneath could make this
+            // unreadable with nothing behind it -- same `panelOpaque` patch Pane's own
+            // corner label/actions already use over arbitrary pane content.
             BasicText(
                 text = DRAG_HINT,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .background(IshellTheme.tokens.panelOpaque)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 style = TextStyle(
                     color = IshellTheme.tokens.faint,
                     fontFamily = IshellFontFamily,
@@ -294,11 +311,20 @@ private fun PlayerDetails(
     onToggleShuffle: () -> Unit,
     onZoomViz: () -> Unit,
     vizStyle: VizStyle,
+    isWide: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    // Nothing here scrolls, in either orientation (review items #3, #4): `cava` takes
+    // whatever vertical space is left over (weight(1f) below, same idea landscape already
+    // needed), so track/next-row/transport staying fixed-height is what guarantees the
+    // whole column always exactly fits this Column's own bounded height, instead of a
+    // pane's content silently scrolling past its own bounds or getting clipped.
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 16.dp),
+    ) {
         Pane(
             label = "track",
             modifier = Modifier.fillMaxWidth(),
@@ -328,7 +354,10 @@ private fun PlayerDetails(
 
         Pane(
             label = "cava",
-            modifier = Modifier.fillMaxWidth().height(96.dp),
+            // Flexes to whatever's left in the column (see the Column's own KDoc above),
+            // same in both orientations, with a floor so it never reads as a thin strip
+            // (review item #3 — the old fixed 96dp did, in portrait).
+            modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = CAVA_MIN_HEIGHT),
             contentDescription = "cava, visualizador de áudio",
             onZoom = onZoomViz,
         ) {
