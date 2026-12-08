@@ -2,8 +2,11 @@
 
 package com.ishell.app.ui
 
-import android.net.Uri
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,10 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.command.Echo
+import com.ishell.app.library.LibraryCoverCache
+import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.VisualizerViewModel
@@ -33,6 +41,7 @@ import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.IshellHomeMode
+import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.theme.IshellTheme
 
@@ -47,12 +56,32 @@ fun IshellApp(
     playerViewModel: PlayerViewModel,
     modeViewModel: ModeViewModel = viewModel(),
     visualizerViewModel: VisualizerViewModel = viewModel(),
+    libraryViewModel: LibraryViewModel = viewModel(),
 ) {
     IshellTheme {
         val mode by modeViewModel.currentMode.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
         val vizStyle by visualizerViewModel.style.collectAsState()
+        val libraryUiState by libraryViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
+        val context = LocalContext.current
+        val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+        val requestAudioPermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { libraryViewModel.refreshPermission() }
+
+        val addFolder = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocumentTree(),
+        ) { uri -> uri?.let { libraryViewModel.addFolder(it) } }
+
+        LaunchedEffect(libraryViewModel) {
+            libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
+        }
         // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
         // mode) -- just whether the full-screen visualizer overlay is currently shown
         // on top of whichever mode opened it. rememberSaveable, not plain remember: a
@@ -61,12 +90,18 @@ fun IshellApp(
         // otherwise silently kick the zoom closed on every rotation.
         var vizFullscreen by rememberSaveable { mutableStateOf(false) }
 
-        val router = remember(playerViewModel, modeViewModel, visualizerViewModel) {
+        val router = remember(playerViewModel, modeViewModel, visualizerViewModel, libraryViewModel) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
                 onQuit = modeViewModel::goHome,
                 onSetVizStyle = visualizerViewModel::setStyle,
+                onRescan = libraryViewModel::rescanAll,
+                onAddFolderRequested = { addFolder.launch(null) },
+                onSources = { libraryViewModel.uiState.value.sourcesSummary },
+                onQueueAddSelection = {
+                    libraryViewModel.uiState.value.previewTrack?.also { playerViewModel.queueAddFromLibrary(it) }?.title
+                },
             )
         }
 
@@ -122,10 +157,31 @@ fun IshellApp(
                                 vizStyle = vizStyle,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            4 -> LibraryMode(
+                                uiState = libraryUiState,
+                                onOpenArtist = libraryViewModel::openArtist,
+                                onOpenAlbum = libraryViewModel::openAlbum,
+                                onPlayTrack = { index ->
+                                    val tracks = libraryViewModel.uiState.value.tracks
+                                    val title = tracks.getOrNull(index)?.title
+                                    libraryViewModel.selectTrack(index)
+                                    playerViewModel.playFromLibrary(tracks, index)
+                                    triadState.applyEcho(Echo(": play ${title.orEmpty()}", "tocando ${title.orEmpty()}"))
+                                },
+                                onQueueAddTrack = { index ->
+                                    libraryViewModel.selectTrack(index)
+                                    triadState.applyEcho(router.queueAddSelection())
+                                },
+                                onUp = libraryViewModel::up,
+                                onRequestPermission = { requestAudioPermission.launch(audioPermission) },
+                                loadCover = { uri -> LibraryCoverCache.load(context, uri) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             else -> IshellHomeMode(
                                 uiState = uiState,
                                 onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
-                                onPickFiles = { uris: List<Uri> -> playerViewModel.setPlaylist(uris) },
+                                libraryHasTracks = libraryUiState.artists.isNotEmpty(),
+                                onOpenLibrary = { triadState.applyEcho(router.switchToMode(4)) },
                                 vizStyle = vizStyle,
                                 onZoomViz = { vizFullscreen = true },
                                 modifier = Modifier.fillMaxSize(),

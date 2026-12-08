@@ -241,7 +241,11 @@ private fun CommandEchoLine(triadState: TriadState, router: CommandRouter) {
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .clearAndSetSemantics { contentDescription = echo.announcement },
                 style = TextStyle(
-                    color = if (echo.isError) tokens.err else tokens.dim,
+                    color = when {
+                        echo.isError -> tokens.err
+                        echo.isWarn -> tokens.warn
+                        else -> tokens.dim
+                    },
                     fontFamily = IshellFontFamily,
                     fontSize = density.bodyTextSp.sp,
                 ),
