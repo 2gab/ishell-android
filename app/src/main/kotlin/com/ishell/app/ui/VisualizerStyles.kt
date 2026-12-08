@@ -92,6 +92,15 @@ fun DrawScope.drawBlocksStyle(bars: FloatArray, tokens: IshellTokens, typeface: 
     }
     val baselineY = size.height - paint.descent()
 
+    // A block glyph this tall (textSize == the full pane height, so a "█" reaches from
+    // top to bottom) is far WIDER than one bar's slot too -- textSize scales a glyph's
+    // width right along with its height. textScaleX compresses width independently,
+    // without affecting the height the chosen glyph already encodes the magnitude as.
+    val gap = size.width * 0.005f
+    val barWidth = (size.width - gap * (bars.size - 1).coerceAtLeast(0)) / bars.size
+    val naturalWidth = paint.measureText(BLOCK_CHARS.last().toString()).takeIf { it > 0f } ?: barWidth
+    paint.textScaleX = (barWidth / naturalWidth).coerceAtMost(1f)
+
     forEachBar(bars.size) { i, left, width ->
         val magnitude = bars[i].coerceIn(0f, 1f)
         val levelIndex = (magnitude * (BLOCK_CHARS.length - 1)).roundToInt().coerceIn(0, BLOCK_CHARS.length - 1)

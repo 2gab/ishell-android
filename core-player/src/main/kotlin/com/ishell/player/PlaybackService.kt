@@ -17,6 +17,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * [MediaSessionService] wrapping an [ExoPlayer]: promotes itself to a
@@ -33,13 +36,19 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
 
+    /**
+     * `ExoPlayer.getCurrentPosition()` may only be called on the app's main
+     * thread (it throws otherwise) -- but [VisualizerPipeline] reads
+     * [audiblePositionMs] from its own background FFT loop. This is sampled
+     * on the main thread (same dispatcher [serviceScope] already uses) and
+     * handed over as a plain `@Volatile` field, safe to read from any thread.
+     */
+    @Volatile private var lastKnownPositionMs = 0L
+
     override fun onCreate() {
         super.onCreate()
 
-        // `{ player.currentPosition }` is read lazily -- `player` is assigned later in this
-        // same method, but only by the time anything actually invokes this lambda (see
-        // VisualizerPipeline's KDoc for why this is the real, latency-corrected position).
-        visualizerPipeline = VisualizerPipeline(serviceScope, audiblePositionMs = { player.currentPosition })
+        visualizerPipeline = VisualizerPipeline(serviceScope, audiblePositionMs = { lastKnownPositionMs })
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -89,6 +98,13 @@ class PlaybackService : MediaSessionService() {
         )
 
         mediaSession = MediaSession.Builder(this, player).build()
+
+        serviceScope.launch {
+            while (isActive) {
+                lastKnownPositionMs = player.currentPosition
+                delay(POSITION_SAMPLE_INTERVAL_MS)
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
@@ -99,5 +115,9 @@ class PlaybackService : MediaSessionService() {
         player.release()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val POSITION_SAMPLE_INTERVAL_MS = 33L // matches VisualizerPipeline's own ~30fps tick
     }
 }

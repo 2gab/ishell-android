@@ -10,7 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
@@ -87,19 +86,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
         }
 
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-            val fileName = controller?.currentMediaItem?.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
-            _uiState.value = _uiState.value.copy(
-                currentTitle = resolveTitle(mediaMetadata.title?.toString(), fileName),
-                currentArtist = mediaMetadata.artist?.toString(),
-                currentAlbum = mediaMetadata.albumTitle?.toString(),
-                year = mediaMetadata.recordingYear ?: mediaMetadata.releaseYear,
-                trackNumber = mediaMetadata.trackNumber,
-                totalTrackCount = mediaMetadata.totalTrackCount,
-                coverArt = mediaMetadata.artworkData,
-            )
-        }
-
         // Status-line volume is the device's media volume, not the player's own gain
         // (docs/design.md §3 review item #1) -- this fires immediately on a physical
         // volume-button press, rather than waiting for the next poll tick.
@@ -127,6 +113,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
+            // Reads straight from player.mediaMetadata (the authoritative "current" getter,
+            // not the mediaMetadata passed to onMediaMetadataChanged) -- going back to a
+            // previously-played item (e.g. :prev) doesn't reliably re-fire
+            // onMediaMetadataChanged with its embedded artwork, since Media3 only extracts
+            // in-band ID3/APIC data as the stream is actually (re-)decoded; querying the
+            // getter here on every batch of events, including a plain item transition,
+            // avoids depending on that re-firing at all.
+            val currentFileName = player.currentMediaItem?.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
+            val metadata = player.mediaMetadata
+            _uiState.value = _uiState.value.copy(
+                currentTitle = resolveTitle(metadata.title?.toString(), currentFileName),
+                currentArtist = metadata.artist?.toString(),
+                currentAlbum = metadata.albumTitle?.toString(),
+                year = metadata.recordingYear ?: metadata.releaseYear,
+                trackNumber = metadata.trackNumber,
+                totalTrackCount = metadata.totalTrackCount,
+                coverArt = metadata.artworkData,
+            )
+
             val queueTitles = (0 until player.mediaItemCount).map { index ->
                 val item = player.getMediaItemAt(index)
                 val fileName = item.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"

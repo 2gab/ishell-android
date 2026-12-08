@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -53,8 +54,11 @@ fun IshellApp(
         val triadState = rememberTriadState()
         // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
         // mode) -- just whether the full-screen visualizer overlay is currently shown
-        // on top of whichever mode opened it.
-        var vizFullscreen by remember { mutableStateOf(false) }
+        // on top of whichever mode opened it. rememberSaveable, not plain remember: a
+        // rotation (landscape is this zoom's whole-screen case, docs/design.md item E)
+        // recreates the Activity by default (no configChanges override), which would
+        // otherwise silently kick the zoom closed on every rotation.
+        var vizFullscreen by rememberSaveable { mutableStateOf(false) }
 
         val router = remember(playerViewModel, modeViewModel, visualizerViewModel) {
             CommandRouter(
