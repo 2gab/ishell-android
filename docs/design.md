@@ -167,8 +167,13 @@ home com os outros sete modos (que aparecem só via ponto de urgência na
 linha de status). De cima para baixo:
 
 - Painel "now playing": capa (pixel art), título, `artist`/`album`/`time`/
-  `codec`/`queue`, barra de nível/progresso em gradiente `deep → accent →
-  accent2 → selection`.
+  `codec`/`queue` e, abaixo dos metadados, uma faixa de swatches com os 8
+  tokens centrais do tema atual (mesma ordem da faixa de amostra de
+  [`09-config.png`](design/09-config.png), os mesmos da verificação de cor
+  do §2: `panel`, `border`, `dim`, `fg`, `accent`, `accent2`, `deep`,
+  `selection`) — paleta **do tema**, estilo `neofetch`, desenhada a partir
+  de `IshellTokens` (troca junto com o tema); não é paleta extraída da capa
+  (o player continua sem paleta de capa, §6.2).
 - Lado a lado: painel `cava` (visualizador compacto) e painel `up next`
   (fila curta, faixa atual marcada com `▶` em `accent`, contagem/tempo
   restante no rodapé do painel).
