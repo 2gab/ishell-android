@@ -25,11 +25,12 @@ import androidx.compose.ui.unit.sp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.ui.components.CurrentTrackMarker
 import com.ishell.app.ui.components.Pane
-import com.ishell.app.ui.components.PixelCover
+import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import com.ishell.player.VizStyle
 
 /** `up next` never shows more than this many queued titles (docs/design.md §6.1 visual review item 3). */
 private const val MAX_UP_NEXT_LINES = 6
@@ -52,6 +53,8 @@ fun IshellHomeMode(
     uiState: PlayerUiState,
     onOpenPlayer: () -> Unit,
     onPickFiles: (List<android.net.Uri>) -> Unit,
+    vizStyle: VizStyle = VizStyle.Bars,
+    onZoomViz: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -83,8 +86,9 @@ fun IshellHomeMode(
                     label = "cava",
                     modifier = Modifier.weight(1f).height(cavaHeight),
                     contentDescription = "cava, visualizador de áudio",
+                    onZoom = onZoomViz,
                 ) {
-                    VisualizerCanvas(modifier = Modifier.fillMaxSize())
+                    VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
                 }
 
                 Pane(
@@ -127,7 +131,8 @@ private fun NowPlayingPane(
         openModeDescription = "abrir modo player",
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            PixelCover(
+            TrackCover(
+                coverArt = uiState.coverArt,
                 seed = uiState.currentTitle?.hashCode() ?: 0,
                 modifier = Modifier
                     .size(96.dp)

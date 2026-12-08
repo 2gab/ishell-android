@@ -18,6 +18,23 @@ import com.ishell.app.ui.theme.IshellTokens
 import kotlin.math.sin
 
 /**
+ * Wallpaper options (docs/design.md §2, §6.9's `look` → `wallpaper` picker).
+ * [None] is the default (docs/design.md §11, ADR 0005) — a solid `bg`,
+ * "estilo terminal"; [Mountains] is the pixel-art skyline the mockups show,
+ * available as an option once `config` (§6.9) exists, not yet wired to any UI.
+ */
+enum class WallpaperStyle { None, Mountains }
+
+/** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). */
+@Composable
+fun Wallpaper(style: WallpaperStyle, modifier: Modifier = Modifier) {
+    when (style) {
+        WallpaperStyle.None -> {}
+        WallpaperStyle.Mountains -> MountainWallpaper(modifier)
+    }
+}
+
+/**
  * Deterministic pixel-art mountain skyline (docs/design.md §2), rendered
  * once per screen size into a cached [ImageBitmap] and blitted every frame
  * after that — never redrawn pixel-by-pixel per frame. Pure function of

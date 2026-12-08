@@ -54,10 +54,12 @@ define o mesmo conjunto de tokens abaixo, só com valores diferentes.
 Fonte: **JetBrains Mono** (OFL) — empacotada no APK (a OFL permite
 redistribuição), com o arquivo `OFL.txt` junto; não é dependência de fonte
 do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
-Wallpaper padrão: montanhas em pixel art
-atrás dos painéis — visível como uma silhueta de skyline em tons de `deep`
-na metade inferior de cada mockup, sempre coberta por painéis translúcidos
-(`panel` a 80%) por cima.
+Wallpaper: montanhas em pixel art atrás dos painéis — visível como uma
+silhueta de skyline em tons de `deep` na metade inferior de cada mockup,
+sempre coberta por painéis translúcidos (`panel` a 80%) por cima. **Padrão
+é `none`** (fundo `bg` sólido, estilo terminal) — `mountains` é uma opção de
+wallpaper entre outras (ver `look` em §6.9 e [ADR 0005](adr/0005-defaults.md)),
+não o estado inicial do app; decisão de revisão, ver §11.
 
 **Verificação de cor**: os 8 tokens cromáticos centrais (`panel`, `border`,
 `dim`, `fg`, `accent`, `accent2`, `deep`, `selection`) foram conferidos
@@ -395,6 +397,12 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    `diff · <atual>..<selecionada>` ou `commit <hash>`, linhas `+`/`−` em
    `ok`/`err`, linha final em `faint` com contexto; a playlist atual
    mostra `no changes vs itself` (seção 6.3).
+5. **Wallpaper padrão é `none`, não `mountains`**: os mockups mostram as
+   montanhas atrás dos painéis, mas isso é o estilo `mountains` do seletor
+   de `look` (§6.9) — um wallpaper entre outros, não o estado inicial do
+   app. Padrão é fundo `bg` sólido ("estilo terminal"), consistente com
+   [ADR 0005](adr/0005-defaults.md); `mountains` continua implementado,
+   disponível como opção.
 
 ## 12. Perguntas em aberto
 

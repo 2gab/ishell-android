@@ -17,12 +17,20 @@ import kotlinx.coroutines.flow.asStateFlow
  * e.g. screen off — as long as the UI collects it lifecycle-aware (see
  * `collectAsStateWithLifecycle` in `VisualizerCanvas`; plain `collectAsState`
  * would keep a subscriber active even with the screen off, defeating this).
+ *
+ * [requestedBarCount] is the other direction: the UI reports how many bars
+ * its pane's current width can actually show (docs/design.md §7 — band count
+ * follows the pane, not a fixed constant), and [VisualizerPipeline] reads it
+ * each frame to decide how many log bands to aggregate into.
  */
 object VisualizerDisplay {
-    const val BAR_COUNT = VisualizerEngine.DEFAULT_BAR_COUNT
+    const val DEFAULT_BAR_COUNT = VisualizerEngine.DEFAULT_BAR_COUNT
 
-    private val _bars = MutableStateFlow(FloatArray(BAR_COUNT))
+    private val _bars = MutableStateFlow(FloatArray(DEFAULT_BAR_COUNT))
     val bars: StateFlow<FloatArray> = _bars.asStateFlow()
+
+    private val _requestedBarCount = MutableStateFlow(DEFAULT_BAR_COUNT)
+    val requestedBarCount: StateFlow<Int> = _requestedBarCount.asStateFlow()
 
     val subscriberCount: StateFlow<Int> = _bars.subscriptionCount
     val hasObservers: Boolean get() = subscriberCount.value > 0
@@ -31,7 +39,11 @@ object VisualizerDisplay {
         _bars.value = values
     }
 
+    fun setRequestedBarCount(count: Int) {
+        if (count > 0) _requestedBarCount.value = count
+    }
+
     fun clear() {
-        _bars.value = FloatArray(BAR_COUNT)
+        _bars.value = FloatArray(_requestedBarCount.value)
     }
 }

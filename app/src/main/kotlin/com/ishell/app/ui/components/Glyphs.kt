@@ -56,8 +56,8 @@ fun PlaybackGlyphIcon(
     }
 }
 
-/** Pane corner-action glyphs (`↗` open mode, `⤢` zoom), same font-fallback problem as [PlaybackGlyph]. */
-enum class PaneActionGlyph { OpenMode, Zoom }
+/** Pane corner-action glyphs (`↗` open mode, `⤢` zoom, `↙` collapse back out of a zoom), same font-fallback problem as [PlaybackGlyph]. */
+enum class PaneActionGlyph { OpenMode, Zoom, Collapse }
 
 @Composable
 fun PaneActionGlyphIcon(
@@ -88,6 +88,18 @@ fun PaneActionGlyphIcon(
                 // Bottom-right corner bracket.
                 drawLine(color, Offset(size.width, size.height - arm), Offset(size.width, size.height), strokeWidth, cap)
                 drawLine(color, Offset(size.width, size.height), Offset(size.width - arm, size.height), strokeWidth, cap)
+            }
+            PaneActionGlyph.Collapse -> {
+                // Mirror image of OpenMode's arrow: tail at top-right, tip (with arrowhead) at bottom-left.
+                val pad = size.width * 0.12f
+                val tipX = pad
+                val tipY = size.height - pad
+                val tailX = size.width - pad
+                val tailY = pad
+                val headLength = size.width * 0.38f
+                drawLine(color, Offset(tailX, tailY), Offset(tipX, tipY), strokeWidth, cap)
+                drawLine(color, Offset(tipX, tipY), Offset(tipX + headLength, tipY), strokeWidth, cap)
+                drawLine(color, Offset(tipX, tipY), Offset(tipX, tipY - headLength), strokeWidth, cap)
             }
         }
     }

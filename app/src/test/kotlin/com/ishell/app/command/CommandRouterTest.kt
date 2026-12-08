@@ -8,18 +8,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private class FakeActions : PlayerActions {
+private class FakeActions(private var playing: Boolean = false) : PlayerActions {
     var played = false
     var paused = false
     var toggled = false
     var nextCount = 0
     var previousCount = 0
+    var seekedToMs: Long? = null
+    var volumePercent: Int? = null
+    private var repeatMode = RepeatMode.Off
+    private var shuffleEnabled = false
 
-    override fun play() { played = true }
-    override fun pause() { paused = true }
-    override fun togglePlayPause() { toggled = true }
+    override fun play() { played = true; playing = true }
+    override fun pause() { paused = true; playing = false }
+    override fun togglePlayPause() { toggled = true; playing = !playing }
     override fun next() { nextCount++ }
     override fun previous() { previousCount++ }
+    override fun isPlaying(): Boolean = playing
+    override fun seekTo(ms: Long) { seekedToMs = ms }
+    override fun setVolumePercent(percent: Int) { volumePercent = percent }
+    override fun cycleRepeat(): RepeatMode { repeatMode = repeatMode.next(); return repeatMode }
+    override fun toggleShuffle(): Boolean { shuffleEnabled = !shuffleEnabled; return shuffleEnabled }
 }
 
 class CommandRouterTest {
@@ -74,8 +83,29 @@ class CommandRouterTest {
         assertEquals("faixa anterior", router.dispatch(":prev").announcement)
         assertEquals(1, actions.previousCount)
 
-        assertEquals("alternar reprodução", router.dispatch(":toggle").announcement)
+        assertTrue(router.dispatch(":toggle").announcement in setOf("reproduzindo", "pausado"))
         assertTrue(actions.toggled)
+    }
+
+    @Test
+    fun `toggle echoes the real resulting effect, not the literal toggle text`() {
+        // Starts paused (FakeActions default) -- toggling plays.
+        val toPlay = router.dispatch(":toggle")
+        assertEquals(": play", toPlay.commandText)
+        assertEquals("reproduzindo", toPlay.announcement)
+        assertTrue(actions.toggled)
+
+        // Now playing -- toggling again pauses.
+        val toPause = router.dispatch(":toggle")
+        assertEquals(": pause", toPause.commandText)
+        assertEquals("pausado", toPause.announcement)
+    }
+
+    @Test
+    fun `gesture toggle also echoes the real resulting effect`() {
+        val echo = router.togglePlayPause()
+        assertEquals(": play", echo.commandText)
+        assertEquals("reproduzindo", echo.announcement)
     }
 
     @Test
@@ -88,11 +118,75 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `seek dispatches the parsed ms and echoes m colon ss`() {
+        val echo = router.dispatch(":seek 1:23")
+        assertEquals(83_000L, actions.seekedToMs)
+        assertEquals(": seek 1:23", echo.commandText)
+        assertEquals("posição 1:23", echo.announcement)
+    }
+
+    @Test
+    fun `vol dispatches the percent and echoes it`() {
+        val echo = router.dispatch(":vol 42")
+        assertEquals(42, actions.volumePercent)
+        assertEquals(": vol 42", echo.commandText)
+        assertEquals("volume 42 por cento", echo.announcement)
+    }
+
+    @Test
+    fun `vol out of range is an unknown command`() {
+        val echo = router.dispatch(":vol 101")
+        assertTrue(echo.isError)
+        assertEquals(null, actions.volumePercent)
+    }
+
+    @Test
+    fun `repeat cycles off to all to one`() {
+        assertEquals(": repeat all", router.dispatch(":repeat").commandText)
+        assertEquals(": repeat one", router.dispatch(":repeat").commandText)
+        assertEquals(": repeat off", router.dispatch(":repeat").commandText)
+    }
+
+    @Test
+    fun `shuffle toggles and echoes the new state`() {
+        val on = router.dispatch(":shuffle")
+        assertEquals(": shuffle on", on.commandText)
+        val off = router.dispatch(":shuffle")
+        assertEquals(": shuffle off", off.commandText)
+    }
+
+    @Test
+    fun `set viz applies the style and echoes it`() {
+        var applied: com.ishell.player.VizStyle? = null
+        val vizRouter = CommandRouter(
+            actions = actions,
+            switchMode = { it in existingModes },
+            onQuit = {},
+            onSetVizStyle = { applied = it },
+        )
+        val echo = vizRouter.dispatch(":set viz=mirror")
+        assertEquals(com.ishell.player.VizStyle.Mirror, applied)
+        assertEquals(": set viz=mirror", echo.commandText)
+    }
+
+    @Test
+    fun `set viz with an unknown style is an unknown command`() {
+        val echo = router.dispatch(":set viz=sparkles")
+        assertTrue(echo.isError)
+    }
+
+    @Test
     fun `gesture convenience methods echo the same command a typed input would`() {
         val typed = router.dispatch(":next")
         val gesture = router.next()
         assertEquals(typed.commandText, gesture.commandText)
         assertEquals(typed.announcement, gesture.announcement)
         assertEquals(2, actions.nextCount)
+    }
+
+    @Test
+    fun `seek and setVolume gesture methods echo the same text dispatch would`() {
+        assertEquals(router.dispatch(":seek 2:05").commandText, router.seek(125_000).commandText)
+        assertEquals(router.dispatch(":vol 10").commandText, router.setVolume(10).commandText)
     }
 }

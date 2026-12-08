@@ -3,6 +3,7 @@
 package com.ishell.player
 
 import android.content.Context
+import android.media.AudioManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -36,7 +37,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        visualizerPipeline = VisualizerPipeline(serviceScope)
+        visualizerPipeline = VisualizerPipeline(serviceScope, outputLatencyMs = outputLatencyEstimateMs())
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -59,6 +60,13 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus = */ true,
             )
+            // The status line shows the device's media volume, not the player's
+            // own gain (docs/design.md §3 review item #1) -- this makes
+            // getDeviceVolume()/getDeviceInfo() reflect the real
+            // STREAM_MUSIC level, and setDeviceVolume() actually change it,
+            // instead of both being a no-op local-only value disconnected
+            // from the hardware volume buttons.
+            .setDeviceVolumeControlEnabled(true)
             // Default is false: without this, unplugging a wired/Bluetooth headset would
             // keep playing out loud on the speaker instead of pausing (review item #1).
             .setHandleAudioBecomingNoisy(true)
@@ -89,5 +97,24 @@ class PlaybackService : MediaSessionService() {
         player.release()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * Best-effort output latency estimate for the visualizer (see
+     * [VisualizerPipeline]'s KDoc for why this, not a decode-position
+     * comparison). There's no public `AudioManager` property for the output
+     * path's actual hardware/mixer latency (`PROPERTY_OUTPUT_LATENCY` isn't
+     * real API, despite showing up in some latency-measurement snippets) --
+     * `PROPERTY_OUTPUT_FRAMES_PER_BUFFER` / `PROPERTY_OUTPUT_SAMPLE_RATE` is
+     * the one actually documented (Android's own low-latency-audio guidance
+     * uses exactly this division): the device's minimum output buffer
+     * duration. Static device properties -- read once, not per-frame.
+     */
+    private fun outputLatencyEstimateMs(): Long {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0L
+        val sampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toLongOrNull() ?: return 0L
+        val framesPerBuffer = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toLongOrNull() ?: return 0L
+        if (sampleRate <= 0) return 0L
+        return framesPerBuffer * 1000L / sampleRate
     }
 }
