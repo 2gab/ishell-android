@@ -4,6 +4,7 @@ package com.ishell.app
 
 import android.app.Application
 import android.content.ComponentName
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -19,6 +20,7 @@ import androidx.media3.session.SessionToken
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
 import com.ishell.player.PlaybackService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PlayerUiState(
     val isPlaying: Boolean = false,
@@ -73,13 +76,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     /**
      * Display name (from the content resolver, at [setPlaylist] time) for
-     * each queued file — the fallback title source (docs/design.md §6.2).
-     * Media3 only extracts a file's real tags once it's actually prepared
-     * for playback, so an upcoming, never-played queue entry has no tag data
-     * to fall back *from* yet; this map is what makes a filename available
-     * for it regardless.
+     * each queued file — the final fallback title source (docs/design.md
+     * §6.2) once neither live playback nor [queuedTitles] below has a tag
+     * title yet.
      */
     private var fileDisplayNames: Map<Uri, String> = emptyMap()
+
+    /**
+     * Title (tag if the file has one, else the file name — already through
+     * [resolveTitle]) for every queued file, read eagerly in [setPlaylist]
+     * via [MediaMetadataRetriever] rather than waiting for Media3 to extract
+     * it from the stream, which only happens once a track actually becomes
+     * current and is (re-)decoded (review item #7 — `next`/`up next`
+     * otherwise showed a file name for anything not yet played).
+     */
+    private var queuedTitles: Map<Uri, String> = emptyMap()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -132,14 +143,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 coverArt = metadata.artworkData,
             )
 
-            val queueTitles = (0 until player.mediaItemCount).map { index ->
-                val item = player.getMediaItemAt(index)
-                val fileName = item.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
-                // Only the current item has live, tag-extracted metadata to prefer over the
-                // filename (see fileDisplayNames's KDoc) -- an upcoming item just shows its file name.
-                val tagTitle = if (index == player.currentMediaItemIndex) player.mediaMetadata.title?.toString() else null
-                resolveTitle(tagTitle, fileName)
-            }
+            val queueTitles = computeQueueTitles(player)
             val nextIndex = player.currentMediaItemIndex + 1
             _uiState.value = _uiState.value.copy(
                 durationMs = player.duration.coerceAtLeast(0L),
@@ -149,6 +153,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 nextTitle = queueTitles.getOrNull(nextIndex),
             )
         }
+    }
+
+    /**
+     * The current item prefers its *live* tag (Media3 may have decoded more than
+     * [queuedTitles]'s eager, pre-playback read did); every other item prefers
+     * [queuedTitles], falling back to [fileDisplayNames] only if that eager read
+     * hasn't completed yet.
+     */
+    private fun computeQueueTitles(player: Player): List<String> =
+        (0 until player.mediaItemCount).map { index ->
+            val uri = player.getMediaItemAt(index).localConfiguration?.uri
+            val fileName = uri?.let { fileDisplayNames[it] } ?: "?"
+            val eagerTitle = uri?.let { queuedTitles[it] } ?: fileName
+            val liveTagTitle = if (index == player.currentMediaItemIndex) player.mediaMetadata.title?.toString() else null
+            resolveTitle(liveTagTitle, eagerTitle)
+        }
+
+    /** Recomputes [PlayerUiState.queueTitles]/[PlayerUiState.nextTitle] once [queuedTitles] resolves, without waiting for the next player event. */
+    private fun refreshQueueTitles(player: Player) {
+        val queueTitles = computeQueueTitles(player)
+        val nextIndex = player.currentMediaItemIndex + 1
+        _uiState.value = _uiState.value.copy(
+            queueTitles = queueTitles,
+            nextTitle = queueTitles.getOrNull(nextIndex),
+        )
     }
 
     init {
@@ -178,6 +207,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             setMediaItems(items)
             prepare()
             play()
+        }
+
+        // MediaMetadataRetriever does blocking I/O -- off the main thread, then hop back
+        // to update state (queuedTitles itself is only ever read/written from Main).
+        viewModelScope.launch(Dispatchers.IO) {
+            val titles = uris.associateWith { uri ->
+                resolveTitle(context.readTagTitle(uri), fileDisplayNames[uri] ?: uri.toString())
+            }
+            withContext(Dispatchers.Main) {
+                queuedTitles = titles
+                controller?.let { refreshQueueTitles(it) }
+            }
+        }
+    }
+
+    private fun Application.readTagTitle(uri: Uri): String? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+        } catch (e: Exception) {
+            null
+        } finally {
+            retriever.release()
         }
     }
 
