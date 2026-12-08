@@ -2,8 +2,6 @@
 
 package com.ishell.app.ui.modes
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,10 +50,11 @@ private const val MAX_UP_NEXT_LINES = 6
 fun IshellHomeMode(
     uiState: PlayerUiState,
     onOpenPlayer: () -> Unit,
-    onPickFiles: (List<android.net.Uri>) -> Unit,
+    libraryHasTracks: Boolean,
+    onOpenLibrary: () -> Unit,
+    modifier: Modifier = Modifier,
     vizStyle: VizStyle = VizStyle.Bars,
     onZoomViz: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
         val cavaHeight = maxHeight * 0.25f
@@ -74,7 +73,8 @@ fun IshellHomeMode(
             NowPlayingPane(
                 uiState = uiState,
                 onOpenPlayer = onOpenPlayer,
-                onPickFiles = onPickFiles,
+                libraryHasTracks = libraryHasTracks,
+                onOpenLibrary = onOpenLibrary,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -107,16 +107,13 @@ fun IshellHomeMode(
 private fun NowPlayingPane(
     uiState: PlayerUiState,
     onOpenPlayer: () -> Unit,
-    onPickFiles: (List<android.net.Uri>) -> Unit,
+    libraryHasTracks: Boolean,
+    onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val hasTrack = uiState.currentTitle != null
-
-    val pickFiles = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris -> if (uris.isNotEmpty()) onPickFiles(uris) }
 
     Pane(
         label = "now playing",
@@ -124,8 +121,10 @@ private fun NowPlayingPane(
         contentDescription = if (hasTrack) {
             "now playing, ${uiState.currentTitle}, ${uiState.currentArtist ?: ""}, " +
                 "${formatMs(uiState.positionMs)} de ${formatMs(uiState.durationMs)}"
+        } else if (libraryHasTracks) {
+            "now playing, nada tocando, toque para abrir a biblioteca"
         } else {
-            "now playing, nenhuma faixa carregada, toque para escolher arquivos"
+            "now playing, biblioteca vazia, toque para abrir o modo library"
         },
         onOpenMode = if (hasTrack) onOpenPlayer else null,
         openModeDescription = "abrir modo player",
@@ -150,10 +149,10 @@ private fun NowPlayingPane(
                     MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
                 } else {
                     BasicText(
-                        text = "[ choose files ]",
+                        text = if (libraryHasTracks) "nada tocando — :4" else "library vazia — :4",
                         modifier = Modifier
                             .padding(top = 8.dp)
-                            .clickable { pickFiles.launch(arrayOf("audio/*")) },
+                            .clickable { onOpenLibrary() },
                         style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
                     )
                 }

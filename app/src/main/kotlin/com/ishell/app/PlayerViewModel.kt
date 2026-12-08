@@ -7,10 +7,12 @@ import android.content.ComponentName
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
@@ -19,6 +21,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
+import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -240,6 +243,50 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             }
         }
     }
+
+    /**
+     * Plays [tracks] starting at [startIndex], replacing the queue (docs/design.md
+     * §6.4: tapping a track in library mode plays its album from there). Metadata
+     * comes straight from the library index, not a tag re-read — [IshellCore.TrackRow.toMediaItem]
+     * builds it synchronously, so unlike [setPlaylist] there's no background pass needed.
+     */
+    fun playFromLibrary(tracks: List<IshellCore.TrackRow>, startIndex: Int) {
+        if (tracks.isEmpty()) return
+        val titles = tracks.associate { it.uri.toUri() to it.title }
+        fileDisplayNames = titles
+        queuedTitles = titles
+        controller?.apply {
+            setMediaItems(tracks.map { it.toMediaItem() }, startIndex.coerceIn(0, tracks.lastIndex), C.TIME_UNSET)
+            prepare()
+            play()
+        }
+    }
+
+    /** Adds one library track to the end of the queue without disturbing playback (docs/design.md §6.4 "hold: queue"). */
+    fun queueAddFromLibrary(track: IshellCore.TrackRow) {
+        val uri = track.uri.toUri()
+        fileDisplayNames = fileDisplayNames + (uri to track.title)
+        queuedTitles = queuedTitles + (uri to track.title)
+        controller?.let { controller ->
+            controller.addMediaItem(track.toMediaItem())
+            refreshQueueTitles(controller)
+        }
+    }
+
+    private fun IshellCore.TrackRow.toMediaItem(): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setUri(uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setAlbumTitle(album)
+                .setTrackNumber(trackNo)
+                .setDiscNumber(discNo)
+                .setRecordingYear(year)
+                .build(),
+        )
+        .build()
 
     private fun Application.readTagTitle(uri: Uri): String? {
         val retriever = MediaMetadataRetriever()
