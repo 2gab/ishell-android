@@ -27,9 +27,10 @@ import com.ishell.app.command.CommandRouter
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.VisualizerViewModel
-import com.ishell.app.ui.components.MountainWallpaper
 import com.ishell.app.ui.components.Triad
 import com.ishell.app.ui.components.VisualizerFullScreen
+import com.ishell.app.ui.components.Wallpaper
+import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.PlayerMode
@@ -93,7 +94,8 @@ fun IshellApp(
                 // Wallpaper is confined to the mode content area only -- it must
                 // end above the tríade, not bleed behind it or the gesture bar.
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    MountainWallpaper(Modifier.fillMaxSize())
+                    // docs/design.md §11, ADR 0005: `none` is the default wallpaper, not `mountains`.
+                    Wallpaper(WallpaperStyle.None, Modifier.fillMaxSize())
 
                     if (vizFullscreen) {
                         VisualizerFullScreen(
