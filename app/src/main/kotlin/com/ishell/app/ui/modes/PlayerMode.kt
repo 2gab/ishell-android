@@ -61,8 +61,15 @@ private val SWIPE_THRESHOLD = 56.dp
 /** Vertical drag distance on the cover worth one percentage point of device volume. */
 private val VOLUME_DRAG_PX_PER_PERCENT = 3.dp
 
-/** `cava`'s floor in either orientation (review item #3 — the old fixed 96dp read as a thin strip, not a usable visualizer). */
-private val CAVA_MIN_HEIGHT = 120.dp
+/** `cava`'s floor in portrait (review item #3 — the old fixed 96dp read as a thin strip, not a usable visualizer). */
+private val CAVA_MIN_HEIGHT_PORTRAIT = 120.dp
+
+/**
+ * `cava`'s floor in landscape — lower than portrait's because the side-by-side layout gives
+ * the whole right column less height to begin with (review item: `cava` was collapsing to
+ * just its label there, `track`'s own content was claiming the rest of the column).
+ */
+private val CAVA_MIN_HEIGHT_LANDSCAPE = 96.dp
 
 /**
  * Mode `2` — `player` (docs/design.md §6.2): cover (with its own skip/volume
@@ -151,6 +158,7 @@ fun PlayerMode(
                     onVolumeChange = onVolumeChange,
                     modifier = Modifier.fillMaxWidth(),
                     coverModifier = Modifier.size(coverSize),
+                    centerCover = true,
                 )
 
                 PlayerDetails(
@@ -186,6 +194,14 @@ private fun CoverPane(
     onVolumeChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
+    // Portrait only (review item): the cover there is capped to ~40% of the screen height
+    // (PlayerMode's coverSize), narrower than this fillMaxWidth() Pane, so it needs an extra
+    // fillMaxWidth()+center wrapper to have room to center in. Landscape's cover is already
+    // exactly as wide as this pane (fillMaxHeight().aspectRatio(1f), pane itself only
+    // fillMaxHeight()), so this stays false there -- wrapping it in a fillMaxWidth() box too
+    // would make *this* Pane claim the Row's entire remaining width instead of just the
+    // cover's own, squeezing PlayerDetails out of the layout entirely.
+    centerCover: Boolean = false,
 ) {
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { SWIPE_THRESHOLD.toPx() }
@@ -201,44 +217,49 @@ private fun CoverPane(
         modifier = modifier,
         contentDescription = "capa do álbum, $DRAG_HINT",
     ) {
-        Box(
-            modifier = coverModifier.pointerInputAxisDrag(
-                axisLockThresholdPx = axisLockThresholdPx,
-                onHorizontalDragEnd = { totalDx ->
-                    when {
-                        totalDx <= -swipeThresholdPx -> latestOnNext.value()
-                        totalDx >= swipeThresholdPx -> latestOnPrevious.value()
-                    }
-                },
-                onVerticalDrag = { totalDy, baseVolume, lastApplied ->
-                    val candidate = (baseVolume - (totalDy / volumeDragPxPerPercent).toInt()).coerceIn(0, 100)
-                    if (candidate != lastApplied) latestOnVolumeChange.value(candidate)
-                    candidate
-                },
-                currentVolume = { latestVolume.value },
-            ),
-        ) {
-            TrackCover(
-                coverArt = uiState.coverArt,
-                seed = uiState.currentTitle?.hashCode() ?: 0,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Review item #6: a bright patch of the cover underneath could make this
-            // unreadable with nothing behind it -- same `panelOpaque` patch Pane's own
-            // corner label/actions already use over arbitrary pane content.
-            BasicText(
-                text = DRAG_HINT,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .background(IshellTheme.tokens.panelOpaque)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                style = TextStyle(
-                    color = IshellTheme.tokens.faint,
-                    fontFamily = IshellFontFamily,
-                    fontSize = (IshellTheme.density.bodyTextSp - 2).sp,
+        // See centerCover's own KDoc: only portrait opts into this extra fillMaxWidth()+
+        // center wrapper, since only there is the cover narrower than the pane around it.
+        val coverBoxModifier = if (centerCover) Modifier.fillMaxWidth() else Modifier
+        Box(modifier = coverBoxModifier, contentAlignment = Alignment.TopCenter) {
+            Box(
+                modifier = coverModifier.pointerInputAxisDrag(
+                    axisLockThresholdPx = axisLockThresholdPx,
+                    onHorizontalDragEnd = { totalDx ->
+                        when {
+                            totalDx <= -swipeThresholdPx -> latestOnNext.value()
+                            totalDx >= swipeThresholdPx -> latestOnPrevious.value()
+                        }
+                    },
+                    onVerticalDrag = { totalDy, baseVolume, lastApplied ->
+                        val candidate = (baseVolume - (totalDy / volumeDragPxPerPercent).toInt()).coerceIn(0, 100)
+                        if (candidate != lastApplied) latestOnVolumeChange.value(candidate)
+                        candidate
+                    },
+                    currentVolume = { latestVolume.value },
                 ),
-            )
+            ) {
+                TrackCover(
+                    coverArt = uiState.coverArt,
+                    seed = uiState.currentTitle?.hashCode() ?: 0,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Review item #6: a bright patch of the cover underneath could make this
+                // unreadable with nothing behind it -- same `panelOpaque` patch Pane's own
+                // corner label/actions already use over arbitrary pane content.
+                BasicText(
+                    text = DRAG_HINT,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .background(IshellTheme.tokens.panelOpaque)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = TextStyle(
+                        color = IshellTheme.tokens.faint,
+                        fontFamily = IshellFontFamily,
+                        fontSize = (IshellTheme.density.bodyTextSp - 2).sp,
+                    ),
+                )
+            }
         }
     }
 }
@@ -335,12 +356,18 @@ private fun PlayerDetails(
                     style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 5).sp),
                 )
                 MetaRow("artist", uiState.currentArtist ?: "—")
-                MetaRow("album", albumRow(uiState.currentAlbum, uiState.year))
                 // No "plays" count here (unlike the mockup's "track 1/14 · plays 14"):
                 // that needs scrobble/play-count storage, which doesn't exist until the
                 // `stats` mode's backing infra does (docs/design.md §6.8, out of scope here).
                 MetaRow("track", trackRow(uiState.trackNumber, uiState.totalTrackCount))
-                MetaRow("codec", formatCodecSummary(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz))
+                // album+codec share a line (review item: in landscape, the narrower right
+                // column wraps this block onto enough extra lines to starve `cava`'s own
+                // weight(1f) down to its label) -- this is the one row sacrificed to buy that
+                // space back instead.
+                DualMetaRow(
+                    "album", albumRow(uiState.currentAlbum, uiState.year),
+                    "codec", formatCodecSummary(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz),
+                )
 
                 InteractiveProgressBar(
                     positionMs = uiState.positionMs,
@@ -356,7 +383,8 @@ private fun PlayerDetails(
             // Flexes to whatever's left in the column (see the Column's own KDoc above),
             // same in both orientations, with a floor so it never reads as a thin strip
             // (review item #3 — the old fixed 96dp did, in portrait).
-            modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = CAVA_MIN_HEIGHT),
+            modifier = Modifier.fillMaxWidth().weight(1f)
+                .heightIn(min = if (isWide) CAVA_MIN_HEIGHT_LANDSCAPE else CAVA_MIN_HEIGHT_PORTRAIT),
             contentDescription = "cava, visualizador de áudio",
             onZoom = onZoomViz,
         ) {
@@ -460,6 +488,21 @@ private fun MetaRow(label: String, value: String) {
             text = value,
             style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
         )
+    }
+}
+
+/** Two label/value pairs on one line, e.g. "album X · codec Y" — see the call site's KDoc. */
+@Composable
+private fun DualMetaRow(labelA: String, valueA: String, labelB: String, valueB: String) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    val labelStyle = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp)
+    val valueStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp)
+    Row(modifier = Modifier.padding(top = 2.dp)) {
+        BasicText(text = labelA, modifier = Modifier.padding(end = 8.dp), style = labelStyle)
+        BasicText(text = valueA, modifier = Modifier.padding(end = 16.dp), style = valueStyle)
+        BasicText(text = labelB, modifier = Modifier.padding(end = 8.dp), style = labelStyle)
+        BasicText(text = valueB, style = valueStyle)
     }
 }
 
