@@ -54,6 +54,7 @@ fun IshellHomeMode(
     onOpenPlayer: () -> Unit,
     onPickFiles: (List<android.net.Uri>) -> Unit,
     vizStyle: VizStyle = VizStyle.Bars,
+    onZoomViz: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -85,6 +86,7 @@ fun IshellHomeMode(
                     label = "cava",
                     modifier = Modifier.weight(1f).height(cavaHeight),
                     contentDescription = "cava, visualizador de áudio",
+                    onZoom = onZoomViz,
                 ) {
                     VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
                 }

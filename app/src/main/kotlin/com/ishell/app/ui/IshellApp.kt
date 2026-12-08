@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
@@ -26,6 +28,7 @@ import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.VisualizerViewModel
 import com.ishell.app.ui.components.MountainWallpaper
 import com.ishell.app.ui.components.Triad
+import com.ishell.app.ui.components.VisualizerFullScreen
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.PlayerMode
@@ -48,6 +51,10 @@ fun IshellApp(
         val uiState by playerViewModel.uiState.collectAsState()
         val vizStyle by visualizerViewModel.style.collectAsState()
         val triadState = rememberTriadState()
+        // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
+        // mode) -- just whether the full-screen visualizer overlay is currently shown
+        // on top of whichever mode opened it.
+        var vizFullscreen by remember { mutableStateOf(false) }
 
         val router = remember(playerViewModel, modeViewModel, visualizerViewModel) {
             CommandRouter(
@@ -65,6 +72,11 @@ fun IshellApp(
         // (docs/design.md §8), not just typed/tapped commands.
         BackHandler(enabled = mode != ModeRegistry.HOME) { triadState.applyEcho(router.quit()) }
 
+        // Composed (and so added to the back dispatcher) after the one above, so while the
+        // zoom is open it takes priority: back closes *it*, not the whole mode (docs/design.md
+        // §5 -- `↙`/back here only ever collapses the zoom, it never also navigates to mode 1).
+        BackHandler(enabled = vizFullscreen) { vizFullscreen = false }
+
         // Solid `bg` across the *entire* screen first, including under the system
         // bars -- edge-to-edge means this app draws there too, and it must never
         // show the wallpaper (or anything else) bleeding through that area.
@@ -79,28 +91,40 @@ fun IshellApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     MountainWallpaper(Modifier.fillMaxSize())
 
-                    when (mode) {
-                        2 -> PlayerMode(
+                    if (vizFullscreen) {
+                        VisualizerFullScreen(
                             uiState = uiState,
+                            vizStyle = vizStyle,
+                            onSetStyle = { style -> triadState.applyEcho(router.setVizStyle(style)) },
                             onPrevious = { triadState.applyEcho(router.previous()) },
-                            onTogglePlayPause = { triadState.applyEcho(router.togglePlayPause()) },
                             onNext = { triadState.applyEcho(router.next()) },
-                            onSeek = { ms -> triadState.applyEcho(router.seek(ms)) },
-                            onVolumeChange = { percent -> triadState.applyEcho(router.setVolume(percent)) },
-                            onCycleRepeat = { triadState.applyEcho(router.cycleRepeat()) },
-                            onToggleShuffle = { triadState.applyEcho(router.toggleShuffle()) },
-                            // The full-screen visualizer zoom itself lands in a later commit (docs/design.md §5, §6.2 — 02b-viz.png).
-                            onZoomViz = {},
-                            vizStyle = vizStyle,
+                            onDismiss = { vizFullscreen = false },
                             modifier = Modifier.fillMaxSize(),
                         )
-                        else -> IshellHomeMode(
-                            uiState = uiState,
-                            onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
-                            onPickFiles = { uris: List<Uri> -> playerViewModel.setPlaylist(uris) },
-                            vizStyle = vizStyle,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                    } else {
+                        when (mode) {
+                            2 -> PlayerMode(
+                                uiState = uiState,
+                                onPrevious = { triadState.applyEcho(router.previous()) },
+                                onTogglePlayPause = { triadState.applyEcho(router.togglePlayPause()) },
+                                onNext = { triadState.applyEcho(router.next()) },
+                                onSeek = { ms -> triadState.applyEcho(router.seek(ms)) },
+                                onVolumeChange = { percent -> triadState.applyEcho(router.setVolume(percent)) },
+                                onCycleRepeat = { triadState.applyEcho(router.cycleRepeat()) },
+                                onToggleShuffle = { triadState.applyEcho(router.toggleShuffle()) },
+                                onZoomViz = { vizFullscreen = true },
+                                vizStyle = vizStyle,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            else -> IshellHomeMode(
+                                uiState = uiState,
+                                onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
+                                onPickFiles = { uris: List<Uri> -> playerViewModel.setPlaylist(uris) },
+                                vizStyle = vizStyle,
+                                onZoomViz = { vizFullscreen = true },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
 
