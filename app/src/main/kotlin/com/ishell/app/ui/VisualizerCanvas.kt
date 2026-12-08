@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,7 +60,10 @@ fun VisualizerCanvas(style: VizStyle = VizStyle.Bars, modifier: Modifier = Modif
     // remember -- see BlockGlyphs's KDoc for why this exact font, not a generic monospace.
     val blocksTypeface = rememberBlocksTypeface()
 
-    Canvas(modifier = modifier.onSizeChanged { widthPx = it.width }) {
+    // Review item #5: a glyph's font metrics (ascent/descent) can overshoot the nominal
+    // textSize box slightly -- clipToBounds() guarantees nothing (any style, not just
+    // blocks) ever visibly escapes the pane regardless.
+    Canvas(modifier = modifier.onSizeChanged { widthPx = it.width }.clipToBounds()) {
         if (bars.isEmpty()) return@Canvas
         when (style) {
             VizStyle.Bars -> drawBarsStyle(bars, tokens)

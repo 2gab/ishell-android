@@ -74,6 +74,9 @@ fun DrawScope.drawWaveStyle(bars: FloatArray, tokens: IshellTokens) {
 
 private const val BLOCK_CHARS = "▁▂▃▄▅▆▇█"
 
+/** Below this magnitude, a bar draws nothing at all (review item #5 — even the shortest glyph, `▁`, read as a floor that was too high in silence). */
+private const val BLOCKS_SILENCE_THRESHOLD = 0.03f
+
 /**
  * Bars drawn as Unicode block characters (`▁▂▃▄▅▆▇█`), like `cava` in a
  * terminal (docs/design.md §6.2, §6.9) — [typeface] must be the actual
@@ -103,6 +106,7 @@ fun DrawScope.drawBlocksStyle(bars: FloatArray, tokens: IshellTokens, typeface: 
 
     forEachBar(bars.size) { i, left, width ->
         val magnitude = bars[i].coerceIn(0f, 1f)
+        if (magnitude < BLOCKS_SILENCE_THRESHOLD) return@forEachBar
         val levelIndex = (magnitude * (BLOCK_CHARS.length - 1)).roundToInt().coerceIn(0, BLOCK_CHARS.length - 1)
         paint.color = levelColor(magnitude, tokens).toArgb()
         drawContext.canvas.nativeCanvas.drawText(
