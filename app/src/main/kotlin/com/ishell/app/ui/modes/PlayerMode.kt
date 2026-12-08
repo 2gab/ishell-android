@@ -46,6 +46,7 @@ import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerUiState
 import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.VisualizerCanvas
+import com.ishell.player.VizStyle
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
@@ -92,6 +93,7 @@ fun PlayerMode(
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     onZoomViz: () -> Unit,
+    vizStyle: VizStyle = VizStyle.Bars,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -125,6 +127,7 @@ fun PlayerMode(
                     onCycleRepeat = onCycleRepeat,
                     onToggleShuffle = onToggleShuffle,
                     onZoomViz = onZoomViz,
+                    vizStyle = vizStyle,
                     modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 )
             }
@@ -151,6 +154,7 @@ fun PlayerMode(
                     onCycleRepeat = onCycleRepeat,
                     onToggleShuffle = onToggleShuffle,
                     onZoomViz = onZoomViz,
+                    vizStyle = vizStyle,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -289,6 +293,7 @@ private fun PlayerDetails(
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     onZoomViz: () -> Unit,
+    vizStyle: VizStyle,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
@@ -327,7 +332,7 @@ private fun PlayerDetails(
             contentDescription = "cava, visualizador de áudio",
             onZoom = onZoomViz,
         ) {
-            VisualizerCanvas(modifier = Modifier.fillMaxSize())
+            VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -10,14 +10,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ishell.app.R
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VisualizerDisplay
+import com.ishell.player.VizStyle
 import kotlin.math.roundToInt
 
 /** Visual pitch (bar + gap) a band is drawn at, used to derive the bar count from the pane's width (docs/design.md §7). */
@@ -26,10 +28,11 @@ private const val MIN_BARS = 8
 private const val MAX_BARS = 96
 
 /**
- * Draws the log-band bars published by [VisualizerDisplay], ~30fps, and
- * reports this pane's own width to [VisualizerDisplay.setRequestedBarCount]
- * so the pipeline aggregates into however many bands actually fit here
- * (docs/design.md §7 — band count follows the pane, not a fixed constant).
+ * Draws the log-band bars published by [VisualizerDisplay] in the current
+ * [style] (docs/design.md §7), ~30fps, and reports this pane's own width to
+ * [VisualizerDisplay.setRequestedBarCount] so the pipeline aggregates into
+ * however many bands actually fit here (band count follows the pane, not a
+ * fixed constant).
  *
  * Deliberately uses [collectAsStateWithLifecycle] rather than plain
  * `collectAsState`: that's what actually drops [VisualizerDisplay]'s
@@ -39,7 +42,7 @@ private const val MAX_BARS = 96
  * keep collecting regardless of lifecycle state and never let that happen.
  */
 @Composable
-fun VisualizerCanvas(modifier: Modifier = Modifier) {
+fun VisualizerCanvas(style: VizStyle = VizStyle.Bars, modifier: Modifier = Modifier) {
     val bars by VisualizerDisplay.bars.collectAsStateWithLifecycle()
     val tokens = IshellTheme.tokens
     val density = LocalDensity.current
@@ -52,29 +55,23 @@ fun VisualizerCanvas(modifier: Modifier = Modifier) {
         VisualizerDisplay.setRequestedBarCount(desired)
     }
 
+    // Only "blocks" draws text, but a Typeface load is cheap and avoids a conditional
+    // remember -- see BlockGlyphs's KDoc for why this exact font, not a generic monospace.
+    val blocksTypeface = rememberBlocksTypeface()
+
     Canvas(modifier = modifier.onSizeChanged { widthPx = it.width }) {
-        val barCount = bars.size
-        if (barCount == 0) return@Canvas
-
-        val gap = size.width * 0.005f
-        val barWidth = (size.width - gap * (barCount - 1)) / barCount
-
-        for (i in 0 until barCount) {
-            val magnitude = bars[i].coerceIn(0f, 1f)
-            val barHeight = size.height * magnitude
-            val left = i * (barWidth + gap)
-            // deep -> accent -> accent2, matching the gradient docs/design.md §6.1
-            // describes for the now-playing level bar, reused here for `cava`.
-            val color = when {
-                magnitude > 0.66f -> tokens.accent2
-                magnitude > 0.33f -> tokens.accent
-                else -> tokens.deep
-            }
-            drawRect(
-                color = color,
-                topLeft = Offset(left, size.height - barHeight),
-                size = Size(barWidth, barHeight.coerceAtLeast(1f)),
-            )
+        if (bars.isEmpty()) return@Canvas
+        when (style) {
+            VizStyle.Bars -> drawBarsStyle(bars, tokens)
+            VizStyle.Blocks -> drawBlocksStyle(bars, tokens, blocksTypeface)
+            VizStyle.Mirror -> drawMirrorStyle(bars, tokens)
+            VizStyle.Wave -> drawWaveStyle(bars, tokens)
         }
     }
+}
+
+@Composable
+private fun rememberBlocksTypeface(): android.graphics.Typeface {
+    val context = LocalContext.current
+    return remember { ResourcesCompat.getFont(context, R.font.jetbrains_mono_regular)!! }
 }

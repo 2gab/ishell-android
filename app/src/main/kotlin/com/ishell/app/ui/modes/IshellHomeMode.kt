@@ -30,6 +30,7 @@ import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import com.ishell.player.VizStyle
 
 /** `up next` never shows more than this many queued titles (docs/design.md §6.1 visual review item 3). */
 private const val MAX_UP_NEXT_LINES = 6
@@ -52,6 +53,7 @@ fun IshellHomeMode(
     uiState: PlayerUiState,
     onOpenPlayer: () -> Unit,
     onPickFiles: (List<android.net.Uri>) -> Unit,
+    vizStyle: VizStyle = VizStyle.Bars,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -84,7 +86,7 @@ fun IshellHomeMode(
                     modifier = Modifier.weight(1f).height(cavaHeight),
                     contentDescription = "cava, visualizador de áudio",
                 ) {
-                    VisualizerCanvas(modifier = Modifier.fillMaxSize())
+                    VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
                 }
 
                 Pane(

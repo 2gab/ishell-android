@@ -46,6 +46,7 @@ fun IshellApp(
     IshellTheme {
         val mode by modeViewModel.currentMode.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
+        val vizStyle by visualizerViewModel.style.collectAsState()
         val triadState = rememberTriadState()
 
         val router = remember(playerViewModel, modeViewModel, visualizerViewModel) {
@@ -90,12 +91,14 @@ fun IshellApp(
                             onToggleShuffle = { triadState.applyEcho(router.toggleShuffle()) },
                             // The full-screen visualizer zoom itself lands in a later commit (docs/design.md §5, §6.2 — 02b-viz.png).
                             onZoomViz = {},
+                            vizStyle = vizStyle,
                             modifier = Modifier.fillMaxSize(),
                         )
                         else -> IshellHomeMode(
                             uiState = uiState,
                             onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
                             onPickFiles = { uris: List<Uri> -> playerViewModel.setPlaylist(uris) },
+                            vizStyle = vizStyle,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
