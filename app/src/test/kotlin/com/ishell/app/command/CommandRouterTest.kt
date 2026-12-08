@@ -189,4 +189,47 @@ class CommandRouterTest {
         assertEquals(router.dispatch(":seek 2:05").commandText, router.seek(125_000).commandText)
         assertEquals(router.dispatch(":vol 10").commandText, router.setVolume(10).commandText)
     }
+
+    @Test
+    fun `rescan and add-folder run their callback and echo a fixed message`() {
+        var rescanned = false
+        var folderRequested = false
+        val libRouter = CommandRouter(
+            actions = actions,
+            switchMode = { it in existingModes },
+            onQuit = {},
+            onRescan = { rescanned = true },
+            onAddFolderRequested = { folderRequested = true },
+        )
+
+        val rescanEcho = libRouter.dispatch(":rescan")
+        assertTrue(rescanned)
+        assertEquals(": rescan", rescanEcho.commandText)
+
+        val addFolderEcho = libRouter.dispatch(":add-folder")
+        assertTrue(folderRequested)
+        assertEquals(": add-folder", addFolderEcho.commandText)
+    }
+
+    @Test
+    fun `sources echoes the provided summary, or a fallback when blank`() {
+        val withSources = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onSources = { "2 mediastore, saf_tree" })
+        assertEquals(": sources 2 mediastore, saf_tree", withSources.dispatch(":sources").commandText)
+
+        val withNoSources = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onSources = { "" })
+        assertEquals(": sources nenhuma fonte", withNoSources.dispatch(":sources").commandText)
+    }
+
+    @Test
+    fun `queue add selection echoes the title, or a fallback when nothing is selected`() {
+        val withSelection = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onQueueAddSelection = { "Digital Love" })
+        val added = withSelection.dispatch(":queue add")
+        assertEquals(": queue add Digital Love", added.commandText)
+        assertEquals("Digital Love adicionado à fila", added.announcement)
+
+        val withoutSelection = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onQueueAddSelection = { null })
+        val notAdded = withoutSelection.dispatch(":queue add")
+        assertEquals(": queue add", notAdded.commandText)
+        assertFalse(notAdded.isError)
+    }
 }

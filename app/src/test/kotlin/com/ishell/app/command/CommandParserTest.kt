@@ -82,4 +82,18 @@ class CommandParserTest {
         assertTrue(CommandParser.parse(":set viz=sparkles") is ParseResult.Unknown)
         assertTrue(CommandParser.parse(":set theme=dark") is ParseResult.Unknown)
     }
+
+    @Test
+    fun `library commands parse with no arguments`() {
+        assertEquals(ParseResult.Ok(Command.Rescan), CommandParser.parse(":rescan"))
+        assertEquals(ParseResult.Ok(Command.AddFolder), CommandParser.parse(":add-folder"))
+        assertEquals(ParseResult.Ok(Command.Sources), CommandParser.parse(":sources"))
+    }
+
+    @Test
+    fun `queue add parses, but queue alone or with another word does not`() {
+        assertEquals(ParseResult.Ok(Command.QueueAddSelection), CommandParser.parse(":queue add"))
+        assertTrue(CommandParser.parse(":queue") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":queue remove") is ParseResult.Unknown)
+    }
 }

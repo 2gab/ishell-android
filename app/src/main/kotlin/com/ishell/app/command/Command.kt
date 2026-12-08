@@ -20,6 +20,18 @@ sealed interface Command {
 
     /** `:q` — docs/design.md §4: always returns to mode `1`. */
     data object Quit : Command
+
+    /** `:rescan` — docs/design.md §6.4: re-scan every known library source. */
+    data object Rescan : Command
+
+    /** `:add-folder` — opens the SAF tree picker for a new source. */
+    data object AddFolder : Command
+
+    /** `:sources` — lists registered library sources in the echo. */
+    data object Sources : Command
+
+    /** `:queue add` — adds whatever's currently selected in library mode to the end of the queue. */
+    data object QueueAddSelection : Command
 }
 
 /** `off → all → one` (docs/design.md §6.2); [CommandRouter] cycles through this on every `:repeat`. */
@@ -74,6 +86,10 @@ object CommandParser {
             "seek" -> parseSeek(rest)
             "vol" -> parseVolume(rest)
             "set" -> parseSet(rest)
+            "rescan" -> Command.Rescan
+            "add-folder" -> Command.AddFolder
+            "sources" -> Command.Sources
+            "queue" -> parseQueue(rest)
             else -> null
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)
@@ -87,6 +103,8 @@ object CommandParser {
 
     private fun parseVolume(rest: String): Command? =
         rest.toIntOrNull()?.takeIf { it in 0..100 }?.let { Command.SetVolume(it) }
+
+    private fun parseQueue(rest: String): Command? = if (rest == "add") Command.QueueAddSelection else null
 
     private fun parseSet(rest: String): Command? {
         val (key, value) = rest.split("=", limit = 2).let {

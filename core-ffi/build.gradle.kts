@@ -180,6 +180,7 @@ androidComponents {
 
 dependencies {
     implementation(variantOf(libs.jna) { artifactType("aar") })
+    implementation(libs.kotlinx.coroutines.core)
 
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

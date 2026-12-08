@@ -16,6 +16,8 @@ data class Echo(
     val commandText: String,
     val announcement: String,
     val isError: Boolean = false,
+    /** Pending/in-progress state (docs/design.md §2 `warn`) — e.g. live scan progress. Never set together with [isError]. */
+    val isWarn: Boolean = false,
 )
 
 /** Playback side effects a [Command] can trigger, decoupled from the real `MediaController`-backed VM for testing. */
@@ -49,12 +51,24 @@ interface PlayerActions {
  * @param onSetVizStyle applies a new visualizer render style (docs/design.md
  *   §7); kept separate from [PlayerActions] since it's visualizer UI state,
  *   not a playback action.
+ * @param onRescan re-scans every known library source (docs/design.md §6.4).
+ * @param onAddFolderRequested opens the SAF tree picker for a new source;
+ *   the actual scan only starts once that picker returns a `Uri`, outside
+ *   this synchronous router.
+ * @param onSources a one-line summary of registered sources for the `:sources` echo.
+ * @param onQueueAddSelection adds whatever's currently selected in library
+ *   mode to the queue, returning its title (for the echo) or `null` if
+ *   nothing is selected.
  */
 class CommandRouter(
     private val actions: PlayerActions,
     private val switchMode: (Int) -> Boolean,
     private val onQuit: () -> Unit,
     private val onSetVizStyle: (VizStyle) -> Unit = {},
+    private val onRescan: () -> Unit = {},
+    private val onAddFolderRequested: () -> Unit = {},
+    private val onSources: () -> String = { "" },
+    private val onQueueAddSelection: () -> String? = { null },
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -76,6 +90,10 @@ class CommandRouter(
     fun cycleRepeat(): Echo = dispatch("repeat")
     fun toggleShuffle(): Echo = dispatch("shuffle")
     fun setVizStyle(style: VizStyle): Echo = dispatch("set viz=${style.token}")
+    fun rescan(): Echo = dispatch("rescan")
+    fun addFolder(): Echo = dispatch("add-folder")
+    fun sources(): Echo = dispatch("sources")
+    fun queueAddSelection(): Echo = dispatch("queue add")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
@@ -121,6 +139,20 @@ class CommandRouter(
             Echo(": set viz=${command.style.token}", "visualizador ${command.style.token}")
         }
         Command.Quit -> { onQuit(); Echo(": q", "modo ishell") }
+        Command.Rescan -> { onRescan(); Echo(": rescan", "escaneando biblioteca") }
+        Command.AddFolder -> { onAddFolderRequested(); Echo(": add-folder", "escolher pasta") }
+        Command.Sources -> {
+            val summary = onSources().ifBlank { "nenhuma fonte" }
+            Echo(": sources $summary", "fontes: $summary")
+        }
+        Command.QueueAddSelection -> {
+            val title = onQueueAddSelection()
+            if (title != null) {
+                Echo(": queue add $title", "$title adicionado à fila")
+            } else {
+                Echo(": queue add", "nada selecionado para adicionar à fila")
+            }
+        }
     }
 
     private fun unknownCommandEcho(raw: String): Echo = Echo(

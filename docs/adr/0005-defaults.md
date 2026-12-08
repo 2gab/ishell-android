@@ -24,6 +24,13 @@ início, por afetarem privacidade, acessibilidade e navegação. Ver
   bateria).
 - **"Voltar" sempre leva ao modo 1** (`ishell`); a partir dele, "voltar" sai
   do app.
+- **Sem backup automático do Android** (`allowBackup="false"`, mais
+  `dataExtractionRules` no API 31+ e `fullBackupContent` nas versões
+  anteriores, ambos excluindo tudo de cloud-backup e de transferência entre
+  aparelhos). Backup é o export cifrado por senha da
+  própria conta (1.5, chave Ed25519 — ver `docs/vision.md`), não o mecanismo
+  genérico do Android; nenhum ADR próprio ainda, fica para quando a conta
+  existir.
 
 ## Consequências
 
@@ -36,6 +43,9 @@ início, por afetarem privacidade, acessibilidade e navegação. Ver
   "compact".
 - Um único ponto de "home" (modo `ishell`) simplifica a navegação por voltar,
   consistente com o `BackHandler` descrito em `docs/android.md`.
+- Reinstalar o app ou trocar de aparelho não restaura nada sozinho — sem
+  backup automático, o usuário perde o índice da biblioteca (refaz com
+  `:rescan`) até a 1.5 trazer o export cifrado próprio.
 
 ## Alternativas descartadas
 

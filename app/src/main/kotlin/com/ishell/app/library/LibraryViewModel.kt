@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.library
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.ishell.app.IshellApplication
+import com.ishell.app.command.Echo
+import com.ishell.coreffi.IshellCore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+private const val PREFS_NAME = "ishell_library"
+private const val KEY_LAST_SCAN_COMPLETED_AT_MS = "last_scan_completed_at_ms"
+private val AUTO_RESCAN_INTERVAL_MS = java.util.concurrent.TimeUnit.HOURS.toMillis(6)
+
+/**
+ * Mode `4` — `library` (docs/design.md §6.4): owns scanning (MediaStore +
+ * SAF-tree sources, ADR 0006 level 1) and the artists -> albums -> tracks
+ * browse cursor. Playback itself is someone else's job — [onPlayAlbumFrom]/
+ * [onQueueAdd] are supplied by whoever wires this into [PlayerViewModel][com.ishell.app.PlayerViewModel],
+ * so this class stays testable without a real `MediaController`.
+ */
+class LibraryViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs: SharedPreferences
+        get() = getApplication<Application>().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _uiState = MutableStateFlow(LibraryUiState(permissionGranted = hasAudioPermission()))
+    val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    private val _scanEcho = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
+    val scanEcho: SharedFlow<Echo> = _scanEcho
+
+    private var scanJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            loadArtists()
+            loadSources()
+            if (hasAudioPermission()) {
+                val lastScan = prefs.getLong(KEY_LAST_SCAN_COMPLETED_AT_MS, 0L)
+                if (System.currentTimeMillis() - lastScan > AUTO_RESCAN_INTERVAL_MS) rescanAll()
+            }
+        }
+    }
+
+    fun hasAudioPermission(): Boolean {
+        val context = getApplication<Application>()
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Call after a permission request returns, or on resume — Compose has no other way to learn this changed. */
+    fun refreshPermission() {
+        val granted = hasAudioPermission()
+        _uiState.value = _uiState.value.copy(permissionGranted = granted)
+        if (granted && _uiState.value.artists.isEmpty()) {
+            viewModelScope.launch {
+                loadArtists()
+                rescanAll()
+            }
+        }
+    }
+
+    /** `:rescan` — every known source (MediaStore, plus every `saf_tree` source already in the index). */
+    fun rescanAll() {
+        if (!hasAudioPermission()) return
+        launchScan {
+            val library = library()
+            var summary = LibraryScanner.scanMediaStore(getApplication(), library, ::reportProgress)
+            for (source in library.sources()) {
+                if (source.kind != IshellCore.SourceKind.SafTree) continue
+                val safSummary = LibraryScanner.scanSafTree(getApplication(), library, source.root.toUri(), ::reportProgress)
+                summary = IshellCore.ScanSummary(
+                    added = summary.added + safSummary.added,
+                    updated = summary.updated + safSummary.updated,
+                    removed = summary.removed + safSummary.removed,
+                )
+            }
+            summary
+        }
+    }
+
+    /** `:add-folder` — the user just granted a new SAF tree via `ACTION_OPEN_DOCUMENT_TREE`. */
+    fun addFolder(treeUri: Uri) {
+        val context = getApplication<Application>()
+        context.contentResolver.takePersistableUriPermission(
+            treeUri,
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        )
+        launchScan { LibraryScanner.scanSafTree(context, library(), treeUri, ::reportProgress) }
+    }
+
+    private suspend fun reportProgress(scanned: Int, total: Int) {
+        _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned, total))
+        _scanEcho.emit(Echo(commandText = ": scan $scanned/$total", announcement = "escaneando, $scanned de $total", isWarn = true))
+    }
+
+    /**
+     * Cancels/awaits any previous scan before starting [block] (fixes the
+     * same "old background job overwrites fresher state" class of bug
+     * `PlayerViewModel.setPlaylist`'s eager-tag loader hit — see its own
+     * KDoc): a new scan request always wins over one already running.
+     */
+    private fun launchScan(block: suspend () -> IshellCore.ScanSummary) {
+        val previous = scanJob
+        scanJob = viewModelScope.launch {
+            previous?.cancelAndJoin()
+            _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned = 0, total = 0))
+            try {
+                val summary = block()
+                prefs.edit { putLong(KEY_LAST_SCAN_COMPLETED_AT_MS, System.currentTimeMillis()) }
+                _uiState.value = _uiState.value.copy(scanState = ScanState.Done(summary))
+                _scanEcho.emit(
+                    Echo(
+                        commandText = ": scan +${summary.added} ~${summary.updated} -${summary.removed}",
+                        announcement = "scan concluído: ${summary.added} novas, ${summary.updated} atualizadas, ${summary.removed} removidas",
+                    ),
+                )
+                loadArtists()
+                loadSources()
+                refreshCurrentLevel()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(scanState = ScanState.Failed(e.message ?: "scan failed"))
+            }
+        }
+    }
+
+    private suspend fun library(): IshellCore.Library = (getApplication<Application>() as IshellApplication).library()
+
+    private suspend fun loadArtists() {
+        val artists = runCatching { library().artists() }.getOrDefault(emptyList())
+        _uiState.value = _uiState.value.copy(artists = artists)
+    }
+
+    private suspend fun loadSources() {
+        val sources = runCatching { library().sources() }.getOrDefault(emptyList())
+        _uiState.value = _uiState.value.copy(sources = sources)
+    }
+
+    // --- Browse cursor -------------------------------------------------
+
+    fun openArtist(index: Int) {
+        val artist = _uiState.value.artists.getOrNull(index) ?: return
+        viewModelScope.launch {
+            val albums = runCatching { library().albums(artist.name) }.getOrDefault(emptyList())
+            _uiState.value = _uiState.value.copy(
+                level = LibraryLevel.Albums(artist.name),
+                albums = albums,
+                selectedIndex = 0,
+            )
+        }
+    }
+
+    fun openAlbum(index: Int) {
+        val level = _uiState.value.level as? LibraryLevel.Albums ?: return
+        val album = _uiState.value.albums.getOrNull(index) ?: return
+        viewModelScope.launch {
+            val tracks = runCatching { library().tracks(level.artist, album.title) }.getOrDefault(emptyList())
+            _uiState.value = _uiState.value.copy(
+                level = LibraryLevel.Tracks(level.artist, album.title),
+                tracks = tracks,
+                selectedIndex = 0,
+            )
+        }
+    }
+
+    /** Tapping a track: handled by the caller (plays the album from here) — this only moves the highlight. */
+    fun selectTrack(index: Int) {
+        if (_uiState.value.level !is LibraryLevel.Tracks) return
+        _uiState.value = _uiState.value.copy(selectedIndex = index)
+    }
+
+    /** Swipe → (docs/design.md §6.4 footer): up one level. No-op already at the root. */
+    fun up() {
+        when (val level = _uiState.value.level) {
+            LibraryLevel.Artists -> Unit
+            is LibraryLevel.Albums -> {
+                val index = _uiState.value.artists.indexOfFirst { it.name == level.artist }.coerceAtLeast(0)
+                _uiState.value = _uiState.value.copy(level = LibraryLevel.Artists, selectedIndex = index)
+            }
+            is LibraryLevel.Tracks -> viewModelScope.launch {
+                val albums = runCatching { library().albums(level.artist) }.getOrDefault(emptyList())
+                val index = albums.indexOfFirst { it.title == level.album }.coerceAtLeast(0)
+                _uiState.value = _uiState.value.copy(level = LibraryLevel.Albums(level.artist), albums = albums, selectedIndex = index)
+            }
+        }
+    }
+
+    /**
+     * Called whenever the player's current track changes (any source, not
+     * just this library), so the browse columns can mark it: `▶` on the
+     * exact track, a discrete `•` on its artist/album rows (docs/design.md
+     * §6.4) — those can be in a different artist/album than what's currently
+     * being browsed, hence resolving the full row via [IshellCore.Library.track]
+     * rather than assuming it's already loaded in [LibraryUiState.tracks].
+     */
+    fun setPlayingTrack(mediaId: String?) {
+        if (mediaId == _uiState.value.playingTrackId) return
+        if (mediaId == null) {
+            _uiState.value = _uiState.value.copy(playingTrackId = null, playingArtist = null, playingAlbum = null)
+            return
+        }
+        viewModelScope.launch {
+            val track = runCatching { library().track(mediaId) }.getOrNull() ?: return@launch
+            _uiState.value = _uiState.value.copy(
+                playingTrackId = mediaId,
+                playingArtist = effectiveArtist(track),
+                playingAlbum = track.album,
+            )
+        }
+    }
+
+    private fun refreshCurrentLevel() {
+        when (val level = _uiState.value.level) {
+            LibraryLevel.Artists -> Unit
+            is LibraryLevel.Albums -> viewModelScope.launch {
+                val albums = runCatching { library().albums(level.artist) }.getOrDefault(emptyList())
+                _uiState.value = _uiState.value.copy(albums = albums)
+            }
+            is LibraryLevel.Tracks -> viewModelScope.launch {
+                val tracks = runCatching { library().tracks(level.artist, level.album) }.getOrDefault(emptyList())
+                _uiState.value = _uiState.value.copy(tracks = tracks)
+            }
+        }
+    }
+}

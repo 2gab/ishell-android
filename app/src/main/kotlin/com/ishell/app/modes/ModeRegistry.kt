@@ -20,6 +20,7 @@ object ModeRegistry {
     val implemented: List<ModeInfo> = listOf(
         ModeInfo(number = 1, label = "ishell"),
         ModeInfo(number = 2, label = "player"),
+        ModeInfo(number = 4, label = "library"),
     )
 
     /** The mode ishell boots into and the one `:q`/back always return to (docs/design.md §4). */
