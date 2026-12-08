@@ -161,7 +161,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
             while (isActive) {
                 _uiState.value = _uiState.value.copy(
-                    positionMs = mediaController.currentPosition.coerceAtLeast(0L),
+                    positionMs = mediaController.clampedPositionMs(),
                     volumePercent = mediaController.deviceVolumePercent(),
                     queueRemainingMs = mediaController.queueRemainingMs(),
                 )
@@ -248,6 +248,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val info = deviceInfo
         val range = (info.maxVolume - info.minVolume).coerceAtLeast(1)
         return (100 * (deviceVolume - info.minVolume) / range).coerceIn(0, 100)
+    }
+
+    /**
+     * `currentPosition` can transiently read a few ms past `duration` near
+     * the end of a track (review item #2) — clamping here means every
+     * display site (progress bar, status line, TalkBack) gets a sane value
+     * for free, rather than each needing its own `.coerceAtMost(durationMs)`.
+     */
+    private fun Player.clampedPositionMs(): Long {
+        val maxPosition = duration.coerceAtLeast(0L)
+        return currentPosition.coerceIn(0L, maxPosition)
     }
 
     private fun Int.toRepeatMode(): RepeatMode = when (this) {
