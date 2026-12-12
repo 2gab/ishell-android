@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,11 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,11 +40,20 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ishell.app.command.MoveDirection
 import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.PlaylistSelection
 import com.ishell.app.modes.PlaylistUiState
 import com.ishell.app.queue.GhostItem
+import com.ishell.app.queue.afterItemIdForMove
 import com.ishell.app.ui.components.Pane
+import com.ishell.app.ui.components.PlayingIndicator
+import com.ishell.app.ui.components.PlayingState
+import com.ishell.app.ui.components.RofiPicker
+import com.ishell.app.ui.components.RofiPickerChip
+import com.ishell.app.ui.components.RofiPickerRow
+import com.ishell.app.ui.components.RofiPickerTextField
+import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.formatRelativeTime
@@ -91,6 +104,23 @@ private fun buildQueueDisplayRows(items: List<IshellCore.ItemRow>, ghosts: List<
     return rows
 }
 
+/** Which overlay (if any) sits atop the playlists pane (docs/design.md §6.3) — at most one of a `⋯` menu or the new-playlist prompt is ever open. */
+private sealed interface PlaylistOverlay {
+    /** The `⋯` menu for one playlist; [confirmingDelete] is the "toque de novo para apagar" second-tap state. */
+    data class Menu(val playlist: IshellCore.PlaylistRow, val confirmingDelete: Boolean = false) : PlaylistOverlay
+    data class RenamePrompt(val playlist: IshellCore.PlaylistRow, val name: String) : PlaylistOverlay
+    data class DuplicatePrompt(val playlist: IshellCore.PlaylistRow, val name: String) : PlaylistOverlay
+
+    /** The `[+ nova]` header button's flow: pick a source, then type a name. */
+    data object NewPlaylistChooseSource : PlaylistOverlay
+    data class NewPlaylistEnterName(
+        val fromQueue: Boolean,
+        val name: String,
+        /** Playlist names that existed right when this name was last submitted, or null before any submit. */
+        val namesAtSubmit: Set<String>? = null,
+    ) : PlaylistOverlay
+}
+
 /**
  * Mode `3` — `playlist` (docs/design.md §6.3, `03-playlist.png`), `lazygit`-style:
  * `[2]` queue = working tree, `[3]` playlists = branches, `[4]` commits, with
@@ -105,12 +135,23 @@ fun PlaylistMode(
     ghostRemovals: List<GhostItem>,
     /** The worktree `item_id` Media3 is currently playing (`PlayerUiState.currentMediaId`) — `▶` in the queue pane. */
     currentItemId: String?,
+    isPlaying: Boolean,
     onSelectTrack: (String) -> Unit,
     onSelectPlaylist: (String) -> Unit,
     onSelectCommit: (String) -> Unit,
     onMoveItem: (itemId: String, afterItemId: String?) -> Unit,
     onRemoveItem: (String) -> Unit,
     onCheckoutPlaylist: (id: String, name: String) -> Unit,
+    /** Action row equivalents (docs/design.md §5.1) — all act on [PlaylistUiState.selection]'s track, echoed by the caller via `CommandRouter`. */
+    onPlaySelected: () -> Unit,
+    onMoveSelected: (MoveDirection) -> Unit,
+    onRemoveSelected: () -> Unit,
+    onOpenAddTo: () -> Unit,
+    onCreateBranch: (String) -> Unit,
+    onCreateEmptyPlaylist: (String) -> Unit,
+    onRenamePlaylist: (id: String, newName: String) -> Unit,
+    onDuplicatePlaylist: (sourceId: String, sourceName: String, newName: String) -> Unit,
+    onDeletePlaylist: (id: String, name: String) -> Unit,
     loadCover: suspend (String) -> ByteArray?,
     modifier: Modifier = Modifier,
 ) {
@@ -125,86 +166,237 @@ fun PlaylistMode(
         ?.let { diff -> diff.lines.count { it.kind == IshellCore.DiffLineKind.Added } to diff.lines.count { it.kind == IshellCore.DiffLineKind.Removed } }
         ?.takeIf { (added, removed) -> added > 0 || removed > 0 }
     val displayRows = remember(worktree.items, ghostRemovals) { buildQueueDisplayRows(worktree.items, ghostRemovals) }
+    val selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId
 
-    Column(modifier = modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
-        Header(worktree, uiState.readOnlyCommitLabel)
+    var overlay by remember { mutableStateOf<PlaylistOverlay?>(null) }
 
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
-            val isWide = maxWidth > maxHeight
-            if (isWide) {
-                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Closes the new-playlist prompt once creation actually adds a playlist with the submitted name
+    // (docs/design.md §6.3: a duplicate name instead leaves the prompt open, showing the error in the
+    // echo area only) -- namesAtSubmit, snapshotted when the user submits, tells a freshly-created
+    // playlist apart from one that already had that name before the submit attempt.
+    LaunchedEffect(uiState.playlists, overlay) {
+        val step = overlay
+        if (step is PlaylistOverlay.NewPlaylistEnterName && step.namesAtSubmit != null &&
+            uiState.playlists.any { it.name == step.name && it.name !in step.namesAtSubmit }
+        ) {
+            overlay = null
+        }
+    }
+
+    Box(modifier = modifier) {
+        Column(modifier = Modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+            Header(worktree, uiState.readOnlyCommitLabel)
+
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
+                val isWide = maxWidth > maxHeight
+                if (isWide) {
+                    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QueuePane(
+                                displayRows = displayRows,
+                                itemCount = worktree.items.size,
+                                selectedItemId = selectedItemId,
+                                currentItemId = currentItemId,
+                                isPlaying = isPlaying,
+                                addedItemIds = addedItemIds,
+                                addedRemoved = addedRemoved,
+                                onTap = onSelectTrack,
+                                onRemove = onRemoveItem,
+                                onMove = onMoveItem,
+                                onPlaySelected = onPlaySelected,
+                                onMoveSelected = onMoveSelected,
+                                onRemoveSelected = onRemoveSelected,
+                                onOpenAddTo = onOpenAddTo,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                            ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
+                        }
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlaylistsPane(
+                                playlists = uiState.playlists,
+                                checkedOutId = worktree.checkedOut?.id,
+                                selectedId = (uiState.selection as? PlaylistSelection.PlaylistSel)?.playlistId,
+                                onTap = onSelectPlaylist,
+                                onHold = onCheckoutPlaylist,
+                                onOpenMenu = { playlist -> overlay = PlaylistOverlay.Menu(playlist) },
+                                onOpenNewPlaylist = { overlay = PlaylistOverlay.NewPlaylistChooseSource },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                            CommitsPane(
+                                commits = uiState.commits,
+                                selectedId = (uiState.selection as? PlaylistSelection.CommitSel)?.commitId,
+                                onTap = onSelectCommit,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         QueuePane(
                             displayRows = displayRows,
                             itemCount = worktree.items.size,
-                            selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId,
+                            selectedItemId = selectedItemId,
                             currentItemId = currentItemId,
+                            isPlaying = isPlaying,
                             addedItemIds = addedItemIds,
                             addedRemoved = addedRemoved,
                             onTap = onSelectTrack,
                             onRemove = onRemoveItem,
                             onMove = onMoveItem,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            onPlaySelected = onPlaySelected,
+                            onMoveSelected = onMoveSelected,
+                            onRemoveSelected = onRemoveSelected,
+                            onOpenAddTo = onOpenAddTo,
+                            modifier = Modifier.weight(2f).fillMaxWidth(),
                         )
-                        ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
-                    }
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlaylistsPane(
-                            playlists = uiState.playlists,
-                            checkedOutId = worktree.checkedOut?.id,
-                            selectedId = (uiState.selection as? PlaylistSelection.PlaylistSel)?.playlistId,
-                            onTap = onSelectPlaylist,
-                            onHold = onCheckoutPlaylist,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                        CommitsPane(
-                            commits = uiState.commits,
-                            selectedId = (uiState.selection as? PlaylistSelection.CommitSel)?.commitId,
-                            onTap = onSelectCommit,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    }
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QueuePane(
-                        displayRows = displayRows,
-                        itemCount = worktree.items.size,
-                        selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId,
-                        currentItemId = currentItemId,
-                        addedItemIds = addedItemIds,
-                        addedRemoved = addedRemoved,
-                        onTap = onSelectTrack,
-                        onRemove = onRemoveItem,
-                        onMove = onMoveItem,
-                        modifier = Modifier.weight(2f).fillMaxWidth(),
-                    )
-                    ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(2f).fillMaxWidth())
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlaylistsPane(
-                            playlists = uiState.playlists,
-                            checkedOutId = worktree.checkedOut?.id,
-                            selectedId = (uiState.selection as? PlaylistSelection.PlaylistSel)?.playlistId,
-                            onTap = onSelectPlaylist,
-                            onHold = onCheckoutPlaylist,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
-                        CommitsPane(
-                            commits = uiState.commits,
-                            selectedId = (uiState.selection as? PlaylistSelection.CommitSel)?.commitId,
-                            onTap = onSelectCommit,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
+                        ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(2f).fillMaxWidth())
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlaylistsPane(
+                                playlists = uiState.playlists,
+                                checkedOutId = worktree.checkedOut?.id,
+                                selectedId = (uiState.selection as? PlaylistSelection.PlaylistSel)?.playlistId,
+                                onTap = onSelectPlaylist,
+                                onHold = onCheckoutPlaylist,
+                                onOpenMenu = { playlist -> overlay = PlaylistOverlay.Menu(playlist) },
+                                onOpenNewPlaylist = { overlay = PlaylistOverlay.NewPlaylistChooseSource },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                            CommitsPane(
+                                commits = uiState.commits,
+                                selectedId = (uiState.selection as? PlaylistSelection.CommitSel)?.commitId,
+                                onTap = onSelectCommit,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
                     }
                 }
             }
+
+            BasicText(
+                text = "drag: reorder · swipe ←: remove · tap: select · hold: checkout",
+                modifier = Modifier.padding(top = 6.dp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+            )
         }
 
-        BasicText(
-            text = "drag: reorder · swipe ←: remove · tap: select · hold: checkout",
-            modifier = Modifier.padding(top = 6.dp),
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
-        )
+        overlay?.let { current ->
+            PlaylistOverlayContent(
+                overlay = current,
+                existingPlaylistNames = remember(uiState.playlists) { uiState.playlists.map { it.name }.toSet() },
+                onChange = { overlay = it },
+                onDismiss = { overlay = null },
+                onCheckoutPlaylist = onCheckoutPlaylist,
+                onCreateBranch = onCreateBranch,
+                onCreateEmptyPlaylist = onCreateEmptyPlaylist,
+                onRenamePlaylist = onRenamePlaylist,
+                onDuplicatePlaylist = onDuplicatePlaylist,
+                onDeletePlaylist = onDeletePlaylist,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistOverlayContent(
+    overlay: PlaylistOverlay,
+    existingPlaylistNames: Set<String>,
+    onChange: (PlaylistOverlay?) -> Unit,
+    onDismiss: () -> Unit,
+    onCheckoutPlaylist: (id: String, name: String) -> Unit,
+    onCreateBranch: (String) -> Unit,
+    onCreateEmptyPlaylist: (String) -> Unit,
+    onRenamePlaylist: (id: String, newName: String) -> Unit,
+    onDuplicatePlaylist: (sourceId: String, sourceName: String, newName: String) -> Unit,
+    onDeletePlaylist: (id: String, name: String) -> Unit,
+) {
+    when (overlay) {
+        is PlaylistOverlay.Menu -> {
+            val playlist = overlay.playlist
+            RofiPicker(title = "${playlist.name} · ${playlist.trackCount} faixas", onDismiss = onDismiss, modifier = Modifier.fillMaxSize()) {
+                RofiPickerRow(label = "abrir", onClick = { onCheckoutPlaylist(playlist.id, playlist.name); onDismiss() })
+                RofiPickerRow(label = "renomear", onClick = { onChange(PlaylistOverlay.RenamePrompt(playlist, playlist.name)) })
+                RofiPickerRow(label = "duplicar", onClick = { onChange(PlaylistOverlay.DuplicatePrompt(playlist, "${playlist.name}-copy")) })
+                RofiPickerRow(
+                    label = if (overlay.confirmingDelete) "toque de novo para apagar" else "apagar",
+                    onClick = {
+                        if (overlay.confirmingDelete) {
+                            onDeletePlaylist(playlist.id, playlist.name)
+                            onDismiss()
+                        } else {
+                            onChange(overlay.copy(confirmingDelete = true))
+                        }
+                    },
+                )
+            }
+        }
+        is PlaylistOverlay.RenamePrompt -> {
+            RofiPicker(
+                title = "renomear ${overlay.playlist.name}",
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxSize(),
+                equivalentCommand = "rename ${overlay.name}",
+                chips = listOf(
+                    RofiPickerChip("↵ renomear") { onRenamePlaylist(overlay.playlist.id, overlay.name); onDismiss() },
+                    RofiPickerChip("esc fechar", onDismiss),
+                ),
+            ) {
+                RofiPickerTextField(
+                    value = overlay.name,
+                    onValueChange = { onChange(overlay.copy(name = it)) },
+                    contentDescription = "novo nome",
+                    onSubmit = { onRenamePlaylist(overlay.playlist.id, overlay.name); onDismiss() },
+                )
+            }
+        }
+        is PlaylistOverlay.DuplicatePrompt -> {
+            RofiPicker(
+                title = "duplicar ${overlay.playlist.name}",
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxSize(),
+                equivalentCommand = "dup ${overlay.name}",
+                chips = listOf(
+                    RofiPickerChip("↵ duplicar") { onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name); onDismiss() },
+                    RofiPickerChip("esc fechar", onDismiss),
+                ),
+            ) {
+                RofiPickerTextField(
+                    value = overlay.name,
+                    onValueChange = { onChange(overlay.copy(name = it)) },
+                    contentDescription = "nome da cópia",
+                    onSubmit = { onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name); onDismiss() },
+                )
+            }
+        }
+        PlaylistOverlay.NewPlaylistChooseSource -> {
+            RofiPicker(title = "nova playlist", onDismiss = onDismiss, modifier = Modifier.fillMaxSize()) {
+                RofiPickerRow(label = "criar a partir da fila", onClick = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = true, name = "")) })
+                RofiPickerRow(label = "criar vazia", onClick = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = false, name = "")) })
+            }
+        }
+        is PlaylistOverlay.NewPlaylistEnterName -> {
+            val submit = {
+                onChange(overlay.copy(namesAtSubmit = existingPlaylistNames))
+                if (overlay.fromQueue) onCreateBranch(overlay.name) else onCreateEmptyPlaylist(overlay.name)
+            }
+            RofiPicker(
+                title = if (overlay.fromQueue) "nova playlist · a partir da fila" else "nova playlist · vazia",
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxSize(),
+                equivalentCommand = if (overlay.fromQueue) "branch ${overlay.name}" else null,
+                chips = listOf(
+                    RofiPickerChip("↵ criar", submit),
+                    RofiPickerChip("esc fechar", onDismiss),
+                ),
+            ) {
+                RofiPickerTextField(
+                    value = overlay.name,
+                    onValueChange = { onChange(overlay.copy(name = it)) },
+                    placeholder = "nome-da-playlist",
+                    contentDescription = "nome da nova playlist",
+                    onSubmit = submit,
+                )
+            }
+        }
     }
 }
 
@@ -244,11 +436,16 @@ private fun QueuePane(
     itemCount: Int,
     selectedItemId: String?,
     currentItemId: String?,
+    isPlaying: Boolean,
     addedItemIds: Set<String>,
     addedRemoved: Pair<Int, Int>?,
     onTap: (String) -> Unit,
     onRemove: (String) -> Unit,
     onMove: (itemId: String, afterItemId: String?) -> Unit,
+    onPlaySelected: () -> Unit,
+    onMoveSelected: (MoveDirection) -> Unit,
+    onRemoveSelected: () -> Unit,
+    onOpenAddTo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
@@ -270,28 +467,90 @@ private fun QueuePane(
             // Drag-reorder math addresses only real rows -- a ghost row isn't part of the
             // live worktree's order, so it's skipped entirely when computing neighbor indices.
             val itemIds = remember(displayRows) { displayRows.filterIsInstance<QueueDisplayRow.Real>().map { it.item.itemId } }
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                items(displayRows.size, key = { displayRows[it].itemId }) { position ->
-                    when (val row = displayRows[position]) {
-                        is QueueDisplayRow.Real -> {
-                            val realIndex = itemIds.indexOf(row.item.itemId)
-                            QueueRow(
-                                item = row.item,
-                                index = realIndex,
-                                itemIds = itemIds,
-                                selected = row.item.itemId == selectedItemId,
-                                isPlaying = row.item.itemId == currentItemId,
-                                added = row.item.itemId in addedItemIds,
-                                onTap = { onTap(row.item.itemId) },
-                                onRemove = { onRemove(row.item.itemId) },
-                                onMove = onMove,
-                            )
+            val listState = rememberLazyListState()
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(displayRows.size, key = { displayRows[it].itemId }) { position ->
+                        when (val row = displayRows[position]) {
+                            is QueueDisplayRow.Real -> {
+                                val realIndex = itemIds.indexOf(row.item.itemId)
+                                QueueRow(
+                                    item = row.item,
+                                    index = realIndex,
+                                    itemIds = itemIds,
+                                    selected = row.item.itemId == selectedItemId,
+                                    isCurrent = row.item.itemId == currentItemId,
+                                    isPlaying = isPlaying,
+                                    added = row.item.itemId in addedItemIds,
+                                    onTap = { onTap(row.item.itemId) },
+                                    onRemove = { onRemove(row.item.itemId) },
+                                    onMove = onMove,
+                                )
+                            }
+                            is QueueDisplayRow.Ghost -> GhostQueueRow(row.item)
                         }
-                        is QueueDisplayRow.Ghost -> GhostQueueRow(row.item)
                     }
                 }
+                ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
             }
+            QueueActionsRow(
+                hasSelection = selectedItemId != null,
+                onPlay = onPlaySelected,
+                onMoveUp = { onMoveSelected(MoveDirection.Up) },
+                onMoveDown = { onMoveSelected(MoveDirection.Down) },
+                onAddTo = onOpenAddTo,
+                onRemove = onRemoveSelected,
+            )
         }
+    }
+}
+
+/**
+ * The equivalence row (docs/design.md §5.1): every one of these four taps
+ * acts on [PlaylistUiState.selection]'s queue item and echoes the `:`
+ * command it's equivalent to (`:play`/`:mv`/`:add-to`/`:rm`). Disabled
+ * (`faint`, not clickable) rather than hidden when nothing is selected, so
+ * the row stays a discoverability hint instead of disappearing.
+ */
+@Composable
+private fun QueueActionsRow(
+    hasSelection: Boolean,
+    onPlay: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onAddTo: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ActionChip("▶ tocar", hasSelection, onPlay)
+        Row {
+            ActionChip("↑", hasSelection, onMoveUp, contentDescription = "mover para cima")
+            ActionChip("↓", hasSelection, onMoveDown, contentDescription = "mover para baixo")
+        }
+        ActionChip("+ adicionar a…", hasSelection, onAddTo)
+        ActionChip("✕ remover", hasSelection, onRemove)
+    }
+}
+
+@Composable
+private fun ActionChip(label: String, enabled: Boolean, onClick: () -> Unit, contentDescription: String = label, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    val color = if (enabled) tokens.dim else tokens.faint
+    Row(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .combinedClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 6.dp)
+            .semantics { this.contentDescription = contentDescription },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
     }
 }
 
@@ -333,6 +592,8 @@ private fun QueueRow(
     index: Int,
     itemIds: List<String>,
     selected: Boolean,
+    /** Whether [item] is the one Media3 currently has loaded — distinct from [isPlaying] (the global playing/paused state), so this row can show a frozen [PlayingState.Paused] indicator instead of hiding it entirely while paused. */
+    isCurrent: Boolean,
     isPlaying: Boolean,
     added: Boolean,
     onTap: () -> Unit,
@@ -372,12 +633,7 @@ private fun QueueRow(
                         } else {
                             val rowsMoved = (dragY / rowHeightPx).roundToInt()
                             if (rowsMoved != 0) {
-                                val targetIndex = (index + rowsMoved).coerceIn(0, itemIds.lastIndex)
-                                val afterId = when {
-                                    targetIndex <= 0 -> null
-                                    rowsMoved > 0 -> itemIds[targetIndex]
-                                    else -> itemIds[targetIndex - 1]
-                                }
+                                val afterId = afterItemIdForMove(itemIds, index, rowsMoved)
                                 onMove(item.itemId, afterId)
                             }
                         }
@@ -390,11 +646,17 @@ private fun QueueRow(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            val marker = if (isPlaying) "▶" else if (added) "+" else " "
-            BasicText(
-                text = "$marker ",
-                style = TextStyle(color = if (added && !isPlaying) tokens.ok else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-            )
+            if (isCurrent) {
+                val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
+                PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp))
+                BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            } else {
+                val marker = if (added) "+" else " "
+                BasicText(
+                    text = "$marker ",
+                    style = TextStyle(color = if (added) tokens.ok else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                )
+            }
             BasicText(
                 text = item.title,
                 overflow = TextOverflow.Ellipsis,
@@ -420,39 +682,68 @@ private fun PlaylistsPane(
     selectedId: String?,
     onTap: (String) -> Unit,
     onHold: (id: String, name: String) -> Unit,
+    onOpenMenu: (IshellCore.PlaylistRow) -> Unit,
+    onOpenNewPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
+    val listState = rememberLazyListState()
     Pane(label = "[3] playlists", modifier = modifier, contentDescription = "playlists") {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(playlists.size, key = { playlists[it].id }) { index ->
-                val playlist = playlists[index]
-                val isCheckedOut = playlist.id == checkedOutId
-                val background = if (playlist.id == selectedId) tokens.selection else Color.Transparent
-                val foreground = if (playlist.id == selectedId) tokens.selectionText else tokens.fg
-                Row(
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                BasicText(
+                    text = "[+ nova]",
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = density.minLineHeightDp.dp)
-                        .background(background)
-                        .combinedClickable(onClick = { onTap(playlist.id) }, onLongClick = { onHold(playlist.id, playlist.name) })
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    BasicText(
-                        text = "${if (isCheckedOut) "* " else "  "}${playlist.name}",
-                        overflow = TextOverflow.Ellipsis,
-                        maxLines = 1,
-                        style = TextStyle(color = if (isCheckedOut && playlist.id != selectedId) tokens.accent else foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                    )
-                    BasicText(
-                        text = "${playlist.trackCount}",
-                        modifier = Modifier.padding(start = 8.dp),
-                        style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                    )
+                        .heightIn(min = 44.dp)
+                        .combinedClickable(onClick = onOpenNewPlaylist)
+                        .padding(horizontal = 6.dp)
+                        .semantics { contentDescription = "nova playlist" },
+                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(playlists.size, key = { playlists[it].id }) { index ->
+                        val playlist = playlists[index]
+                        val isCheckedOut = playlist.id == checkedOutId
+                        val background = if (playlist.id == selectedId) tokens.selection else Color.Transparent
+                        val foreground = if (playlist.id == selectedId) tokens.selectionText else tokens.fg
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = density.minLineHeightDp.dp)
+                                .background(background)
+                                .combinedClickable(onClick = { onTap(playlist.id) }, onLongClick = { onHold(playlist.id, playlist.name) })
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            BasicText(
+                                text = "${if (isCheckedOut) "* " else "  "}${playlist.name}",
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                                style = TextStyle(color = if (isCheckedOut && playlist.id != selectedId) tokens.accent else foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            )
+                            BasicText(
+                                text = "${playlist.trackCount}",
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            )
+                            BasicText(
+                                text = "⋯",
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .combinedClickable(onClick = { onOpenMenu(playlist) })
+                                    .padding(start = 8.dp)
+                                    .semantics { contentDescription = "menu da playlist ${playlist.name}" },
+                                style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            )
+                        }
+                    }
                 }
+                ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
             }
         }
     }
@@ -469,42 +760,46 @@ private fun CommitsPane(
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val now = remember { System.currentTimeMillis() }
+    val listState = rememberLazyListState()
     Pane(label = "[4] commits", modifier = modifier, contentDescription = "histórico de commits") {
         if (commits.isEmpty()) {
             BasicText("sem commits", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(commits.size, key = { commits[it].id }) { index ->
-                    val commit = commits[index]
-                    val background = if (commit.id == selectedId) tokens.selection else Color.Transparent
-                    val foreground = if (commit.id == selectedId) tokens.selectionText else tokens.fg
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = density.minLineHeightDp.dp)
-                            .background(background)
-                            .combinedClickable(onClick = { onTap(commit.id) })
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicText(
-                            text = commit.short,
-                            style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.accent2, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                        )
-                        BasicText(
-                            text = " ${commit.message}",
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp),
-                            style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                        )
-                        BasicText(
-                            text = formatRelativeTime(now, commit.createdAtUnixMs),
-                            modifier = Modifier.padding(start = 8.dp),
-                            style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
-                        )
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    items(commits.size, key = { commits[it].id }) { index ->
+                        val commit = commits[index]
+                        val background = if (commit.id == selectedId) tokens.selection else Color.Transparent
+                        val foreground = if (commit.id == selectedId) tokens.selectionText else tokens.fg
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = density.minLineHeightDp.dp)
+                                .background(background)
+                                .combinedClickable(onClick = { onTap(commit.id) })
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BasicText(
+                                text = commit.short,
+                                style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.accent2, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            )
+                            BasicText(
+                                text = " ${commit.message}",
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f).padding(start = 4.dp),
+                                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            )
+                            BasicText(
+                                text = formatRelativeTime(now, commit.createdAtUnixMs),
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                            )
+                        }
                     }
                 }
+                ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
             }
         }
     }
