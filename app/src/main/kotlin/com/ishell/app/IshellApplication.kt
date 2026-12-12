@@ -30,10 +30,17 @@ class IshellApplication : Application() {
         }
     }
 
+    /** Shares the library's own connection (docs/design.md §6.3) — see `core-ffi::playlist`'s module doc. */
+    private val playlistStoreDeferred: Deferred<IshellCore.PlaylistStore> by lazy {
+        applicationScope.async(Dispatchers.IO) { library().openPlaylistStore() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         libraryDeferred
     }
 
     suspend fun library(): IshellCore.Library = libraryDeferred.await()
+
+    suspend fun playlistStore(): IshellCore.PlaylistStore = playlistStoreDeferred.await()
 }
