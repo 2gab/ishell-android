@@ -4,10 +4,6 @@ package com.ishell.app
 
 import android.app.Application
 import android.content.ComponentName
-import android.media.MediaMetadataRetriever
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -19,29 +15,36 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.ishell.app.command.Echo
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
+import com.ishell.app.queue.QueueController
+import com.ishell.app.queue.QueueMediaItem
+import com.ishell.app.queue.QueuePlayer
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlaybackService
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class PlayerUiState(
     val isPlaying: Boolean = false,
-    /** The current `MediaItem.mediaId` — the recording's ULID when it came from the library, `null` otherwise/when nothing's loaded. */
+    /** The currently playing worktree item's `item_id` (docs/design.md §6.3) — `null` when nothing's loaded. Not a recording id; see [currentRecordingId]. */
     val currentMediaId: String? = null,
+    /** The currently playing item's recording id, resolved against the worktree (for [com.ishell.app.library.LibraryViewModel.setPlayingTrack]'s `▶`/`•` marks). */
+    val currentRecordingId: String? = null,
     val currentTitle: String? = null,
     val currentArtist: String? = null,
     val nextTitle: String? = null,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    /** The queue, read from the worktree's *available* items (docs/design.md §6.3 — "up next"/"next" read from the worktree, not from Media3's own tag-decoding). */
     val queueSize: Int = 0,
     val currentIndex: Int = 0,
     val queueTitles: List<String> = emptyList(),
@@ -69,7 +72,11 @@ data class PlayerUiState(
 
 /**
  * Connects to [PlaybackService] through a [MediaController] (never binds
- * the service directly) and exposes a small, Compose-friendly UI state.
+ * the service directly) and exposes a small, Compose-friendly UI state. The
+ * queue itself is owned by a [QueueController] (docs/design.md §6.3): this
+ * class only adapts [MediaController] to [QueuePlayer] and delegates every
+ * queue-affecting call, plus folds the worktree's titles into [PlayerUiState]
+ * alongside the live Media3 playback state.
  */
 @UnstableApi // PlaybackService itself is @UnstableApi (see its own KDoc); referencing its class here inherits that.
 class PlayerViewModel(application: Application) : AndroidViewModel(application), PlayerActions {
@@ -78,24 +85,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var controller: MediaController? = null
+    private var queueController: QueueController? = null
 
-    /**
-     * Display name (from the content resolver, at [setPlaylist] time) for
-     * each queued file — the final fallback title source (docs/design.md
-     * §6.2) once neither live playback nor [queuedTitles] below has a tag
-     * title yet.
-     */
-    private var fileDisplayNames: Map<Uri, String> = emptyMap()
+    private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
+    val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
 
-    /**
-     * Title (tag if the file has one, else the file name — already through
-     * [resolveTitle]) for every queued file, read eagerly in [setPlaylist]
-     * via [MediaMetadataRetriever] rather than waiting for Media3 to extract
-     * it from the stream, which only happens once a track actually becomes
-     * current and is (re-)decoded (review item #7 — `next`/`up next`
-     * otherwise showed a file name for anything not yet played).
-     */
-    private var queuedTitles: Map<Uri, String> = emptyMap()
+    private val _playbackEcho = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
+    val playbackEcho: SharedFlow<Echo> = _playbackEcho
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -136,11 +132,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             // in-band ID3/APIC data as the stream is actually (re-)decoded; querying the
             // getter here on every batch of events, including a plain item transition,
             // avoids depending on that re-firing at all.
-            val currentFileName = player.currentMediaItem?.localConfiguration?.uri?.let { fileDisplayNames[it] } ?: "?"
+            val currentMediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
+            val worktree = _worktreeState.value
+            val currentWorktreeItem = worktree.items.firstOrNull { it.itemId == currentMediaId }
             val metadata = player.mediaMetadata
             _uiState.value = _uiState.value.copy(
-                currentMediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() },
-                currentTitle = resolveTitle(metadata.title?.toString(), currentFileName),
+                currentMediaId = currentMediaId,
+                currentRecordingId = currentWorktreeItem?.recordingId,
+                currentTitle = resolveTitle(metadata.title?.toString(), currentWorktreeItem?.title ?: "?"),
                 currentArtist = metadata.artist?.toString(),
                 currentAlbum = metadata.albumTitle?.toString(),
                 year = metadata.recordingYear ?: metadata.releaseYear,
@@ -148,32 +147,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 totalTrackCount = metadata.totalTrackCount,
                 coverArt = metadata.artworkData,
             )
-
-            val queueTitles = computeQueueTitles(player)
-            _uiState.value = _uiState.value.copy(
-                durationMs = player.duration.coerceAtLeast(0L),
-                queueSize = player.mediaItemCount,
-                currentIndex = player.currentMediaItemIndex,
-                queueTitles = queueTitles,
-                nextTitle = nextTitleFor(player, queueTitles),
-            )
+            refreshQueueFields(player)
         }
     }
-
-    /**
-     * The current item prefers its *live* tag (Media3 may have decoded more than
-     * [queuedTitles]'s eager, pre-playback read did); every other item prefers
-     * [queuedTitles], falling back to [fileDisplayNames] only if that eager read
-     * hasn't completed yet.
-     */
-    private fun computeQueueTitles(player: Player): List<String> =
-        (0 until player.mediaItemCount).map { index ->
-            val uri = player.getMediaItemAt(index).localConfiguration?.uri
-            val fileName = uri?.let { fileDisplayNames[it] } ?: "?"
-            val eagerTitle = uri?.let { queuedTitles[it] } ?: fileName
-            val liveTagTitle = if (index == player.currentMediaItemIndex) player.mediaMetadata.title?.toString() else null
-            resolveTitle(liveTagTitle, eagerTitle)
-        }
 
     /**
      * Follows the real `:repeat` behavior (review item #1), not just "current index + 1":
@@ -191,12 +167,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         return queueTitles.getOrNull(nextIndex)
     }
 
-    /** Recomputes [PlayerUiState.queueTitles]/[PlayerUiState.nextTitle] once [queuedTitles] resolves, without waiting for the next player event. */
-    private fun refreshQueueTitles(player: Player) {
-        val queueTitles = computeQueueTitles(player)
+    /** Recomputes the worktree-sourced queue fields of [PlayerUiState] (docs/design.md §6.3: "up next"/"next" read from the worktree). */
+    private fun refreshQueueFields(player: Player) {
+        val availableTitles = _worktreeState.value.items.filter { it.available }.map { it.title }
         _uiState.value = _uiState.value.copy(
-            queueTitles = queueTitles,
-            nextTitle = nextTitleFor(player, queueTitles),
+            durationMs = player.duration.coerceAtLeast(0L),
+            queueSize = availableTitles.size,
+            currentIndex = player.currentMediaItemIndex,
+            queueTitles = availableTitles,
+            nextTitle = nextTitleFor(player, availableTitles),
         )
     }
 
@@ -207,6 +186,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val mediaController = MediaController.Builder(context, sessionToken).buildAsync().await()
             controller = mediaController
             mediaController.addListener(listener)
+
+            val app = context as IshellApplication
+            val controllerAdapter = MediaControllerQueuePlayer { controller }
+            val queue = QueueController(
+                store = app.playlistStore(),
+                resolveTrack = { id -> app.library().track(id) },
+                queuePlayer = controllerAdapter,
+                logWarn = { message -> android.util.Log.w("PlayerViewModel", message) },
+            )
+            queueController = queue
+            launch { queue.worktreeState.collect { worktree -> _worktreeState.value = worktree; refreshQueueFields(mediaController) } }
+            launch { queue.playbackEcho.collect { echo -> _playbackEcho.emit(echo) } }
+            // Restores the Media3 queue from the worktree at startup -- position/index
+            // intentionally restart from zero (not preserved across process death), a
+            // one-time startup simplification documented on QueueController.restore.
+            queue.restore()
 
             while (isActive) {
                 _uiState.value = _uiState.value.copy(
@@ -219,88 +214,58 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    fun setPlaylist(uris: List<Uri>) {
-        val context = getApplication<Application>()
-        fileDisplayNames = uris.associateWith { it.queryDisplayName(context) ?: it.toString() }
-        val items = uris.map { uri -> MediaItem.fromUri(uri) }
-        controller?.apply {
-            setMediaItems(items)
-            prepare()
-            play()
-        }
-
-        // MediaMetadataRetriever does blocking I/O, one file at a time -- all of it off
-        // the main thread, so a large queue never stalls the UI. Each title is applied
-        // (a quick hop to Main, since queuedTitles/_uiState are only ever touched from
-        // there) as soon as that one file resolves, not batched until the whole queue
-        // has been read -- on a large queue, `next`/`up next` fill in progressively
-        // instead of sitting on file names for however long the full scan takes.
-        viewModelScope.launch(Dispatchers.IO) {
-            val resolved = mutableMapOf<Uri, String>()
-            for (uri in uris) {
-                resolved[uri] = resolveTitle(context.readTagTitle(uri), fileDisplayNames[uri] ?: uri.toString())
-                withContext(Dispatchers.Main) {
-                    queuedTitles = resolved.toMap()
-                    controller?.let { refreshQueueTitles(it) }
-                }
-            }
-        }
-    }
-
     /**
      * Plays [tracks] starting at [startIndex], replacing the queue (docs/design.md
-     * §6.4: tapping a track in library mode plays its album from there). Metadata
-     * comes straight from the library index, not a tag re-read — [IshellCore.TrackRow.toMediaItem]
-     * builds it synchronously, so unlike [setPlaylist] there's no background pass needed.
+     * §6.4: tapping a track in library mode plays its album from there) through
+     * [QueueController] — see its KDoc for the dirty/detach rules.
      */
-    fun playFromLibrary(tracks: List<IshellCore.TrackRow>, startIndex: Int) {
-        if (tracks.isEmpty()) return
-        val titles = tracks.associate { it.uri.toUri() to it.title }
-        fileDisplayNames = titles
-        queuedTitles = titles
-        controller?.apply {
-            setMediaItems(tracks.map { it.toMediaItem() }, startIndex.coerceIn(0, tracks.lastIndex), C.TIME_UNSET)
-            prepare()
-            play()
-        }
+    fun playFromLibrary(tracks: List<IshellCore.TrackRow>, startIndex: Int, force: Boolean = false) {
+        viewModelScope.launch { queueController?.playFromLibrary(tracks, startIndex, force) }
     }
 
     /** Adds one library track to the end of the queue without disturbing playback (docs/design.md §6.4 "hold: queue"). */
     fun queueAddFromLibrary(track: IshellCore.TrackRow) {
-        val uri = track.uri.toUri()
-        fileDisplayNames = fileDisplayNames + (uri to track.title)
-        queuedTitles = queuedTitles + (uri to track.title)
-        controller?.let { controller ->
-            controller.addMediaItem(track.toMediaItem())
-            refreshQueueTitles(controller)
-        }
+        viewModelScope.launch { queueController?.queueAdd(track) }
     }
 
-    private fun IshellCore.TrackRow.toMediaItem(): MediaItem = MediaItem.Builder()
-        .setMediaId(id)
-        .setUri(uri)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setTrackNumber(trackNo)
-                .setDiscNumber(discNo)
-                .setRecordingYear(year)
-                .build(),
-        )
-        .build()
+    /** `:rm` on the selected queue item (mode 3). */
+    fun removeQueueItem(itemId: String) {
+        viewModelScope.launch { queueController?.removeItem(itemId) }
+    }
 
-    private fun Application.readTagTitle(uri: Uri): String? {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(this, uri)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-        } catch (e: Exception) {
-            null
-        } finally {
-            retriever.release()
-        }
+    /** Drag-to-reorder in the queue pane (mode 3). */
+    fun moveQueueItem(itemId: String, afterItemId: String?) {
+        viewModelScope.launch { queueController?.moveItem(itemId, afterItemId) }
+    }
+
+    /** `:w [mensagem]`. */
+    fun commitPlaylist(message: String?) {
+        viewModelScope.launch { queueController?.commit(message) }
+    }
+
+    /** `:branch <nome>`. */
+    fun createBranch(name: String) {
+        viewModelScope.launch { queueController?.createBranch(name) }
+    }
+
+    /** `:co[!] <nome>` — [id]/[name] already resolved by the caller (mode 3's `PlaylistViewModel`). */
+    fun checkoutPlaylist(id: String, name: String, force: Boolean) {
+        viewModelScope.launch { queueController?.checkoutPlaylist(id, name, force) }
+    }
+
+    /** `:co <hash>` — [commitId]/[label] already resolved by the caller. */
+    fun checkoutCommitRef(commitId: String, label: String) {
+        viewModelScope.launch { queueController?.checkoutCommitRef(commitId, label) }
+    }
+
+    /** `:rename <novo>` on the checked-out playlist. */
+    fun renamePlaylist(id: String, newName: String) {
+        viewModelScope.launch { queueController?.renamePlaylist(id, newName) }
+    }
+
+    /** `:delete! <nome>`. */
+    fun deletePlaylist(id: String, name: String) {
+        viewModelScope.launch { queueController?.deletePlaylist(id, name) }
     }
 
     override fun play() {
@@ -406,12 +371,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         return currentRemaining + upcoming
     }
 
-    private fun Uri.queryDisplayName(context: Application): String? =
-        context.contentResolver.query(this, null, null, null, null)?.use { cursor ->
-            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (cursor.moveToFirst() && nameColumn >= 0) cursor.getString(nameColumn) else null
-        }
-
     /** The selected track's [Format][androidx.media3.common.Format] in the first audio group, or `null`. */
     private fun Tracks.selectedAudioFormat(): androidx.media3.common.Format? {
         for (group in groups) {
@@ -423,3 +382,60 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         return null
     }
 }
+
+/** Adapts [MediaController] to [QueuePlayer] (docs/design.md §6.3) — [controller] is a lambda since the real controller connects asynchronously after this adapter is built. */
+@UnstableApi
+private class MediaControllerQueuePlayer(private val controller: () -> MediaController?) : QueuePlayer {
+    override fun mediaIds(): List<String> {
+        val c = controller() ?: return emptyList()
+        return (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+    }
+
+    override fun currentMediaId(): String? = controller()?.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
+
+    override fun currentPositionMs(): Long = controller()?.currentPosition ?: 0L
+
+    override fun setMediaItems(items: List<QueueMediaItem>, startIndex: Int, startPositionMs: Long) {
+        val c = controller() ?: return
+        if (items.isEmpty()) {
+            c.clearMediaItems()
+            return
+        }
+        c.setMediaItems(items.map { it.toMediaItem() }, startIndex.coerceIn(0, items.lastIndex), startPositionMs)
+    }
+
+    override fun addMediaItem(index: Int, item: QueueMediaItem) {
+        controller()?.addMediaItem(index, item.toMediaItem())
+    }
+
+    override fun removeMediaItem(index: Int) {
+        controller()?.removeMediaItem(index)
+    }
+
+    override fun moveMediaItem(from: Int, to: Int) {
+        controller()?.moveMediaItem(from, to)
+    }
+
+    override fun prepare() {
+        controller()?.prepare()
+    }
+
+    override fun play() {
+        controller()?.play()
+    }
+}
+
+private fun QueueMediaItem.toMediaItem(): MediaItem = MediaItem.Builder()
+    .setMediaId(itemId)
+    .setUri(uri)
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .setTrackNumber(trackNo)
+            .setDiscNumber(discNo)
+            .setRecordingYear(year)
+            .build(),
+    )
+    .build()
