@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,11 +52,31 @@ data class RofiPickerContext(
     val coverSeed: Int,
 )
 
-/** One footer chip (docs/design.md §5.1), e.g. `[↵ escolher]`/`[esc fechar]` — label text is caller-configurable. */
-data class RofiPickerChip(val label: String, val onClick: () -> Unit)
+/**
+ * One footer chip (docs/design.md §5.1 review item 2): a bordered box with a
+ * boxed [key] glyph (`"↵"`, `"esc"`) plus [word] next to it — `primary` (the
+ * confirm/`↵` action) renders in `accent`, everything else (`esc`/cancel) in
+ * `dim`.
+ */
+data class RofiPickerChip(val key: String, val word: String, val primary: Boolean = false, val onClick: () -> Unit)
 
-/** One selectable row's data, for callers that just need a plain filterable list (see [RofiPickerList]). */
-data class RofiPickerItem(val id: String, val label: String, val trailing: String? = null)
+/**
+ * One row of a [RofiPickerEntryList]: [filterText] is what the picker's own
+ * typed filter matches against (docs/design.md §5.1), [commandHint] is the
+ * `:`-command this row is equivalent to (used to build a dynamic
+ * `equivalentCommand`, e.g. `"add-to road-trip"`), [backgroundOverride]
+ * replaces the usual first-row `selection` highlight for a row with its own
+ * state to show (the playlist `⋯` menu's `apagar` row, mid-confirm), and
+ * [content] renders the row's own label/trailing/glyph, receiving whether
+ * it's the (always first) selected row so it can switch to `selectionText`.
+ */
+class RofiPickerEntry(
+    val filterText: String,
+    val commandHint: String? = null,
+    val backgroundOverride: Color? = null,
+    val onActivate: () -> Unit,
+    val content: @Composable RowScope.(selected: Boolean) -> Unit,
+)
 
 /**
  * Case-insensitive substring match used by the picker's `›` filter field
@@ -69,10 +90,12 @@ fun matchesRofiFilter(query: String, label: String): Boolean =
  * The shared overlay shell for every "pick one of these" / "type a name"
  * interaction (docs/design.md §5.1, `rofi`-style): a darkened scrim, a
  * 2dp-`accent`-bordered panel with an accent title bar and `✕` close glyph,
- * an optional [context] header, caller-supplied [content] (a filterable
- * list, a name field, or a bespoke menu), and an optional footer of
- * [chips] plus the [equivalentCommand] caption in `faint`
- * (`"= :add-to road-trip"`).
+ * an optional [context] header, caller-supplied [content] (usually a
+ * [RofiPickerTextField] filter row followed by a [RofiPickerEntryList], or a
+ * bespoke name-entry field), and an optional footer of [chips] plus the
+ * [equivalentCommand] caption in `faint` (`"= :add-to road-trip"` — the
+ * caller supplies the leading `:`, since a multi-command hint like
+ * `"= :co · :rename · :dup · :delete!"` has none of its own).
  *
  * Dismisses on the system back gesture or a tap on the scrim outside the
  * panel; a tap *inside* the panel is swallowed (its own `clickable`) so it
@@ -146,28 +169,45 @@ fun RofiPicker(
             if (chips.isNotEmpty() || equivalentCommand != null) {
                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                     if (chips.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            chips.forEach { chip ->
-                                BasicText(
-                                    text = "[${chip.label}]",
-                                    modifier = Modifier
-                                        .clickable(onClick = chip.onClick)
-                                        .semantics { contentDescription = chip.label },
-                                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                                )
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            chips.forEach { RofiPickerChipView(it) }
                         }
                     }
                     equivalentCommand?.let {
                         BasicText(
                             text = "= $it",
-                            modifier = Modifier.padding(top = if (chips.isNotEmpty()) 4.dp else 0.dp),
+                            modifier = Modifier.padding(top = if (chips.isNotEmpty()) 6.dp else 0.dp),
                             style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RofiPickerChipView(chip: RofiPickerChip) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    val color = if (chip.primary) tokens.accent else tokens.dim
+    Row(
+        modifier = Modifier
+            .border(1.dp, color)
+            .clickable(onClick = chip.onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .semantics { contentDescription = "${chip.key} ${chip.word}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = chip.key,
+            modifier = Modifier.border(1.dp, color).padding(horizontal = 4.dp, vertical = 1.dp),
+            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+        )
+        BasicText(
+            text = " ${chip.word}",
+            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+        )
     }
 }
 
@@ -285,23 +325,39 @@ fun RofiPickerRow(
     }
 }
 
-/** A plain filterable list body for a [RofiPicker] — [filterQuery] narrows [items] via [matchesRofiFilter]. */
+/**
+ * Renders already-filtered [entries] (docs/design.md §5.1 review item 1): the
+ * first one is always the selected row (`selection` background, unless it
+ * supplies its own [RofiPickerEntry.backgroundOverride]) — there's no
+ * separate "highlight without choosing" gesture on a touchscreen, so tapping
+ * *any* row both selects and activates it in the same gesture, and a
+ * picker's "↵ escolher" chip is just `entries.firstOrNull()?.onActivate`.
+ * Filtering itself is the caller's job (via [matchesRofiFilter]) since the
+ * same filtered list also drives that confirm chip and the dynamic
+ * `equivalentCommand` hint.
+ */
 @Composable
-fun RofiPickerList(
-    items: List<RofiPickerItem>,
-    onSelect: (RofiPickerItem) -> Unit,
-    modifier: Modifier = Modifier,
-    filterQuery: String = "",
-) {
+fun RofiPickerEntryList(entries: List<RofiPickerEntry>, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    val filtered = items.filter { matchesRofiFilter(filterQuery, it.label) }
     Column(modifier = modifier) {
-        if (filtered.isEmpty()) {
+        if (entries.isEmpty()) {
             BasicText("nada encontrado", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
         } else {
-            filtered.forEach { item ->
-                RofiPickerRow(label = item.label, trailing = item.trailing, onClick = { onSelect(item) })
+            entries.forEachIndexed { index, entry ->
+                val selected = index == 0
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .background(entry.backgroundOverride ?: if (selected) tokens.selection else Color.Transparent)
+                        .clickable(onClick = entry.onActivate)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    entry.content(this, selected)
+                }
             }
         }
     }
