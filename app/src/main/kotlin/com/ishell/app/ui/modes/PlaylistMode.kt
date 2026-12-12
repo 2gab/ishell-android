@@ -194,7 +194,7 @@ fun PlaylistMode(
                                 onMoveSelected = onMoveSelected,
                                 onRemoveSelected = onRemoveSelected,
                                 onOpenAddTo = onOpenAddTo,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = Modifier.weight(3f).fillMaxWidth(),
                             )
                             ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
                         }
@@ -537,6 +537,17 @@ private fun QueuePane(
             // live worktree's order, so it's skipped entirely when computing neighbor indices.
             val itemIds = remember(displayRows) { displayRows.filterIsInstance<QueueDisplayRow.Real>().map { it.item.itemId } }
             val listState = rememberLazyListState()
+            // Scrolls the selected row into view when it's cut off at either edge -- cramped
+            // landscape heights (docs/design.md §6.3 review) make this the norm, not an edge case.
+            LaunchedEffect(selectedItemId, displayRows) {
+                val index = selectedItemId?.let { id -> displayRows.indexOfFirst { it.itemId == id } }?.takeIf { it >= 0 } ?: return@LaunchedEffect
+                val layoutInfo = listState.layoutInfo
+                val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                val fullyVisible = visibleItem != null &&
+                    visibleItem.offset >= layoutInfo.viewportStartOffset &&
+                    visibleItem.offset + visibleItem.size <= layoutInfo.viewportEndOffset
+                if (!fullyVisible) listState.animateScrollToItem(index)
+            }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     items(displayRows.size, key = { displayRows[it].itemId }) { position ->
