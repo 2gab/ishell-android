@@ -141,24 +141,35 @@ private fun StatusLine(
             }
         }
 
-        val playbackGlyph = when {
-            !hasTrack -> PlaybackGlyph.Stopped
-            isPlaying -> PlaybackGlyph.Playing
-            else -> PlaybackGlyph.Paused
-        }
         val playbackAnnouncement = when {
             !hasTrack -> "parado, nenhuma faixa carregada"
             isPlaying -> "reproduzindo, ${formatMs(positionMs)}, volume $volumePercent por cento"
             else -> "pausado, ${formatMs(positionMs)}, volume $volumePercent por cento"
         }
+        // docs/design.md §5.1: the mini-equalizer PlayingIndicator replaces the old static `▶`/`■`
+        // glyph here too, and the indicator simply isn't shown at all when nothing's loaded
+        // (hasTrack == false) -- unlike the old PlaybackGlyph.Stopped square, there's no "stopped"
+        // state of the shared component, only Playing/Paused.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.clearAndSetSemantics { contentDescription = playbackAnnouncement },
         ) {
-            PlaybackGlyphIcon(glyph = playbackGlyph, color = tokens.fg, modifier = Modifier.size((density.bodyTextSp - 2).dp))
+            val textColor = if (hasTrack && !isPlaying) tokens.faint else tokens.fg
+            if (hasTrack) {
+                PlayingIndicator(
+                    state = if (isPlaying) PlayingState.Playing else PlayingState.Paused,
+                    modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp),
+                )
+                if (!isPlaying) {
+                    BasicText(
+                        text = " ‖",
+                        style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                }
+            }
             BasicText(
                 text = " ${formatMs(positionMs)} $volumePercent%",
-                style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
             )
         }
     }

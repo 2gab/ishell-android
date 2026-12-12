@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,8 +39,10 @@ import androidx.compose.ui.unit.sp
 import com.ishell.app.library.LibraryLevel
 import com.ishell.app.library.LibraryUiState
 import com.ishell.app.library.ScanState
-import com.ishell.app.ui.components.CurrentTrackMarker
 import com.ishell.app.ui.components.Pane
+import com.ishell.app.ui.components.PlayingIndicator
+import com.ishell.app.ui.components.PlayingState
+import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -55,10 +59,13 @@ import com.ishell.coreffi.IshellCore
 @Composable
 fun LibraryMode(
     uiState: LibraryUiState,
+    isPlaying: Boolean,
     onOpenArtist: (Int) -> Unit,
     onOpenAlbum: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit,
     onQueueAddTrack: (Int) -> Unit,
+    /** The preview pane's `+ adicionar a…` (docs/design.md §5.1/§6.4), for whichever track [LibraryUiState.previewTrack] currently is. */
+    onOpenAddTo: () -> Unit,
     onUp: () -> Unit,
     onRequestPermission: () -> Unit,
     loadCover: suspend (String) -> ByteArray?,
@@ -69,7 +76,7 @@ fun LibraryMode(
         uiState.scanState is ScanState.Scanning && uiState.artists.isEmpty() ->
             ScanningEmptyState(uiState.scanState, modifier)
         uiState.isLibraryEmpty -> EmptyLibraryState(modifier)
-        else -> BrowseLayout(uiState, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, onUp, loadCover, modifier)
+        else -> BrowseLayout(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, onOpenAddTo, onUp, loadCover, modifier)
     }
 }
 
@@ -132,10 +139,12 @@ private fun EmptyLibraryState(modifier: Modifier = Modifier) {
 @Composable
 private fun BrowseLayout(
     uiState: LibraryUiState,
+    isPlaying: Boolean,
     onOpenArtist: (Int) -> Unit,
     onOpenAlbum: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit,
     onQueueAddTrack: (Int) -> Unit,
+    onOpenAddTo: () -> Unit,
     onUp: () -> Unit,
     loadCover: suspend (String) -> ByteArray?,
     modifier: Modifier = Modifier,
@@ -161,8 +170,8 @@ private fun BrowseLayout(
             val isWide = maxWidth > maxHeight
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrowseColumns(uiState, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
-                    PreviewColumn(uiState.previewTrack, loadCover, modifier = Modifier.weight(1f).fillMaxHeight())
+                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
+                    PreviewColumn(uiState.previewTrack, onOpenAddTo, loadCover, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -170,10 +179,11 @@ private fun BrowseLayout(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        BrowseColumns(uiState, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
+                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
                     }
                     PreviewPaneHorizontal(
                         uiState.previewTrack,
+                        onOpenAddTo,
                         loadCover,
                         modifier = Modifier.fillMaxWidth().height(96.dp).padding(top = 8.dp),
                     )
@@ -193,6 +203,7 @@ private fun BrowseLayout(
 @Composable
 private fun RowScope.BrowseColumns(
     uiState: LibraryUiState,
+    isPlaying: Boolean,
     onOpenArtist: (Int) -> Unit,
     onOpenAlbum: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit,
@@ -238,6 +249,7 @@ private fun RowScope.BrowseColumns(
                 uiState.tracks,
                 selectedIndex = uiState.selectedIndex,
                 playingTrackId = uiState.playingTrackId,
+                isPlaying = isPlaying,
                 onTap = onPlayTrack,
                 onHold = onQueueAddTrack,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -273,17 +285,21 @@ private fun ArtistColumn(
     modifier: Modifier = Modifier,
 ) {
     Pane(label = "artists", modifier = modifier, contentDescription = "artistas") {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(artists.size, key = { artists[it].name }) { index ->
-                val artist = artists[index]
-                BrowseRow(
-                    text = artist.name,
-                    trailing = "${artist.albumCount} al",
-                    selected = index == selectedIndex,
-                    hasPlayingDescendant = artist.name == playingArtist,
-                    onTap = { onTap(index) },
-                )
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                items(artists.size, key = { artists[it].name }) { index ->
+                    val artist = artists[index]
+                    BrowseRow(
+                        text = artist.name,
+                        trailing = "${artist.albumCount} al",
+                        selected = index == selectedIndex,
+                        hasPlayingDescendant = artist.name == playingArtist,
+                        onTap = { onTap(index) },
+                    )
+                }
             }
+            ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -298,21 +314,25 @@ private fun AlbumColumn(
     modifier: Modifier = Modifier,
 ) {
     Pane(label = "albums", modifier = modifier, contentDescription = "álbuns") {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(albums.size, key = { "${albums[it].title}-$it" }) { index ->
-                val album = albums[index]
-                val trailing = buildString {
-                    append(album.trackCount)
-                    album.year?.let { append(" · "); append(it) }
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                items(albums.size, key = { "${albums[it].title}-$it" }) { index ->
+                    val album = albums[index]
+                    val trailing = buildString {
+                        append(album.trackCount)
+                        album.year?.let { append(" · "); append(it) }
+                    }
+                    BrowseRow(
+                        text = album.title ?: "unknown album",
+                        trailing = trailing,
+                        selected = index == selectedIndex,
+                        hasPlayingDescendant = album.title != null && album.title == playingAlbum,
+                        onTap = { onTap(index) },
+                    )
                 }
-                BrowseRow(
-                    text = album.title ?: "unknown album",
-                    trailing = trailing,
-                    selected = index == selectedIndex,
-                    hasPlayingDescendant = album.title != null && album.title == playingAlbum,
-                    onTap = { onTap(index) },
-                )
             }
+            ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -323,23 +343,29 @@ private fun TrackColumn(
     tracks: List<IshellCore.TrackRow>,
     selectedIndex: Int?,
     playingTrackId: String?,
+    isPlaying: Boolean,
     onTap: (Int) -> Unit,
     onHold: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Pane(label = "tracks", modifier = modifier, contentDescription = "faixas") {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(tracks.size, key = { tracks[it].id }) { index ->
-                val track = tracks[index]
-                BrowseRow(
-                    text = track.title,
-                    trailing = track.durationMs?.let { formatMs(it) },
-                    selected = index == selectedIndex,
-                    isPlaying = track.id == playingTrackId,
-                    onTap = { onTap(index) },
-                    onHold = { onHold(index) },
-                )
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                items(tracks.size, key = { tracks[it].id }) { index ->
+                    val track = tracks[index]
+                    BrowseRow(
+                        text = track.title,
+                        trailing = track.durationMs?.let { formatMs(it) },
+                        selected = index == selectedIndex,
+                        isCurrent = track.id == playingTrackId,
+                        isPlaying = isPlaying,
+                        onTap = { onTap(index) },
+                        onHold = { onHold(index) },
+                    )
+                }
             }
+            ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -352,6 +378,8 @@ private fun BrowseRow(
     onTap: () -> Unit,
     trailing: String? = null,
     onHold: (() -> Unit)? = null,
+    /** Whether this exact row is the one Media3 has loaded — distinct from [isPlaying], the global playing/paused state (docs/design.md §5.1). */
+    isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     hasPlayingDescendant: Boolean = false,
 ) {
@@ -372,8 +400,9 @@ private fun BrowseRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             when {
-                isPlaying -> {
-                    CurrentTrackMarker(color = tokens.accent, modifier = Modifier.size((density.bodyTextSp - 3).dp))
+                isCurrent -> {
+                    val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
+                    PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
                     BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
                 }
                 hasPlayingDescendant -> {
@@ -405,7 +434,7 @@ private fun BrowseRow(
 
 /** The landscape third column: same content as [PreviewPaneHorizontal], laid out vertically with a bigger cover. */
 @Composable
-private fun PreviewColumn(track: IshellCore.TrackRow?, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
+private fun PreviewColumn(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
 
@@ -429,6 +458,7 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, loadCover: suspend (Strin
                     style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
                 )
                 PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
+                AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -436,7 +466,7 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, loadCover: suspend (Strin
 
 /** The portrait bottom bar: small cover beside the text, same content as [PreviewColumn]. */
 @Composable
-private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
+private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
 
@@ -457,10 +487,26 @@ private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, loadCover: suspen
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     BasicText(track.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
                     PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
+                    AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
     }
+}
+
+/** `+ adicionar a…` (docs/design.md §5.1), reachable from the library preview the same way as from the queue's action row. */
+@Composable
+private fun AddToChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    BasicText(
+        text = "[+ adicionar a…]",
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .combinedClickable(onClick = onClick)
+            .semantics { contentDescription = "adicionar a" },
+        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+    )
 }
 
 @Composable
