@@ -23,12 +23,10 @@ import com.ishell.app.command.MoveDirection
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
 import com.ishell.app.queue.GhostItem
-import com.ishell.app.queue.PlaylistOps
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.app.queue.QueueController
 import com.ishell.app.queue.QueueMediaItem
 import com.ishell.app.queue.QueuePlayer
-import com.ishell.app.queue.UnsupportedPlaylistOps
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlaybackService
 import kotlinx.coroutines.delay
@@ -94,9 +92,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private var controller: MediaController? = null
     private var queueController: QueueController? = null
-
-    /** The two playlist ops `ishell-core` can't do yet (docs/design.md §12) — see [PlaylistOps]'s KDoc. */
-    private val playlistOps: PlaylistOps = UnsupportedPlaylistOps()
 
     private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
     val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
@@ -286,30 +281,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { queueController?.queueAddRecording(recordingId) }
     }
 
-    /** `+ adicionar a…` resolved to a playlist that isn't checked out (docs/design.md §5.1/§12 — not yet supported by `ishell-core`). */
+    /** `+ adicionar a…` resolved to a playlist that isn't checked out (docs/design.md §5.1). */
     fun appendToPlaylist(playlistId: String, playlistName: String, recordingId: String) {
-        viewModelScope.launch { _playbackEcho.emit(playlistOps.appendToPlaylist(playlistId, playlistName, recordingId)) }
+        viewModelScope.launch { queueController?.appendToPlaylist(playlistId, playlistName, recordingId) }
     }
 
-    /** The playlist `⋯` menu's `duplicar` (docs/design.md §6.3). */
-    fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String) {
-        viewModelScope.launch { queueController?.duplicatePlaylist(sourceId, sourceName, newName) }
-    }
+    /**
+     * The playlist `⋯` menu's `duplicar` (docs/design.md §6.3) and the `:dup`
+     * raw command's handler. Returns whether it succeeded, so the duplicate
+     * prompt (docs/design.md §6.3 review) can react to the real
+     * [IshellCore.PlaylistError.DuplicateName] instead of polling the
+     * playlist list for a name that showed up.
+     */
+    suspend fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String): Boolean =
+        queueController?.duplicatePlaylist(sourceId, sourceName, newName) ?: false
 
-    /** "criar vazia" in the new-playlist picker (docs/design.md §5.1/§12 — not yet supported by `ishell-core`). */
-    fun createEmptyPlaylist(name: String) {
-        viewModelScope.launch { _playbackEcho.emit(playlistOps.createEmptyPlaylist(name)) }
-    }
+    /** "criar vazia" in the new-playlist picker (docs/design.md §5.1). Same success-reporting contract as [duplicatePlaylist]. */
+    suspend fun createEmptyPlaylist(name: String): Boolean = queueController?.createEmptyPlaylist(name) ?: false
 
     /** `:w [mensagem]`. */
     fun commitPlaylist(message: String?) {
         viewModelScope.launch { queueController?.commit(message) }
     }
 
-    /** `:branch <nome>`. */
-    fun createBranch(name: String) {
-        viewModelScope.launch { queueController?.createBranch(name) }
-    }
+    /** `:branch <nome>` and the new-playlist picker's "a partir da fila" path. Same success-reporting contract as [duplicatePlaylist]. */
+    suspend fun createBranch(name: String): Boolean = queueController?.createBranch(name) ?: false
 
     /** `:co[!] <nome>` — [id]/[name] already resolved by the caller (mode 3's `PlaylistViewModel`). */
     fun checkoutPlaylist(id: String, name: String, force: Boolean) {
@@ -321,10 +317,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { queueController?.checkoutCommitRef(commitId, label) }
     }
 
-    /** `:rename <novo>` on the checked-out playlist. */
-    fun renamePlaylist(id: String, newName: String) {
-        viewModelScope.launch { queueController?.renamePlaylist(id, newName) }
-    }
+    /** `:rename <novo>` on the checked-out playlist, and the rename prompt's submit. Same success-reporting contract as [duplicatePlaylist]. */
+    suspend fun renamePlaylist(id: String, newName: String): Boolean = queueController?.renamePlaylist(id, newName) ?: false
 
     /** `:delete! <nome>`. */
     fun deletePlaylist(id: String, name: String) {

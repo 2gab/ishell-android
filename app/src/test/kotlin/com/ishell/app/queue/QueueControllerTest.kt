@@ -23,6 +23,8 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
     var worktreeDelayMs = 0L
     var nextHeadCommitId = "head-1"
     var throwOnCommit: IshellCore.PlaylistError? = null
+    var throwOnCreatePlaylist: IshellCore.PlaylistError? = null
+    var throwOnAppendToPlaylist: IshellCore.PlaylistError? = null
 
     override suspend fun worktree(): IshellCore.Worktree {
         calls += "worktree"
@@ -68,7 +70,15 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun createPlaylist(name: String, from: IshellCore.PlaylistSource): IshellCore.PlaylistRow {
         calls += "createPlaylist"
-        return IshellCore.PlaylistRow("playlist-x", name, worktreeValue.items.size, "hsh", 0L)
+        throwOnCreatePlaylist?.let { throw it }
+        val trackCount = if (from == IshellCore.PlaylistSource.Empty) 0 else worktreeValue.items.size
+        return IshellCore.PlaylistRow("playlist-x", name, trackCount, "hsh", 0L)
+    }
+
+    override suspend fun appendToPlaylist(playlistId: String, recordingIds: List<String>): IshellCore.CommitRow {
+        calls += "appendToPlaylist($playlistId)"
+        throwOnAppendToPlaylist?.let { throw it }
+        return IshellCore.CommitRow("commit-y", "cmty", "+${recordingIds.size}", 0L, recordingIds.size, 0)
     }
 
     override suspend fun renamePlaylist(id: String, name: String) { calls += "renamePlaylist" }
@@ -525,5 +535,90 @@ class QueueControllerTest {
         assertFalse(store.calls.any { it.startsWith("checkout") })
         val echo = controller.playbackEcho.replayCache.last()
         assertEquals(": dup road-trip-copy", echo.commandText)
+    }
+
+    // --- real ishell-core bump (f26b905): append/empty-create, DuplicateName ---
+
+    @Test
+    fun `appendToPlaylist commits onto the target playlist without touching the worktree or queue`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0)))
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.appendToPlaylist("playlist-2", "road-trip", "b")
+
+        assertTrue(store.calls.contains("appendToPlaylist(playlist-2)"))
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertEquals(0, player.items.size)
+        val echo = controller.playbackEcho.replayCache.last()
+        assertEquals(": add-to road-trip", echo.commandText)
+        assertEquals("+1 em road-trip", echo.announcement)
+        assertTrue(echo.isOk)
+    }
+
+    @Test
+    fun `appendToPlaylist falls back to a plain queue add on a PlaylistCheckedOut race, without an error echo`() = runBlocking {
+        val store = FakeStore().apply { throwOnAppendToPlaylist = IshellCore.PlaylistError.PlaylistCheckedOut }
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.appendToPlaylist("playlist-2", "road-trip", "b")
+
+        assertTrue(store.calls.contains("appendToPlaylist(playlist-2)"))
+        assertTrue(store.calls.contains("worktreeInsert"))
+        assertEquals(1, player.items.size)
+        val echo = controller.playbackEcho.replayCache.last()
+        assertFalse(echo.isError)
+        assertEquals(": queue add title-b", echo.commandText)
+    }
+
+    @Test
+    fun `appendToPlaylist surfaces any other PlaylistError as an echo, without falling back`() = runBlocking {
+        val store = FakeStore().apply { throwOnAppendToPlaylist = IshellCore.PlaylistError.UnknownPlaylist }
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.appendToPlaylist("playlist-2", "road-trip", "b")
+
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertEquals(0, player.items.size)
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
+    }
+
+    @Test
+    fun `createEmptyPlaylist creates a trackless playlist without checking it out`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0)))
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+
+        val created = controller.createEmptyPlaylist("mix")
+
+        assertTrue(created)
+        assertTrue(store.calls.contains("createPlaylist"))
+        assertFalse(store.calls.any { it.startsWith("checkout") })
+        assertEquals(null, store.worktreeValue.checkedOut)
+        val echo = controller.playbackEcho.replayCache.last()
+        assertTrue(echo.isOk)
+        assertFalse(echo.isError)
+    }
+
+    @Test
+    fun `createBranch, createEmptyPlaylist, duplicatePlaylist and renamePlaylist all report false and echo the error on DuplicateName`() = runBlocking {
+        val store = FakeStore().apply { throwOnCreatePlaylist = IshellCore.PlaylistError.DuplicateName }
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+
+        assertFalse(controller.createBranch("mix"))
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
+
+        assertFalse(controller.createEmptyPlaylist("mix"))
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
+
+        assertFalse(controller.duplicatePlaylist("playlist-1", "road-trip", "mix"))
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
+
+        val renameStore = FakeStore()
+        val renameController = QueueController(renameStore, ::fakeTrack, FakePlayer())
+        assertTrue(renameController.renamePlaylist("playlist-1", "unique-name"))
     }
 }

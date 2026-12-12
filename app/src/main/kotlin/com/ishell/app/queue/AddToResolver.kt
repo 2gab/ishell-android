@@ -9,7 +9,7 @@ sealed interface AddToResolution {
     /** `target == "queue"`, or `target` names the checked-out playlist — both append to the live worktree the same way (`QueueController.queueAddRecording`). */
     data object ToQueue : AddToResolution
 
-    /** `target` names an existing playlist that isn't checked out — needs `PlaylistOps.appendToPlaylist` (docs/design.md §12: not yet supported by `ishell-core`). */
+    /** `target` names an existing playlist that isn't checked out — appended via `QueueController.appendToPlaylist`, as a new commit directly onto that playlist's history, without touching the worktree. */
     data class ToPlaylist(val id: String, val name: String) : AddToResolution
 
     /** `target` matches neither `"queue"` nor any known playlist name. */

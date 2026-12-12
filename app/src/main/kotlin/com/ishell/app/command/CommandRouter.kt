@@ -18,6 +18,8 @@ data class Echo(
     val isError: Boolean = false,
     /** Pending/in-progress state (docs/design.md §2 `warn`) — e.g. live scan progress. Never set together with [isError]. */
     val isWarn: Boolean = false,
+    /** A positive confirmation worth calling out in `ok` green, beyond the default dim resting color (docs/design.md §5.1 review) — e.g. "+1 em <playlist>". Never set together with [isError]/[isWarn]. */
+    val isOk: Boolean = false,
 )
 
 /** Playback side effects a [Command] can trigger, decoupled from the real `MediaController`-backed VM for testing. */

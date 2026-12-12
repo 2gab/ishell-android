@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.coreffi.IshellCore
 import androidx.compose.runtime.produceState
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** One row of panel `[2]`'s merged display (docs/design.md §6.3 review item #1) — see [buildQueueDisplayRows]. */
 private sealed interface QueueDisplayRow {
@@ -115,12 +117,7 @@ private sealed interface PlaylistOverlay {
 
     /** The `[+ nova]` header button's flow: pick a source, then type a name. */
     data object NewPlaylistChooseSource : PlaylistOverlay
-    data class NewPlaylistEnterName(
-        val fromQueue: Boolean,
-        val name: String,
-        /** Playlist names that existed right when this name was last submitted, or null before any submit. */
-        val namesAtSubmit: Set<String>? = null,
-    ) : PlaylistOverlay
+    data class NewPlaylistEnterName(val fromQueue: Boolean, val name: String) : PlaylistOverlay
 }
 
 /**
@@ -149,10 +146,11 @@ fun PlaylistMode(
     onMoveSelected: (MoveDirection) -> Unit,
     onRemoveSelected: () -> Unit,
     onOpenAddTo: () -> Unit,
-    onCreateBranch: (String) -> Unit,
-    onCreateEmptyPlaylist: (String) -> Unit,
-    onRenamePlaylist: (id: String, newName: String) -> Unit,
-    onDuplicatePlaylist: (sourceId: String, sourceName: String, newName: String) -> Unit,
+    /** Returns whether creation succeeded — `false` (a [IshellCore.PlaylistError.DuplicateName], surfaced separately via the echo area) keeps the new-playlist prompt open instead of closing it. */
+    onCreateBranch: suspend (String) -> Boolean,
+    onCreateEmptyPlaylist: suspend (String) -> Boolean,
+    onRenamePlaylist: suspend (id: String, newName: String) -> Boolean,
+    onDuplicatePlaylist: suspend (sourceId: String, sourceName: String, newName: String) -> Boolean,
     onDeletePlaylist: (id: String, name: String) -> Unit,
     loadCover: suspend (String) -> ByteArray?,
     modifier: Modifier = Modifier,
@@ -171,19 +169,6 @@ fun PlaylistMode(
     val selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId
 
     var overlay by remember { mutableStateOf<PlaylistOverlay?>(null) }
-
-    // Closes the new-playlist prompt once creation actually adds a playlist with the submitted name
-    // (docs/design.md §6.3: a duplicate name instead leaves the prompt open, showing the error in the
-    // echo area only) -- namesAtSubmit, snapshotted when the user submits, tells a freshly-created
-    // playlist apart from one that already had that name before the submit attempt.
-    LaunchedEffect(uiState.playlists, overlay) {
-        val step = overlay
-        if (step is PlaylistOverlay.NewPlaylistEnterName && step.namesAtSubmit != null &&
-            uiState.playlists.any { it.name == step.name && it.name !in step.namesAtSubmit }
-        ) {
-            overlay = null
-        }
-    }
 
     Box(modifier = modifier) {
         Column(modifier = Modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
@@ -284,7 +269,6 @@ fun PlaylistMode(
         overlay?.let { current ->
             PlaylistOverlayContent(
                 overlay = current,
-                existingPlaylistNames = remember(uiState.playlists) { uiState.playlists.map { it.name }.toSet() },
                 onChange = { overlay = it },
                 onDismiss = { overlay = null },
                 onCheckoutPlaylist = onCheckoutPlaylist,
@@ -301,18 +285,18 @@ fun PlaylistMode(
 @Composable
 private fun PlaylistOverlayContent(
     overlay: PlaylistOverlay,
-    existingPlaylistNames: Set<String>,
     onChange: (PlaylistOverlay?) -> Unit,
     onDismiss: () -> Unit,
     onCheckoutPlaylist: (id: String, name: String) -> Unit,
-    onCreateBranch: (String) -> Unit,
-    onCreateEmptyPlaylist: (String) -> Unit,
-    onRenamePlaylist: (id: String, newName: String) -> Unit,
-    onDuplicatePlaylist: (sourceId: String, sourceName: String, newName: String) -> Unit,
+    onCreateBranch: suspend (String) -> Boolean,
+    onCreateEmptyPlaylist: suspend (String) -> Boolean,
+    onRenamePlaylist: suspend (id: String, newName: String) -> Boolean,
+    onDuplicatePlaylist: suspend (sourceId: String, sourceName: String, newName: String) -> Boolean,
     onDeletePlaylist: (id: String, name: String) -> Unit,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
+    val scope = rememberCoroutineScope()
     when (overlay) {
         is PlaylistOverlay.Menu -> {
             val playlist = overlay.playlist
@@ -381,13 +365,16 @@ private fun PlaylistOverlayContent(
             }
         }
         is PlaylistOverlay.RenamePrompt -> {
+            val submit: () -> Unit = {
+                scope.launch { if (onRenamePlaylist(overlay.playlist.id, overlay.name)) onDismiss() }
+            }
             RofiPicker(
                 title = "renomear ${overlay.playlist.name}",
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxSize(),
                 equivalentCommand = ":rename ${overlay.name}",
                 chips = listOf(
-                    RofiPickerChip("↵", "renomear", primary = true) { onRenamePlaylist(overlay.playlist.id, overlay.name); onDismiss() },
+                    RofiPickerChip("↵", "renomear", primary = true, onClick = submit),
                     RofiPickerChip("esc", "fechar", onClick = onDismiss),
                 ),
             ) {
@@ -395,18 +382,21 @@ private fun PlaylistOverlayContent(
                     value = overlay.name,
                     onValueChange = { onChange(overlay.copy(name = it)) },
                     contentDescription = "novo nome",
-                    onSubmit = { onRenamePlaylist(overlay.playlist.id, overlay.name); onDismiss() },
+                    onSubmit = submit,
                 )
             }
         }
         is PlaylistOverlay.DuplicatePrompt -> {
+            val submit: () -> Unit = {
+                scope.launch { if (onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name)) onDismiss() }
+            }
             RofiPicker(
                 title = "duplicar ${overlay.playlist.name}",
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxSize(),
                 equivalentCommand = ":dup ${overlay.name}",
                 chips = listOf(
-                    RofiPickerChip("↵", "duplicar", primary = true) { onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name); onDismiss() },
+                    RofiPickerChip("↵", "duplicar", primary = true, onClick = submit),
                     RofiPickerChip("esc", "fechar", onClick = onDismiss),
                 ),
             ) {
@@ -414,7 +404,7 @@ private fun PlaylistOverlayContent(
                     value = overlay.name,
                     onValueChange = { onChange(overlay.copy(name = it)) },
                     contentDescription = "nome da cópia",
-                    onSubmit = { onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name); onDismiss() },
+                    onSubmit = submit,
                 )
             }
         }
@@ -451,9 +441,11 @@ private fun PlaylistOverlayContent(
             }
         }
         is PlaylistOverlay.NewPlaylistEnterName -> {
-            val submit = {
-                onChange(overlay.copy(namesAtSubmit = existingPlaylistNames))
-                if (overlay.fromQueue) onCreateBranch(overlay.name) else onCreateEmptyPlaylist(overlay.name)
+            val submit: () -> Unit = {
+                scope.launch {
+                    val created = if (overlay.fromQueue) onCreateBranch(overlay.name) else onCreateEmptyPlaylist(overlay.name)
+                    if (created) onDismiss()
+                }
             }
             RofiPicker(
                 title = if (overlay.fromQueue) "nova playlist · a partir da fila" else "nova playlist · vazia",

@@ -268,6 +268,7 @@ private fun CommandEchoLine(triadState: TriadState, router: CommandRouter) {
                     color = when {
                         echo.isError -> tokens.err
                         echo.isWarn -> tokens.warn
+                        echo.isOk -> tokens.ok
                         else -> tokens.dim
                     },
                     fontFamily = IshellFontFamily,

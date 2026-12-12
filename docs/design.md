@@ -512,18 +512,8 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
 Dúvidas levantadas em revisões futuras entram aqui, uma por item, sem
 resolver por invenção.
 
-1. **`+ adicionar a…` para uma playlist que não está com checkout feito**
-   (seção 6.4): o `ishell-core` atual (`PlaylistStoreApi`) só insere itens
-   no worktree da playlist ativa — não há operação para inserir numa
-   playlist arbitrária sem fazer checkout dela primeiro (o que mudaria a
-   seleção do usuário só para adicionar uma faixa). `PlaylistOps.appendToPlaylist`
-   (`queue/PlaylistOps.kt`) existe do lado Kotlin como o ponto de extensão
-   certo; `UnsupportedPlaylistOps` é a única implementação por ora. Mudança
-   necessária no core: uma tarefa separada, num clone do `ishell-core`
-   (não no submodule `third_party/ishell-core`, que é só leitura aqui).
-2. **"criar vazia" em `+ nova playlist…`** (seções 5.1, 6.3): `PlaylistSource`
-   no core só tem `Worktree` (copia a fila atual) e `Commit` (copia de um
-   commit existente, sem tocar o worktree — é o que torna `duplicar`
-   possível sem mudança no core) — não há uma fonte "vazia". `PlaylistOps.createEmptyPlaylist`
-   é o mesmo ponto de extensão do item 1, com o mesmo stub por ora; mesma
-   tarefa separada resolve os dois.
+Nenhuma pendente no momento. `+ adicionar a…` para uma playlist sem checkout
+feito (seção 6.4) e "criar vazia" em `+ nova playlist…` (seções 5.1, 6.3)
+estavam listadas aqui enquanto o `ishell-core` não tinha `PlaylistSource::Empty`
+nem `append_to_playlist`; resolvidas com o bump para `ishell-core` f26b905
+(`2gab/ishell-core#5`) — ver `QueueController.appendToPlaylist`/`createEmptyPlaylist`.

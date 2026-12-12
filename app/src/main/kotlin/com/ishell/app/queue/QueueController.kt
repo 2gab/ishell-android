@@ -357,14 +357,48 @@ class QueueController(
      */
     suspend fun autosaveNow() = mutex.withLock { autosaveCommitIfDirty() }
 
-    /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out (core does the checkout itself). */
-    suspend fun createBranch(name: String) = mutex.withLock {
+    /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out (core does the checkout itself). Returns whether it succeeded, so the new-playlist picker (docs/design.md §6.3) knows whether to close itself or keep showing a [IshellCore.PlaylistError.DuplicateName] echo. */
+    suspend fun createBranch(name: String): Boolean = mutex.withLock {
         try {
             val row = store.createPlaylist(name, IshellCore.PlaylistSource.Worktree)
             _worktreeState.value = store.worktree()
             _ghostRemovals.value = emptyList()
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": branch ${row.name}", "playlist ${row.name} criada"))
+            true
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+            false
+        }
+    }
+
+    /** "criar vazia" in the new-playlist picker (docs/design.md §5.1/§6.3): creates a trackless playlist without touching the worktree or checking it out. Returns whether it succeeded, same contract as [createBranch]. */
+    suspend fun createEmptyPlaylist(name: String): Boolean = mutex.withLock {
+        try {
+            val row = store.createPlaylist(name, IshellCore.PlaylistSource.Empty)
+            _playbackEcho.emit(Echo("playlist ${row.name} criada vazia", "playlist ${row.name} criada vazia", isOk = true))
+            true
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+            false
+        }
+    }
+
+    /**
+     * `+ adicionar a…` resolved to a playlist that isn't checked out
+     * (docs/design.md §5.1): appends [recordingId] onto [playlistId] as one
+     * new commit, without touching the live worktree. Falls back to
+     * [queueAddRecording] — the same path as adding to the checked-out
+     * playlist — if [playlistId] raced into becoming the checked-out one
+     * between the picker resolving its target and this call running; that
+     * race is never shown to the user as an error.
+     */
+    suspend fun appendToPlaylist(playlistId: String, playlistName: String, recordingId: String) {
+        try {
+            store.appendToPlaylist(playlistId, listOf(recordingId))
+            _playbackEcho.emit(Echo(": add-to $playlistName", "+1 em $playlistName", isOk = true))
+        } catch (_: IshellCore.PlaylistError.PlaylistCheckedOut) {
+            queueAddRecording(recordingId)
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
         }
@@ -377,13 +411,15 @@ class QueueController(
      * touches the worktree or checks the copy out, since it isn't creating a
      * snapshot of "what's playing now", just cloning another playlist's history.
      */
-    suspend fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String) = mutex.withLock {
+    suspend fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String): Boolean = mutex.withLock {
         try {
             val headCommitId = store.log(sourceId).firstOrNull()?.id ?: throw IshellCore.PlaylistError.UnknownPlaylist
             val row = store.createPlaylist(newName, IshellCore.PlaylistSource.Commit(headCommitId))
             _playbackEcho.emit(Echo(": dup ${row.name}", "playlist ${row.name} duplicada de $sourceName"))
+            true
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
+            false
         }
     }
 
@@ -423,13 +459,15 @@ class QueueController(
     }
 
     /** `:rename <novo>` — renames the checked-out playlist. */
-    suspend fun renamePlaylist(id: String, newName: String) = mutex.withLock {
+    suspend fun renamePlaylist(id: String, newName: String): Boolean = mutex.withLock {
         try {
             store.renamePlaylist(id, newName)
             _worktreeState.value = store.worktree()
             _playbackEcho.emit(Echo(": rename $newName", "playlist renomeada para $newName"))
+            true
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
+            false
         }
     }
 

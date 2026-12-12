@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import kotlinx.coroutines.launch
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
 private data class AddToContext(val title: String, val detail: String?, val coverUri: String?, val coverSeed: Int)
@@ -93,6 +95,7 @@ fun IshellApp(
         val readOnlyCommitLabel by playerViewModel.readOnlyCommitLabel.collectAsState()
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
+        val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -177,7 +180,7 @@ fun IshellApp(
                     libraryViewModel.uiState.value.previewTrack?.also { playerViewModel.queueAddFromLibrary(it) }?.title
                 },
                 onWrite = { message -> playerViewModel.commitPlaylist(message) },
-                onCreateBranch = { name -> playerViewModel.createBranch(name) },
+                onCreateBranch = { name -> scope.launch { playerViewModel.createBranch(name) } },
                 onCheckout = { target, force ->
                     when (val resolved = playlistViewModel.resolveCheckoutTarget(target)) {
                         is CheckoutTarget.Playlist -> playerViewModel.checkoutPlaylist(resolved.id, resolved.name, force)
@@ -191,7 +194,9 @@ fun IshellApp(
                 onLog = { playlistViewModel.refreshLog() },
                 onDiff = { name -> playlistViewModel.diffByName(name) },
                 onRenamePlaylist = { newName ->
-                    playlistViewModel.requireCheckedOutPlaylist()?.let { playlist -> playerViewModel.renamePlaylist(playlist.id, newName) }
+                    playlistViewModel.requireCheckedOutPlaylist()?.let { playlist ->
+                        scope.launch { playerViewModel.renamePlaylist(playlist.id, newName) }
+                    }
                 },
                 onDeletePlaylist = { name, _ ->
                     playlistViewModel.resolveDeleteTarget(name)?.let { playlist -> playerViewModel.deletePlaylist(playlist.id, playlist.name) }
@@ -217,7 +222,9 @@ fun IshellApp(
                     }
                 },
                 onDuplicatePlaylist = { newName ->
-                    worktree.checkedOut?.let { checkedOut -> playerViewModel.duplicatePlaylist(checkedOut.id, checkedOut.name, newName) }
+                    worktree.checkedOut?.let { checkedOut ->
+                        scope.launch { playerViewModel.duplicatePlaylist(checkedOut.id, checkedOut.name, newName) }
+                    }
                 },
             )
         }
@@ -301,7 +308,7 @@ fun IshellApp(
                                         addToContext = AddToContext(item.title, detail.ifBlank { null }, preview.coverUri, item.itemId.hashCode())
                                     }
                                 },
-                                onCreateBranch = { name -> triadState.applyEcho(router.createBranch(name)) },
+                                onCreateBranch = { name -> playerViewModel.createBranch(name) },
                                 onCreateEmptyPlaylist = { name -> playerViewModel.createEmptyPlaylist(name) },
                                 onRenamePlaylist = { id, newName -> playerViewModel.renamePlaylist(id, newName) },
                                 onDuplicatePlaylist = { sourceId, sourceName, newName -> playerViewModel.duplicatePlaylist(sourceId, sourceName, newName) },
