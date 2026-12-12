@@ -228,6 +228,17 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   `faint` com o contexto da seleção (`11 unchanged`, `merged from
   road-trip`, `playlist created`). Selecionar a própria playlist atual
   mostra `no changes vs itself`.
+- **Salvamento automático por padrão**: com uma playlist ativa e o worktree
+  sujo, o commit acontece sozinho, agrupando as mudanças — dispara 30s após a
+  última edição, ao sair do modo `3`, ao trocar de playlist (antes do
+  checkout) e quando o app vai para segundo plano; mensagem no formato
+  automático do próprio core (`+N -M`). Uma rajada de edições gera um único
+  commit; uma mudança que não deixa saldo (ex. adicionar e remover a mesma
+  faixa antes do commit) não gera commit algum. Tocar da library com a fila
+  suja também commita primeiro e só então desvincula a playlist — sem o eco
+  `E37`. `:w` manual e o bloqueio `E37`/`E32` continuam existindo como modo
+  opcional (`autosave=false`), lido de um local que o futuro modo `C`
+  (config, seção 6.9) deverá expor como opção editável.
 
 ### 6.4 `library`
 

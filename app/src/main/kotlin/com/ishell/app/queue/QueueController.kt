@@ -4,15 +4,24 @@ package com.ishell.app.queue
 
 import com.ishell.app.command.Echo
 import com.ishell.coreffi.IshellCore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val FORCE_WINDOW_MS = 5_000L
+
+/** How long a dirty worktree sits untouched before autosave groups it into one commit (docs/design.md §6.3 item 5). */
+private const val AUTOSAVE_DEBOUNCE_MS = 30_000L
 
 /**
  * A `:rm`'d item kept visible in the queue pane as a ghost row (docs/design.md
@@ -76,8 +85,13 @@ class QueueController(
     private val queuePlayer: QueuePlayer,
     private val clock: () -> Long = System::currentTimeMillis,
     private val logWarn: (String) -> Unit = {},
+    /** The autosave preference (docs/design.md §6.3 item 5) — [PlaylistSettings.autosaveEnabled] in production, a plain lambda here so it's fakeable in a JVM unit test. */
+    private val autosaveEnabled: () -> Boolean = { true },
+    /** Hosts the autosave debounce timer (see [scheduleAutosave]) — pass the owning `ViewModel`'s `viewModelScope` in production so the timer dies with it; a test passes its own `TestScope` to drive the delay with virtual time. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val mutex = Mutex()
+    private var autosaveJob: Job? = null
 
     private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
     val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
@@ -141,6 +155,11 @@ class QueueController(
     suspend fun playFromLibrary(tracks: List<IshellCore.TrackRow>, startIndex: Int, force: Boolean = false) = mutex.withLock {
         if (tracks.isEmpty()) return@withLock
         try {
+            // Autosave (docs/design.md §6.3 item 5): commit the outgoing playlist's pending
+            // changes first instead of blocking with E37 -- only `force`'s manual-mode discard
+            // path still loses dirty work on purpose. No-ops (see autosaveCommitIfDirty) when
+            // disabled, detached (nothing to commit onto), or already clean.
+            if (autosaveEnabled()) autosaveCommitIfDirty()
             val current = store.worktree()
             val bypassGuard = force || withinForceWindow()
             if (current.dirty && !bypassGuard) {
@@ -194,6 +213,7 @@ class QueueController(
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": queue add ${track.title}", "${track.title} adicionado à fila"))
             verifyConsistency(after)
+            scheduleAutosave(after)
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
         }
@@ -221,6 +241,7 @@ class QueueController(
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": rm", "item removido da fila"))
             verifyConsistency(after)
+            scheduleAutosave(after)
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
         }
@@ -239,14 +260,16 @@ class QueueController(
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": move", "item reordenado"))
             verifyConsistency(after)
+            scheduleAutosave(after)
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
         }
     }
 
-    /** `:w [mensagem]` — commits the worktree's net change onto the checked-out playlist. */
+    /** `:w [mensagem]` — commits the worktree's net change onto the checked-out playlist (manual, independent of [autosaveEnabled]). */
     suspend fun commit(message: String?) = mutex.withLock {
         try {
+            cancelAutosaveTimer()
             val row = store.commit(message.orEmpty())
             _worktreeState.value = store.worktree()
             _ghostRemovals.value = emptyList()
@@ -255,6 +278,16 @@ class QueueController(
             _playbackEcho.emit(e.toEcho(isWriteCommand = true))
         }
     }
+
+    /**
+     * Groups whatever's dirty into one commit right now, bypassing the 30s
+     * debounce (docs/design.md §6.3 item 5) — the three event-driven
+     * triggers: leaving mode 3, the app going to background, and (via
+     * [checkoutPlaylist]/[checkoutCommitRef] calling [autosaveCommitIfDirty]
+     * directly) switching playlists. A thin public wrapper so UI call sites
+     * don't need their own mutex handling.
+     */
+    suspend fun autosaveNow() = mutex.withLock { autosaveCommitIfDirty() }
 
     /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out (core does the checkout itself). */
     suspend fun createBranch(name: String) = mutex.withLock {
@@ -272,6 +305,9 @@ class QueueController(
     /** `:co[!] <nome>` (already resolved to a playlist id by the caller — see `PlaylistViewModel`). */
     suspend fun checkoutPlaylist(id: String, name: String, force: Boolean) = mutex.withLock {
         try {
+            // Autosave (docs/design.md §6.3 item 5): group pending edits onto the outgoing
+            // playlist before switching away, rather than requiring `force` to discard them.
+            if (autosaveEnabled()) autosaveCommitIfDirty()
             store.checkout(id, force)
             val after = store.worktree()
             rebuildMedia3(after)
@@ -287,6 +323,8 @@ class QueueController(
     /** `:co <hash>` (already resolved to a commit id) — always detached/read-only, no force override (matches the core). */
     suspend fun checkoutCommitRef(commitId: String, label: String) = mutex.withLock {
         try {
+            // Same autosave-before-switching rationale as checkoutPlaylist.
+            if (autosaveEnabled()) autosaveCommitIfDirty()
             store.checkoutCommit(commitId)
             val after = store.worktree()
             rebuildMedia3(after)
@@ -316,6 +354,62 @@ class QueueController(
             store.deletePlaylist(id)
             _worktreeState.value = store.worktree()
             _playbackEcho.emit(Echo(": delete! $name", "playlist $name apagada"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /**
+     * Restarts the 30s "no new changes" autosave debounce (docs/design.md
+     * §6.3 item 5) on [worktree] — cancels any still-pending timer first, so
+     * a burst of edits (e.g. 5 quick `:queue add`s) collapses into whatever
+     * the *last* one schedules, rather than firing once per edit. No-ops
+     * (and clears any stale pending timer) when autosave is off or there's
+     * nothing dirty to group.
+     */
+    private fun scheduleAutosave(worktree: IshellCore.Worktree) {
+        autosaveJob?.cancel()
+        autosaveJob = null
+        if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) return
+        autosaveJob = scope.launch {
+            delay(AUTOSAVE_DEBOUNCE_MS)
+            // Clear the reference to *this* job before calling autosaveCommitIfDirty -- its
+            // first step is cancelAutosaveTimer(), and cancelling the job that's currently
+            // running it would self-cancel, aborting before the commit ever runs.
+            autosaveJob = null
+            mutex.withLock { autosaveCommitIfDirty() }
+        }
+    }
+
+    private fun cancelAutosaveTimer() {
+        autosaveJob?.cancel()
+        autosaveJob = null
+    }
+
+    /**
+     * Groups the dirty worktree's accumulated edits into one commit, using
+     * the core's own auto-generated "+N -M" message (an empty message, same
+     * as a bare `:w` — see `create_commit_row` in `ishell-core`). Only
+     * called while [mutex] is already held — every call site either already
+     * holds it ([playFromLibrary], [checkoutPlaylist], [checkoutCommitRef],
+     * [autosaveNow]) or acquires it itself first ([scheduleAutosave]'s timer).
+     * No-ops when there's nothing to commit onto (a detached/"solta"
+     * worktree — same case manual `:w` would hit [IshellCore.PlaylistError.DetachedWorktree]
+     * for) or nothing dirty. Silent on [IshellCore.PlaylistError.NoChanges]
+     * (a burst that netted to zero, e.g. add-then-remove of the same track)
+     * — nothing to group, not worth an echo.
+     */
+    private suspend fun autosaveCommitIfDirty() {
+        cancelAutosaveTimer()
+        val worktree = store.worktree()
+        if (worktree.checkedOut == null || !worktree.dirty) return
+        try {
+            val row = store.commit("")
+            _worktreeState.value = store.worktree()
+            _ghostRemovals.value = emptyList()
+            _playbackEcho.emit(Echo(": w (auto)", "commit automático ${row.short}: +${row.added} -${row.removed}"))
+        } catch (_: IshellCore.PlaylistError.NoChanges) {
+            // Net-zero burst -- nothing to group.
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
         }

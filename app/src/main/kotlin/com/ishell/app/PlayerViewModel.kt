@@ -5,6 +5,9 @@ package com.ishell.app
 import android.app.Application
 import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -19,6 +22,7 @@ import com.ishell.app.command.Echo
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
 import com.ishell.app.queue.GhostItem
+import com.ishell.app.queue.PlaylistSettings
 import com.ishell.app.queue.QueueController
 import com.ishell.app.queue.QueueMediaItem
 import com.ishell.app.queue.QueuePlayer
@@ -201,6 +205,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 resolveTrack = { id -> app.library().track(id) },
                 queuePlayer = controllerAdapter,
                 logWarn = { message -> android.util.Log.w("PlayerViewModel", message) },
+                autosaveEnabled = { PlaylistSettings.autosaveEnabled(context) },
+                // Shares this ViewModel's own scope so the debounce timer dies with it, rather
+                // than owning an independent one QueueController would need to cancel itself.
+                scope = viewModelScope,
             )
             queueController = queue
             launch { queue.worktreeState.collect { worktree -> _worktreeState.value = worktree; refreshQueueFields(mediaController) } }
@@ -211,6 +219,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             // intentionally restart from zero (not preserved across process death), a
             // one-time startup simplification documented on QueueController.restore.
             queue.restore()
+
+            // Autosave trigger (docs/design.md §6.3 item 5): the whole process going to the
+            // background. ProcessLifecycleOwner, not this Activity's own lifecycle -- it only
+            // fires onStop for a real backgrounding, not for an Activity recreated by a
+            // configuration change (e.g. rotation, which this app doesn't override).
+            ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onStop(owner: LifecycleOwner) {
+                    viewModelScope.launch { queueController?.autosaveNow() }
+                }
+            })
 
             while (isActive) {
                 _uiState.value = _uiState.value.copy(
@@ -275,6 +293,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     /** `:delete! <nome>`. */
     fun deletePlaylist(id: String, name: String) {
         viewModelScope.launch { queueController?.deletePlaylist(id, name) }
+    }
+
+    /** Autosave trigger (docs/design.md §6.3 item 5): leaving mode 3 — wired from `IshellApp`'s own mode-switch observation, since [QueueController] doesn't know about modes. */
+    fun autosaveOnLeaveMode3() {
+        viewModelScope.launch { queueController?.autosaveNow() }
     }
 
     override fun play() {

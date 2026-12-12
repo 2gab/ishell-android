@@ -6,6 +6,10 @@ import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,6 +21,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
     var worktreeValue = IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false)
     var worktreeDelayMs = 0L
     var nextHeadCommitId = "head-1"
+    var throwOnCommit: IshellCore.PlaylistError? = null
 
     override suspend fun worktree(): IshellCore.Worktree {
         calls += "worktree"
@@ -53,6 +58,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun commit(message: String): IshellCore.CommitRow {
         calls += "commit"
+        throwOnCommit?.let { throw it }
         worktreeValue = worktreeValue.copy(dirty = false)
         return IshellCore.CommitRow("commit-x", "cmtx", message, 0L, 1, 0)
     }
@@ -244,14 +250,17 @@ class QueueControllerTest {
     }
 
     @Test
-    fun `playFromLibrary discards a dirty checked-out playlist's pending changes before detaching`() = runBlocking {
+    fun `playFromLibrary discards a dirty checked-out playlist's pending changes before detaching, when autosave is disabled`() = runBlocking {
         val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
         val store = FakeStore().apply {
             worktreeValue = IshellCore.Worktree(checkedOut = checkedOut, items = listOf(fakeItem("old", 0)), dirty = true)
             nextHeadCommitId = "head-99"
         }
         val player = FakePlayer()
-        val controller = QueueController(store, ::fakeTrack, player)
+        // Autosave on (the default) would commit this dirty state instead of discarding it --
+        // see the `autosave` test group below for that behavior; this test is specifically the
+        // manual-mode "force through and lose it" path.
+        val controller = QueueController(store, ::fakeTrack, player, autosaveEnabled = { false })
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0, force = true)
 
@@ -292,5 +301,132 @@ class QueueControllerTest {
 
         controller.checkoutPlaylist("playlist-1", "daft-mix", force = false)
         assertEquals(null, controller.readOnlyCommitLabel.value)
+    }
+
+    // --- autosave (docs/design.md §6.3 item 5) ---------------------------
+
+    private fun checkedOutDirty(items: List<IshellCore.ItemRow> = listOf(fakeItem("old", 0))) =
+        FakeStore().apply {
+            worktreeValue = IshellCore.Worktree(
+                checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", items.size, "abcde", 0L),
+                items = items,
+                dirty = true,
+            )
+        }
+
+    @Test
+    fun `a burst of edits debounces into a single autosave commit after 30s of inactivity`() = runTest {
+        val store = checkedOutDirty(emptyList())
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player, scope = this)
+
+        repeat(5) { i -> controller.queueAdd(fakeTrack("t$i")) }
+        assertEquals(0, store.calls.count { it == "commit" })
+
+        advanceTimeBy(29_999)
+        runCurrent()
+        assertEquals("not yet -- still inside the 30s debounce window", 0, store.calls.count { it == "commit" })
+
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals("the burst collapses into exactly one commit, not one per edit", 1, store.calls.count { it == "commit" })
+        assertEquals(5, player.items.size)
+    }
+
+    @Test
+    fun `a net-zero burst reports NoChanges instead of leaving a bogus commit`() = runTest {
+        val store = checkedOutDirty().apply { throwOnCommit = IshellCore.PlaylistError.NoChanges }
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this)
+
+        controller.queueAdd(fakeTrack("a"))
+        advanceUntilIdle()
+
+        assertEquals(1, store.calls.count { it == "commit" })
+        assertFalse(controller.playbackEcho.replayCache.last().commandText.startsWith(": w"))
+    }
+
+    @Test
+    fun `autosaveNow commits immediately and cancels the pending debounce timer`() = runTest {
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this)
+
+        controller.queueAdd(fakeTrack("a"))
+        controller.autosaveNow()
+        assertEquals(1, store.calls.count { it == "commit" })
+
+        advanceUntilIdle()
+        assertEquals("the debounce job this replaced must not also fire", 1, store.calls.count { it == "commit" })
+    }
+
+    @Test
+    fun `autosaveNow does nothing when detached (nothing to commit onto) or already clean`() = runTest {
+        val detached = FakeStore().apply { worktreeValue = worktreeValue.copy(dirty = true) }
+        QueueController(detached, ::fakeTrack, FakePlayer(), scope = this).autosaveNow()
+        assertFalse(detached.calls.contains("commit"))
+
+        val clean = checkedOutDirty().apply { worktreeValue = worktreeValue.copy(dirty = false) }
+        QueueController(clean, ::fakeTrack, FakePlayer(), scope = this).autosaveNow()
+        assertFalse(clean.calls.contains("commit"))
+    }
+
+    @Test
+    fun `checkoutPlaylist autosave-commits dirty changes before switching away`() = runTest {
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this)
+
+        controller.checkoutPlaylist("playlist-2", "other-mix", force = false)
+
+        val commitIndex = store.calls.indexOf("commit")
+        val checkoutIndex = store.calls.indexOf("checkout(playlist-2,force=false)")
+        assertTrue(commitIndex >= 0 && commitIndex < checkoutIndex)
+    }
+
+    @Test
+    fun `checkoutPlaylist does not autosave when autosave is disabled`() = runTest {
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this, autosaveEnabled = { false })
+
+        controller.checkoutPlaylist("playlist-2", "other-mix", force = true)
+
+        assertFalse(store.calls.contains("commit"))
+    }
+
+    @Test
+    fun `checkoutCommitRef autosave-commits dirty changes before loading a read-only commit`() = runTest {
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this)
+
+        controller.checkoutCommitRef("commit-1", "c0ffee")
+
+        val commitIndex = store.calls.indexOf("commit")
+        val checkoutIndex = store.calls.indexOf("checkoutCommit(commit-1)")
+        assertTrue(commitIndex >= 0 && commitIndex < checkoutIndex)
+    }
+
+    @Test
+    fun `playFromLibrary autosave-commits a dirty checked-out queue first, avoiding E37, then detaches and replaces`() = runTest {
+        val store = checkedOutDirty().apply { nextHeadCommitId = "head-99" }
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player, scope = this)
+
+        controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0)
+
+        assertFalse(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
+        assertTrue(store.calls.contains("commit"))
+        // Clean by the time detachIfNeeded runs -- no force-discard checkout, just log + checkoutCommit.
+        assertFalse(store.calls.any { it.startsWith("checkout(") })
+        assertEquals(1, player.items.size)
+    }
+
+    @Test
+    fun `playFromLibrary still blocks with E37 on a dirty queue when autosave is disabled`() = runTest {
+        val store = FakeStore().apply { worktreeValue = worktreeValue.copy(dirty = true) }
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player, scope = this, autosaveEnabled = { false })
+
+        controller.playFromLibrary(listOf(fakeTrack("a")), startIndex = 0)
+
+        assertTrue(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
+        assertEquals(0, player.items.size)
     }
 }

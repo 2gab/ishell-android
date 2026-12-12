@@ -110,6 +110,17 @@ fun IshellApp(
         LaunchedEffect(readOnlyCommitLabel) {
             playlistViewModel.onReadOnlyCommitChanged(readOnlyCommitLabel)
         }
+        // Autosave trigger (docs/design.md §6.3 item 5): leaving mode 3. `remember` (not
+        // rememberSaveable) is enough -- a rotation recreates this LaunchedEffect's keyed
+        // state too, but the mode itself is restored first via ModeViewModel's own
+        // SavedStateHandle, so `mode` is already correct by the time this reads it; firing an
+        // extra harmless no-op autosave right after a rotation is an acceptable trade-off
+        // against the complexity of distinguishing that case here.
+        var previousMode by remember { mutableStateOf(mode) }
+        LaunchedEffect(mode) {
+            if (previousMode == 3 && mode != 3) playerViewModel.autosaveOnLeaveMode3()
+            previousMode = mode
+        }
         // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
         // mode) -- just whether the full-screen visualizer overlay is currently shown
         // on top of whichever mode opened it. rememberSaveable, not plain remember: a
