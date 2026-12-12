@@ -96,4 +96,49 @@ class CommandParserTest {
         assertTrue(CommandParser.parse(":queue") is ParseResult.Unknown)
         assertTrue(CommandParser.parse(":queue remove") is ParseResult.Unknown)
     }
+
+    @Test
+    fun `w parses with or without a message`() {
+        assertEquals(ParseResult.Ok(Command.Write(null)), CommandParser.parse(":w"))
+        assertEquals(ParseResult.Ok(Command.Write("add Crescendolls")), CommandParser.parse(":w add Crescendolls"))
+    }
+
+    @Test
+    fun `branch requires a name`() {
+        assertEquals(ParseResult.Ok(Command.CreateBranch("road-trip")), CommandParser.parse(":branch road-trip"))
+        assertTrue(CommandParser.parse(":branch") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `co and co force parse the force flag from the trailing bang`() {
+        assertEquals(ParseResult.Ok(Command.Checkout("road-trip", force = false)), CommandParser.parse(":co road-trip"))
+        assertEquals(ParseResult.Ok(Command.Checkout("road-trip", force = true)), CommandParser.parse(":co! road-trip"))
+        assertEquals(ParseResult.Ok(Command.Checkout("a1f3c", force = false)), CommandParser.parse(":co a1f3c"))
+        assertTrue(CommandParser.parse(":co") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `rm and log parse with no arguments`() {
+        assertEquals(ParseResult.Ok(Command.RemoveSelected), CommandParser.parse(":rm"))
+        assertEquals(ParseResult.Ok(Command.Log), CommandParser.parse(":log"))
+    }
+
+    @Test
+    fun `diff requires a name`() {
+        assertEquals(ParseResult.Ok(Command.Diff("focus")), CommandParser.parse(":diff focus"))
+        assertTrue(CommandParser.parse(":diff") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `rename requires a new name`() {
+        assertEquals(ParseResult.Ok(Command.RenamePlaylist("summer-mix")), CommandParser.parse(":rename summer-mix"))
+        assertTrue(CommandParser.parse(":rename") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `delete requires a name and parses the force flag from the trailing bang`() {
+        assertEquals(ParseResult.Ok(Command.DeletePlaylist("focus", force = false)), CommandParser.parse(":delete focus"))
+        assertEquals(ParseResult.Ok(Command.DeletePlaylist("focus", force = true)), CommandParser.parse(":delete! focus"))
+        assertTrue(CommandParser.parse(":delete") is ParseResult.Unknown)
+    }
 }

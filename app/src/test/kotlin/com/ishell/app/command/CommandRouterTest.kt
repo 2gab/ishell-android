@@ -232,4 +232,80 @@ class CommandRouterTest {
         assertEquals(": queue add", notAdded.commandText)
         assertFalse(notAdded.isError)
     }
+
+    @Test
+    fun `w runs onWrite and echoes an optimistic ack, with or without a message`() {
+        var written: String? = "unset"
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onWrite = { written = it })
+
+        assertEquals(": w", router.dispatch(":w").commandText)
+        assertEquals(null, written)
+
+        assertEquals(": w add Crescendolls", router.dispatch(":w add Crescendolls").commandText)
+        assertEquals("add Crescendolls", written)
+    }
+
+    @Test
+    fun `branch runs onCreateBranch and echoes it`() {
+        var created: String? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onCreateBranch = { created = it })
+        val echo = router.dispatch(":branch road-trip")
+        assertEquals("road-trip", created)
+        assertEquals(": branch road-trip", echo.commandText)
+    }
+
+    @Test
+    fun `checkout runs onCheckout with the parsed force flag and echoes it`() {
+        var target: String? = null
+        var forced: Boolean? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onCheckout = { t, f -> target = t; forced = f })
+
+        val plain = router.dispatch(":co road-trip")
+        assertEquals("road-trip", target)
+        assertEquals(false, forced)
+        assertEquals(": co road-trip", plain.commandText)
+
+        val forcedEcho = router.dispatch(":co! road-trip")
+        assertEquals(true, forced)
+        assertEquals(": co! road-trip", forcedEcho.commandText)
+    }
+
+    @Test
+    fun `rm and log run their callbacks and echo a fixed message`() {
+        var removed = false
+        var logged = false
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onRemoveSelected = { removed = true }, onLog = { logged = true })
+
+        assertEquals(": rm", router.dispatch(":rm").commandText)
+        assertTrue(removed)
+        assertEquals(": log", router.dispatch(":log").commandText)
+        assertTrue(logged)
+    }
+
+    @Test
+    fun `diff and rename run their callbacks and echo the argument`() {
+        var diffed: String? = null
+        var renamed: String? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onDiff = { diffed = it }, onRenamePlaylist = { renamed = it })
+
+        assertEquals(": diff focus", router.dispatch(":diff focus").commandText)
+        assertEquals("focus", diffed)
+        assertEquals(": rename summer-mix", router.dispatch(":rename summer-mix").commandText)
+        assertEquals("summer-mix", renamed)
+    }
+
+    @Test
+    fun `delete without force asks for confirmation and does not call onDeletePlaylist`() {
+        var deleted: Pair<String, Boolean>? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onDeletePlaylist = { name, force -> deleted = name to force })
+
+        val echo = router.dispatch(":delete focus")
+        assertEquals(null, deleted)
+        assertTrue(echo.commandText.contains("delete! focus"))
+        assertFalse(echo.isError)
+
+        val forced = router.dispatch(":delete! focus")
+        assertEquals("focus" to true, deleted)
+        assertEquals(": delete! focus", forced.commandText)
+    }
 }
