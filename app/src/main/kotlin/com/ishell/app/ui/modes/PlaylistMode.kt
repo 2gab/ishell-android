@@ -51,8 +51,10 @@ import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
-import com.ishell.app.ui.components.RofiPickerRow
+import com.ishell.app.ui.components.RofiPickerEntry
+import com.ishell.app.ui.components.RofiPickerEntryList
 import com.ishell.app.ui.components.RofiPickerTextField
+import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
@@ -309,16 +311,38 @@ private fun PlaylistOverlayContent(
     onDuplicatePlaylist: (sourceId: String, sourceName: String, newName: String) -> Unit,
     onDeletePlaylist: (id: String, name: String) -> Unit,
 ) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
     when (overlay) {
         is PlaylistOverlay.Menu -> {
             val playlist = overlay.playlist
-            RofiPicker(title = "${playlist.name} · ${playlist.trackCount} faixas", onDismiss = onDismiss, modifier = Modifier.fillMaxSize()) {
-                RofiPickerRow(label = "abrir", onClick = { onCheckoutPlaylist(playlist.id, playlist.name); onDismiss() })
-                RofiPickerRow(label = "renomear", onClick = { onChange(PlaylistOverlay.RenamePrompt(playlist, playlist.name)) })
-                RofiPickerRow(label = "duplicar", onClick = { onChange(PlaylistOverlay.DuplicatePrompt(playlist, "${playlist.name}-copy")) })
-                RofiPickerRow(
-                    label = if (overlay.confirmingDelete) "toque de novo para apagar" else "apagar",
-                    onClick = {
+            var filterQuery by remember(playlist.id) { mutableStateOf("") }
+            val allEntries = listOf(
+                RofiPickerEntry(filterText = "abrir checkout", onActivate = { onCheckoutPlaylist(playlist.id, playlist.name); onDismiss() }) { selected ->
+                    BasicText(
+                        text = "▶ abrir (checkout)",
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                },
+                RofiPickerEntry(filterText = "renomear rename", onActivate = { onChange(PlaylistOverlay.RenamePrompt(playlist, playlist.name)) }) { selected ->
+                    BasicText(
+                        text = "✎ renomear",
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                },
+                RofiPickerEntry(filterText = "duplicar duplicate", onActivate = { onChange(PlaylistOverlay.DuplicatePrompt(playlist, "${playlist.name}-copy")) }) { selected ->
+                    BasicText(
+                        text = "⎘ duplicar",
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                },
+                RofiPickerEntry(
+                    filterText = "apagar delete",
+                    backgroundOverride = if (overlay.confirmingDelete) tokens.err.copy(alpha = 0.15f) else null,
+                    onActivate = {
                         if (overlay.confirmingDelete) {
                             onDeletePlaylist(playlist.id, playlist.name)
                             onDismiss()
@@ -326,7 +350,34 @@ private fun PlaylistOverlayContent(
                             onChange(overlay.copy(confirmingDelete = true))
                         }
                     },
-                )
+                ) { selected ->
+                    BasicText(
+                        text = if (overlay.confirmingDelete) "✕ toque de novo para apagar" else "✕ apagar",
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(
+                            color = if (selected && !overlay.confirmingDelete) tokens.selectionText else tokens.err,
+                            fontFamily = IshellFontFamily,
+                            fontSize = density.bodyTextSp.sp,
+                        ),
+                    )
+                    if (!overlay.confirmingDelete) {
+                        BasicText("pede confirmação", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                    }
+                },
+            )
+            val filtered = allEntries.filter { matchesRofiFilter(filterQuery, it.filterText) }
+            RofiPicker(
+                title = "${playlist.name} · ${playlist.trackCount} faixas",
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxSize(),
+                equivalentCommand = ":co · :rename · :dup · :delete!",
+                chips = listOf(
+                    RofiPickerChip("↵", "escolher", primary = true) { filtered.firstOrNull()?.onActivate?.invoke() },
+                    RofiPickerChip("esc", "fechar", onClick = onDismiss),
+                ),
+            ) {
+                RofiPickerTextField(value = filterQuery, onValueChange = { filterQuery = it }, contentDescription = "filtro do menu")
+                RofiPickerEntryList(entries = filtered, modifier = Modifier.padding(top = 4.dp))
             }
         }
         is PlaylistOverlay.RenamePrompt -> {
@@ -334,10 +385,10 @@ private fun PlaylistOverlayContent(
                 title = "renomear ${overlay.playlist.name}",
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxSize(),
-                equivalentCommand = "rename ${overlay.name}",
+                equivalentCommand = ":rename ${overlay.name}",
                 chips = listOf(
-                    RofiPickerChip("↵ renomear") { onRenamePlaylist(overlay.playlist.id, overlay.name); onDismiss() },
-                    RofiPickerChip("esc fechar", onDismiss),
+                    RofiPickerChip("↵", "renomear", primary = true) { onRenamePlaylist(overlay.playlist.id, overlay.name); onDismiss() },
+                    RofiPickerChip("esc", "fechar", onClick = onDismiss),
                 ),
             ) {
                 RofiPickerTextField(
@@ -353,10 +404,10 @@ private fun PlaylistOverlayContent(
                 title = "duplicar ${overlay.playlist.name}",
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxSize(),
-                equivalentCommand = "dup ${overlay.name}",
+                equivalentCommand = ":dup ${overlay.name}",
                 chips = listOf(
-                    RofiPickerChip("↵ duplicar") { onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name); onDismiss() },
-                    RofiPickerChip("esc fechar", onDismiss),
+                    RofiPickerChip("↵", "duplicar", primary = true) { onDuplicatePlaylist(overlay.playlist.id, overlay.playlist.name, overlay.name); onDismiss() },
+                    RofiPickerChip("esc", "fechar", onClick = onDismiss),
                 ),
             ) {
                 RofiPickerTextField(
@@ -368,9 +419,35 @@ private fun PlaylistOverlayContent(
             }
         }
         PlaylistOverlay.NewPlaylistChooseSource -> {
-            RofiPicker(title = "nova playlist", onDismiss = onDismiss, modifier = Modifier.fillMaxSize()) {
-                RofiPickerRow(label = "criar a partir da fila", onClick = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = true, name = "")) })
-                RofiPickerRow(label = "criar vazia", onClick = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = false, name = "")) })
+            var filterQuery by remember { mutableStateOf("") }
+            val allEntries = listOf(
+                RofiPickerEntry(filterText = "criar a partir da fila", onActivate = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = true, name = "")) }) { selected ->
+                    BasicText(
+                        text = "criar a partir da fila",
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                },
+                RofiPickerEntry(filterText = "criar vazia", onActivate = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = false, name = "")) }) { selected ->
+                    BasicText(
+                        text = "criar vazia",
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                },
+            )
+            val filtered = allEntries.filter { matchesRofiFilter(filterQuery, it.filterText) }
+            RofiPicker(
+                title = "nova playlist",
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxSize(),
+                chips = listOf(
+                    RofiPickerChip("↵", "escolher", primary = true) { filtered.firstOrNull()?.onActivate?.invoke() },
+                    RofiPickerChip("esc", "fechar", onClick = onDismiss),
+                ),
+            ) {
+                RofiPickerTextField(value = filterQuery, onValueChange = { filterQuery = it }, contentDescription = "filtro de origem")
+                RofiPickerEntryList(entries = filtered, modifier = Modifier.padding(top = 4.dp))
             }
         }
         is PlaylistOverlay.NewPlaylistEnterName -> {
@@ -382,10 +459,10 @@ private fun PlaylistOverlayContent(
                 title = if (overlay.fromQueue) "nova playlist · a partir da fila" else "nova playlist · vazia",
                 onDismiss = onDismiss,
                 modifier = Modifier.fillMaxSize(),
-                equivalentCommand = if (overlay.fromQueue) "branch ${overlay.name}" else null,
+                equivalentCommand = if (overlay.fromQueue) ":branch ${overlay.name}" else null,
                 chips = listOf(
-                    RofiPickerChip("↵ criar", submit),
-                    RofiPickerChip("esc fechar", onDismiss),
+                    RofiPickerChip("↵", "criar", primary = true, onClick = submit),
+                    RofiPickerChip("esc", "fechar", onClick = onDismiss),
                 ),
             ) {
                 RofiPickerTextField(
@@ -603,9 +680,12 @@ private fun QueueRow(
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val background = if (selected) tokens.selection else Color.Transparent
+    // isCurrent (the track Media3 has loaded) outranks added (ok-green): a track freshly
+    // added to the fila that's also already playing is still foremost "the one playing now".
     val foreground = when {
         selected -> tokens.selectionText
         !item.available -> tokens.faint
+        isCurrent -> tokens.accent
         added -> tokens.ok
         else -> tokens.fg
     }
@@ -689,19 +769,23 @@ private fun PlaylistsPane(
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val listState = rememberLazyListState()
-    Pane(label = "[3] playlists", modifier = modifier, contentDescription = "playlists") {
+    Pane(
+        label = "[3] playlists",
+        modifier = modifier,
+        contentDescription = "playlists",
+        cornerContent = {
+            BasicText(
+                text = "[+ nova]",
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .combinedClickable(onClick = onOpenNewPlaylist)
+                    .padding(horizontal = 6.dp)
+                    .semantics { contentDescription = "nova playlist" },
+                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+            )
+        },
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                BasicText(
-                    text = "[+ nova]",
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .combinedClickable(onClick = onOpenNewPlaylist)
-                        .padding(horizontal = 6.dp)
-                        .semantics { contentDescription = "nova playlist" },
-                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
-                )
-            }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     items(playlists.size, key = { playlists[it].id }) { index ->
