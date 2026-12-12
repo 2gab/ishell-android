@@ -84,6 +84,14 @@ class CommandRouter(
     private val onDiff: (String) -> Unit = {},
     private val onRenamePlaylist: (String) -> Unit = {},
     private val onDeletePlaylist: (name: String, force: Boolean) -> Unit = { _, _ -> },
+    /** The action row's `▶ tocar` (docs/design.md §5.1): if a queue row is selected, returns the [Echo] for jumping playback to it; `null` falls back to the generic resume below. */
+    private val onPlaySelectedQueueItem: () -> Echo? = { null },
+    /** The action row's `↑`/`↓ mover` (docs/design.md §5.1), fire-and-launch like the other playlist-mode commands. */
+    private val onMoveSelected: (MoveDirection) -> Unit = {},
+    /** The action row's `+ adicionar a…` (docs/design.md §5.1): [target] is `"queue"` or a playlist name, resolved asynchronously — same optimistic-echo pattern as [onCheckout]/[onDiff]. */
+    private val onAddTo: (target: String) -> Unit = {},
+    /** The playlist `⋯` menu's `duplicar` (docs/design.md §6.3) on the *checked-out* playlist; the menu itself (any playlist row) calls `QueueController.duplicatePlaylist` directly instead, since it already has that row's id. */
+    private val onDuplicatePlaylist: (newName: String) -> Unit = {},
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -117,6 +125,10 @@ class CommandRouter(
     fun diff(name: String): Echo = dispatch("diff $name")
     fun renamePlaylist(newName: String): Echo = dispatch("rename $newName")
     fun deletePlaylist(name: String, force: Boolean = false): Echo = dispatch("delete${if (force) "!" else ""} $name")
+    fun playSelected(): Echo = dispatch("play")
+    fun moveSelected(direction: MoveDirection): Echo = dispatch("mv ${direction.token()}")
+    fun addTo(target: String): Echo = dispatch("add-to $target")
+    fun duplicatePlaylist(newName: String): Echo = dispatch("dup $newName")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
@@ -127,7 +139,7 @@ class CommandRouter(
                 unknownCommandEcho(trimmedInput)
             }
         }
-        Command.Play -> { actions.play(); Echo(": play", "reproduzindo") }
+        Command.Play -> onPlaySelectedQueueItem() ?: run { actions.play(); Echo(": play", "reproduzindo") }
         Command.Pause -> { actions.pause(); Echo(": pause", "pausado") }
         // Echoes the real resulting effect, not the literal "toggle" text typed/tapped
         // (docs/design.md §3 review item #2): read the state before flipping it, since
@@ -217,6 +229,20 @@ class CommandRouter(
                 )
             }
         }
+        is Command.MoveSelected -> {
+            onMoveSelected(command.direction)
+            val token = command.direction.token()
+            val announcement = if (command.direction == MoveDirection.Up) "item movido para cima" else "item movido para baixo"
+            Echo(": mv $token", announcement)
+        }
+        is Command.AddTo -> {
+            onAddTo(command.target)
+            Echo(": add-to ${command.target}", "adicionando a ${command.target}")
+        }
+        is Command.DuplicatePlaylist -> {
+            onDuplicatePlaylist(command.newName)
+            Echo(": dup ${command.newName}", "duplicando para ${command.newName}")
+        }
     }
 
     private fun unknownCommandEcho(raw: String): Echo = Echo(
@@ -224,6 +250,11 @@ class CommandRouter(
         announcement = "comando inválido: $raw",
         isError = true,
     )
+}
+
+private fun MoveDirection.token(): String = when (this) {
+    MoveDirection.Up -> "up"
+    MoveDirection.Down -> "down"
 }
 
 /** `"m:ss"`, matching `:seek`'s own argument syntax (docs/design.md §6.2). */

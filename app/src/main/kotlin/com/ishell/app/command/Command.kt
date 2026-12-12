@@ -56,7 +56,19 @@ sealed interface Command {
 
     /** `:delete[!] <nome>` — deletes a playlist; `!` is the required confirmation. */
     data class DeletePlaylist(val name: String, val force: Boolean) : Command
+
+    /** `:mv up`/`:mv down` — moves the selected queue item one slot (touch equivalent: the `↑`/`↓` actions, docs/design.md §5.1/§6.3). */
+    data class MoveSelected(val direction: MoveDirection) : Command
+
+    /** `:add-to <target>` — adds the item in context (selected queue row, or library preview) to `queue` or a playlist by name (docs/design.md §5.1/§6.3/§6.4). */
+    data class AddTo(val target: String) : Command
+
+    /** `:dup <nome-novo>` — duplicates the checked-out (or named) playlist at its current head, without switching to the copy (docs/design.md §6.3). */
+    data class DuplicatePlaylist(val newName: String) : Command
 }
+
+/** `up`/`down` — the only two directions `:mv` understands (docs/design.md §5.1). */
+enum class MoveDirection { Up, Down }
 
 /** `off → all → one` (docs/design.md §6.2); [CommandRouter] cycles through this on every `:repeat`. */
 enum class RepeatMode(val token: String, val announcement: String) {
@@ -126,6 +138,9 @@ object CommandParser {
             "diff" -> rest.ifBlank { null }?.let { Command.Diff(it) }
             "rename" -> rest.ifBlank { null }?.let { Command.RenamePlaylist(it) }
             "delete" -> rest.ifBlank { null }?.let { Command.DeletePlaylist(it, force) }
+            "mv" -> parseMoveDirection(rest)
+            "add-to" -> rest.ifBlank { null }?.let { Command.AddTo(it) }
+            "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
             else -> null
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)
@@ -141,6 +156,12 @@ object CommandParser {
         rest.toIntOrNull()?.takeIf { it in 0..100 }?.let { Command.SetVolume(it) }
 
     private fun parseQueue(rest: String): Command? = if (rest == "add") Command.QueueAddSelection else null
+
+    private fun parseMoveDirection(rest: String): Command? = when (rest) {
+        "up" -> Command.MoveSelected(MoveDirection.Up)
+        "down" -> Command.MoveSelected(MoveDirection.Down)
+        else -> null
+    }
 
     private fun parseSet(rest: String): Command? {
         val (key, value) = rest.split("=", limit = 2).let {

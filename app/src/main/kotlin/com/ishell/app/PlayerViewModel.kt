@@ -19,13 +19,16 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ishell.app.command.Echo
+import com.ishell.app.command.MoveDirection
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
 import com.ishell.app.queue.GhostItem
+import com.ishell.app.queue.PlaylistOps
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.app.queue.QueueController
 import com.ishell.app.queue.QueueMediaItem
 import com.ishell.app.queue.QueuePlayer
+import com.ishell.app.queue.UnsupportedPlaylistOps
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlaybackService
 import kotlinx.coroutines.delay
@@ -91,6 +94,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private var controller: MediaController? = null
     private var queueController: QueueController? = null
+
+    /** The two playlist ops `ishell-core` can't do yet (docs/design.md §12) — see [PlaylistOps]'s KDoc. */
+    private val playlistOps: PlaylistOps = UnsupportedPlaylistOps()
 
     private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
     val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
@@ -263,6 +269,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     /** Drag-to-reorder in the queue pane (mode 3). */
     fun moveQueueItem(itemId: String, afterItemId: String?) {
         viewModelScope.launch { queueController?.moveItem(itemId, afterItemId) }
+    }
+
+    /** The action row's `▶ tocar` (docs/design.md §5.1) — jumps playback to the selected queue item. */
+    fun playSelectedQueueItem(itemId: String) {
+        viewModelScope.launch { queueController?.playSelected(itemId) }
+    }
+
+    /** The action row's `↑`/`↓ mover` (docs/design.md §5.1). */
+    fun moveSelectedQueueItem(itemId: String, direction: MoveDirection) {
+        viewModelScope.launch { queueController?.moveSelected(itemId, direction) }
+    }
+
+    /** `+ adicionar a…` resolved to `queue` (docs/design.md §5.1) — same op as [queueAddFromLibrary], addressed by recording id instead of a full [IshellCore.TrackRow]. */
+    fun queueAddRecording(recordingId: String) {
+        viewModelScope.launch { queueController?.queueAddRecording(recordingId) }
+    }
+
+    /** `+ adicionar a…` resolved to a playlist that isn't checked out (docs/design.md §5.1/§12 — not yet supported by `ishell-core`). */
+    fun appendToPlaylist(playlistId: String, playlistName: String, recordingId: String) {
+        viewModelScope.launch { _playbackEcho.emit(playlistOps.appendToPlaylist(playlistId, playlistName, recordingId)) }
+    }
+
+    /** The playlist `⋯` menu's `duplicar` (docs/design.md §6.3). */
+    fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String) {
+        viewModelScope.launch { queueController?.duplicatePlaylist(sourceId, sourceName, newName) }
+    }
+
+    /** "criar vazia" in the new-playlist picker (docs/design.md §5.1/§12 — not yet supported by `ishell-core`). */
+    fun createEmptyPlaylist(name: String) {
+        viewModelScope.launch { _playbackEcho.emit(playlistOps.createEmptyPlaylist(name)) }
     }
 
     /** `:w [mensagem]`. */
@@ -446,6 +482,10 @@ private class MediaControllerQueuePlayer(private val controller: () -> MediaCont
 
     override fun moveMediaItem(from: Int, to: Int) {
         controller()?.moveMediaItem(from, to)
+    }
+
+    override fun seekToIndex(index: Int) {
+        controller()?.seekTo(index, 0L)
     }
 
     override fun prepare() {

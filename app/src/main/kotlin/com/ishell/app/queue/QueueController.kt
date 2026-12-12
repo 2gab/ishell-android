@@ -3,6 +3,7 @@
 package com.ishell.app.queue
 
 import com.ishell.app.command.Echo
+import com.ishell.app.command.MoveDirection
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,8 +59,27 @@ interface QueuePlayer {
     fun addMediaItem(index: Int, item: QueueMediaItem)
     fun removeMediaItem(index: Int)
     fun moveMediaItem(from: Int, to: Int)
+
+    /** Jumps playback to the item already at [index] (the action row's `▶ tocar` on a selected queue row — docs/design.md §5.1), without rebuilding the queue. */
+    fun seekToIndex(index: Int)
     fun prepare()
     fun play()
+}
+
+/**
+ * The `afterItemId` to pass to `IshellCore.PlaylistStoreApi.worktreeMove` to
+ * shift the item at [index] in [itemIds] by [rowsMoved] slots (negative =
+ * up/earlier, positive = down/later) — shared by the queue row's drag
+ * gesture ([com.ishell.app.ui.modes.QueuePane]) and the action row's `↑`/`↓`
+ * tap ([QueueController.moveSelected]). `null` means "move to the front".
+ */
+fun afterItemIdForMove(itemIds: List<String>, index: Int, rowsMoved: Int): String? {
+    val targetIndex = (index + rowsMoved).coerceIn(0, itemIds.lastIndex)
+    return when {
+        targetIndex <= 0 -> null
+        rowsMoved > 0 -> itemIds[targetIndex]
+        else -> itemIds[targetIndex - 1]
+    }
 }
 
 /**
@@ -189,6 +209,15 @@ class QueueController(
         }
     }
 
+    /** Resolves [recordingId] through the library then appends it, same as [queueAdd] — for callers that only have a recording id: the action row's `+ adicionar a…` and the library preview's "add to queue" (docs/design.md §5.1/§6.4). */
+    suspend fun queueAddRecording(recordingId: String) {
+        val track = resolveTrack(recordingId) ?: run {
+            _playbackEcho.emit(IshellCore.PlaylistError.UnknownRecording.toEcho())
+            return
+        }
+        queueAdd(track)
+    }
+
     /** Adds one library track to the end of the queue (docs/design.md §6.4 "hold: queue"); dirties any checked-out playlist. */
     suspend fun queueAdd(track: IshellCore.TrackRow) = mutex.withLock {
         try {
@@ -266,6 +295,45 @@ class QueueController(
         }
     }
 
+    /** The action row's `▶ tocar` (docs/design.md §5.1): jumps playback straight to [itemId], without replacing/rebuilding the queue. A no-op (with an error echo) if [itemId] isn't a currently playable (available) queue item. */
+    suspend fun playSelected(itemId: String) = mutex.withLock {
+        val worktree = store.worktree()
+        val item = worktree.items.firstOrNull { it.itemId == itemId } ?: return@withLock
+        val mediaIndex = mediaIndexOf(worktree, itemId)
+        if (mediaIndex == null) {
+            _playbackEcho.emit(Echo(": play", "faixa indisponível", isError = true))
+            return@withLock
+        }
+        queuePlayer.seekToIndex(mediaIndex)
+        queuePlayer.play()
+        _playbackEcho.emit(Echo(": play ${item.title}", "tocando ${item.title}"))
+    }
+
+    /** The action row's `↑`/`↓ mover` (docs/design.md §5.1): shifts [itemId] one slot via [afterItemIdForMove], same underlying op as [moveItem]'s drag gesture. */
+    suspend fun moveSelected(itemId: String, direction: MoveDirection) = mutex.withLock {
+        try {
+            val before = store.worktree()
+            val itemIds = before.items.map { it.itemId }
+            val index = itemIds.indexOf(itemId)
+            if (index == -1) return@withLock
+            val rowsMoved = if (direction == MoveDirection.Up) -1 else 1
+            val afterId = afterItemIdForMove(itemIds, index, rowsMoved)
+            val fromIndex = mediaIndexOf(before, itemId)
+            store.worktreeMove(itemId, afterId)
+            val after = store.worktree()
+            val toIndex = mediaIndexOf(after, itemId)
+            if (fromIndex != null && toIndex != null) queuePlayer.moveMediaItem(fromIndex, toIndex)
+            _worktreeState.value = after
+            _readOnlyCommitLabel.value = null
+            val token = if (direction == MoveDirection.Up) "up" else "down"
+            _playbackEcho.emit(Echo(": mv $token", "item movido"))
+            verifyConsistency(after)
+            scheduleAutosave(after)
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
     /** `:w [mensagem]` — commits the worktree's net change onto the checked-out playlist (manual, independent of [autosaveEnabled]). */
     suspend fun commit(message: String?) = mutex.withLock {
         try {
@@ -297,6 +365,23 @@ class QueueController(
             _ghostRemovals.value = emptyList()
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": branch ${row.name}", "playlist ${row.name} criada"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /**
+     * The playlist `⋯` menu's `duplicar` (docs/design.md §6.3): copies
+     * [sourceId]'s current head commit into a new playlist named [newName]
+     * via [IshellCore.PlaylistSource.Commit] — unlike `:branch`, this never
+     * touches the worktree or checks the copy out, since it isn't creating a
+     * snapshot of "what's playing now", just cloning another playlist's history.
+     */
+    suspend fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String) = mutex.withLock {
+        try {
+            val headCommitId = store.log(sourceId).firstOrNull()?.id ?: throw IshellCore.PlaylistError.UnknownPlaylist
+            val row = store.createPlaylist(newName, IshellCore.PlaylistSource.Commit(headCommitId))
+            _playbackEcho.emit(Echo(": dup ${row.name}", "playlist ${row.name} duplicada de $sourceName"))
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
         }
