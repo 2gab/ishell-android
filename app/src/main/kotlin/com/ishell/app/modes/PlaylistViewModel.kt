@@ -27,7 +27,13 @@ sealed interface PlaylistSelection {
 /** The bottom contextual panel's content (docs/design.md §6.3/§11 item 4). */
 sealed interface ContextPanel {
     data object None : ContextPanel
-    data class Preview(val item: IshellCore.ItemRow) : ContextPanel
+    /**
+     * [coverUri] resolves asynchronously (`null` until then, same as the
+     * library's own preview) — see [PlaylistViewModel.selectTrack]. [uncommitted]
+     * is true when this item doesn't exist yet in the checked-out playlist's
+     * head (an `Added` line in `diffVsBase`), driving the "não commitado" line.
+     */
+    data class Preview(val item: IshellCore.ItemRow, val coverUri: String? = null, val uncommitted: Boolean = false) : ContextPanel
     data class DiffView(val title: String, val diff: IshellCore.Diff) : ContextPanel
 }
 
@@ -49,6 +55,8 @@ data class PlaylistUiState(
      * to diff against — docs/design.md §6.3 decision 4).
      */
     val diffVsBase: IshellCore.Diff? = null,
+    /** Short hash of a commit loaded read-only via `:co <hash>`, distinct from a plain detached "(solta)" queue (docs/design.md §6.3). */
+    val readOnlyCommitLabel: String? = null,
 )
 
 /**
@@ -75,6 +83,7 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun store(): IshellCore.PlaylistStoreApi = (getApplication<Application>() as IshellApplication).playlistStore()
+    private suspend fun library(): IshellCore.Library = (getApplication<Application>() as IshellApplication).library()
 
     /** Call whenever `PlayerViewModel.worktreeState` changes (wired in `IshellApp`) — refreshes everything that depends on which playlist is checked out. */
     fun onWorktreeChanged(worktree: IshellCore.Worktree) {
@@ -86,9 +95,29 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Call whenever `PlayerViewModel.readOnlyCommitLabel` changes (wired in `IshellApp`) — drives `[1]`'s "somente leitura" label. */
+    fun onReadOnlyCommitChanged(label: String?) {
+        _uiState.value = _uiState.value.copy(readOnlyCommitLabel = label)
+    }
+
+    /**
+     * Shows the preview immediately with the already-known item fields, then
+     * resolves its cover art's `uri` asynchronously (same "available now,
+     * filled in a moment later" pattern as the library's own preview — see
+     * [com.ishell.app.ui.modes.PreviewColumn]'s `loadCover`), bailing out if
+     * the selection moved on by the time it resolves.
+     */
     fun selectTrack(itemId: String) {
         val item = latestWorktree.items.firstOrNull { it.itemId == itemId } ?: return
-        _uiState.value = _uiState.value.copy(selection = PlaylistSelection.TrackSel(itemId), contextPanel = ContextPanel.Preview(item))
+        val uncommitted = _uiState.value.diffVsBase?.lines?.any { it.kind == IshellCore.DiffLineKind.Added && it.item.itemId == itemId } == true
+        _uiState.value = _uiState.value.copy(selection = PlaylistSelection.TrackSel(itemId), contextPanel = ContextPanel.Preview(item, uncommitted = uncommitted))
+        viewModelScope.launch {
+            val uri = item.recordingId?.let { runCatching { library().track(it) }.getOrNull()?.uri }
+            val stillSelected = (_uiState.value.selection as? PlaylistSelection.TrackSel)?.itemId == itemId
+            if (uri != null && stillSelected) {
+                _uiState.value = _uiState.value.copy(contextPanel = ContextPanel.Preview(item, uri, uncommitted))
+            }
+        }
     }
 
     fun selectPlaylist(playlistId: String) {

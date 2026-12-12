@@ -14,6 +14,14 @@ import kotlinx.coroutines.sync.withLock
 
 private const val FORCE_WINDOW_MS = 5_000L
 
+/**
+ * A `:rm`'d item kept visible in the queue pane as a ghost row (docs/design.md
+ * §6.3/03-playlist.png) at roughly the position it occupied, until the next
+ * commit/checkout — see [QueueController.ghostRemovals]'s KDoc for how
+ * [precedingItemId] is used to place it.
+ */
+data class GhostItem(val precedingItemId: String?, val item: IshellCore.ItemRow)
+
 /** One queued Media3 item, addressed by the worktree's own `item_id` (docs/design.md §6.3) — see [QueuePlayer]'s KDoc. */
 data class QueueMediaItem(
     val itemId: String,
@@ -78,6 +86,32 @@ class QueueController(
     private val _playbackEcho = MutableSharedFlow<Echo>(replay = 1, extraBufferCapacity = 8)
     val playbackEcho: SharedFlow<Echo> = _playbackEcho
 
+    /**
+     * Items `:rm`'d from the checked-out playlist's worktree since its last
+     * commit/checkout, oldest first. Each remembers the real item it
+     * directly followed (`null` = was first) at the moment it was removed —
+     * placing it back at that same spot reconstructs the original order even
+     * for runs of adjacent removals, since by induction every later removal
+     * in the run resolves to the same still-real anchor the first one did
+     * (the ones in between are already gone from the live worktree, so they
+     * can't be picked as an anchor). Only tracks removals from this process's
+     * lifetime — like [restore], a relaunch doesn't reconstruct history from
+     * before it; an accepted scope cut, since no core API exposes a ref's
+     * full item list to rebuild this from after the fact.
+     */
+    private val _ghostRemovals = MutableStateFlow<List<GhostItem>>(emptyList())
+    val ghostRemovals: StateFlow<List<GhostItem>> = _ghostRemovals.asStateFlow()
+
+    /**
+     * The short hash of a commit loaded read-only via [checkoutCommitRef],
+     * distinct from a plain detached "(solta)" queue (docs/design.md §6.3) —
+     * cleared by anything that moves the worktree away from that exact
+     * loaded snapshot: a fresh [restore], a library replace, any queue edit,
+     * or checking out a playlist/branch.
+     */
+    private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
+    val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
+
     /** Set when a dirty [playFromLibrary] is blocked; a second call before this deadline forces through (docs/design.md §6.3 item 2). */
     private var blockedReplaceDeadlineMs: Long? = null
 
@@ -91,6 +125,8 @@ class QueueController(
         val worktree = store.worktree()
         rebuildMedia3(worktree)
         _worktreeState.value = worktree
+        _ghostRemovals.value = emptyList()
+        _readOnlyCommitLabel.value = null
     }
 
     /**
@@ -123,6 +159,8 @@ class QueueController(
             rebuildMedia3(updated, preserveCurrentItemId = targetItemId)
             queuePlayer.play()
             _worktreeState.value = updated
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = null
 
             val title = tracks.getOrNull(clampedIndex)?.title.orEmpty()
             _playbackEcho.emit(Echo(": play $title", "tocando $title"))
@@ -153,6 +191,7 @@ class QueueController(
                 ),
             )
             _worktreeState.value = after
+            _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": queue add ${track.title}", "${track.title} adicionado à fila"))
             verifyConsistency(after)
         } catch (e: IshellCore.PlaylistError) {
@@ -160,15 +199,26 @@ class QueueController(
         }
     }
 
-    /** `:rm` — removes one item from the worktree, mirroring the removal into Media3 if it was actually queued there. */
+    /**
+     * `:rm` — removes one item from the worktree, mirroring the removal into
+     * Media3 if it was actually queued there, and keeps it as a [GhostItem]
+     * (see that class's KDoc) so the queue pane can still show it until the
+     * next commit/checkout.
+     */
     suspend fun removeItem(itemId: String) = mutex.withLock {
         try {
             val before = store.worktree()
+            val removedIndex = before.items.indexOfFirst { it.itemId == itemId }
+            if (removedIndex == -1) return@withLock
+            val removedItem = before.items[removedIndex]
+            val precedingItemId = before.items.getOrNull(removedIndex - 1)?.itemId
             val mediaIndex = mediaIndexOf(before, itemId)
             store.worktreeRemove(itemId)
             val after = store.worktree()
             mediaIndex?.let { queuePlayer.removeMediaItem(it) }
             _worktreeState.value = after
+            _ghostRemovals.value = _ghostRemovals.value + GhostItem(precedingItemId, removedItem)
+            _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": rm", "item removido da fila"))
             verifyConsistency(after)
         } catch (e: IshellCore.PlaylistError) {
@@ -186,6 +236,7 @@ class QueueController(
             val toIndex = mediaIndexOf(after, itemId)
             if (fromIndex != null && toIndex != null) queuePlayer.moveMediaItem(fromIndex, toIndex)
             _worktreeState.value = after
+            _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": move", "item reordenado"))
             verifyConsistency(after)
         } catch (e: IshellCore.PlaylistError) {
@@ -198,6 +249,7 @@ class QueueController(
         try {
             val row = store.commit(message.orEmpty())
             _worktreeState.value = store.worktree()
+            _ghostRemovals.value = emptyList()
             _playbackEcho.emit(Echo(": w", "commit ${row.short}: +${row.added} -${row.removed}"))
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho(isWriteCommand = true))
@@ -209,6 +261,8 @@ class QueueController(
         try {
             val row = store.createPlaylist(name, IshellCore.PlaylistSource.Worktree)
             _worktreeState.value = store.worktree()
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": branch ${row.name}", "playlist ${row.name} criada"))
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
@@ -222,6 +276,8 @@ class QueueController(
             val after = store.worktree()
             rebuildMedia3(after)
             _worktreeState.value = after
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": co $name", "playlist $name"))
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
@@ -235,6 +291,8 @@ class QueueController(
             val after = store.worktree()
             rebuildMedia3(after)
             _worktreeState.value = after
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = label
             _playbackEcho.emit(Echo(": co $label", "commit $label, somente leitura"))
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())

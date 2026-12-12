@@ -258,4 +258,39 @@ class QueueControllerTest {
         val order = listOf("checkout(playlist-1,force=true)", "log(playlist-1)", "checkoutCommit(head-99)", "worktreeReplace")
         assertEquals(order, store.calls.filter { it in order })
     }
+
+    @Test
+    fun `removeItem keeps a ghost remembering the real item it followed, and commit clears all ghosts`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0), fakeItem("b", 1), fakeItem("c", 2)))
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+        controller.restore()
+
+        controller.removeItem("item-b-1")
+        assertEquals(listOf(GhostItem("item-a-0", fakeItem("b", 1))), controller.ghostRemovals.value)
+
+        // "c" is now the second item (right after "a"); removing it should anchor on "a", not on
+        // the already-removed "b" -- the worktree it reads has already dropped "b" by this point.
+        controller.removeItem("item-c-2")
+        assertEquals(
+            listOf(GhostItem("item-a-0", fakeItem("b", 1)), GhostItem("item-a-0", fakeItem("c", 2))),
+            controller.ghostRemovals.value,
+        )
+
+        controller.commit(null)
+        assertEquals(emptyList<GhostItem>(), controller.ghostRemovals.value)
+    }
+
+    @Test
+    fun `checkoutCommitRef sets the read-only label, cleared by checking out a playlist`() = runBlocking {
+        val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
+        val store = FakeStore().apply { worktreeValue = worktreeValue.copy(checkedOut = checkedOut) }
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+
+        controller.checkoutCommitRef("commit-1", "c0ffee")
+        assertEquals("c0ffee", controller.readOnlyCommitLabel.value)
+
+        controller.checkoutPlaylist("playlist-1", "daft-mix", force = false)
+        assertEquals(null, controller.readOnlyCommitLabel.value)
+    }
 }

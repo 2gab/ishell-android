@@ -18,6 +18,7 @@ import androidx.media3.session.SessionToken
 import com.ishell.app.command.Echo
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
+import com.ishell.app.queue.GhostItem
 import com.ishell.app.queue.QueueController
 import com.ishell.app.queue.QueueMediaItem
 import com.ishell.app.queue.QueuePlayer
@@ -89,6 +90,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
     val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
+
+    private val _ghostRemovals = MutableStateFlow<List<GhostItem>>(emptyList())
+    val ghostRemovals: StateFlow<List<GhostItem>> = _ghostRemovals.asStateFlow()
+
+    private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
+    val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
 
     private val _playbackEcho = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
     val playbackEcho: SharedFlow<Echo> = _playbackEcho
@@ -198,6 +205,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             queueController = queue
             launch { queue.worktreeState.collect { worktree -> _worktreeState.value = worktree; refreshQueueFields(mediaController) } }
             launch { queue.playbackEcho.collect { echo -> _playbackEcho.emit(echo) } }
+            launch { queue.ghostRemovals.collect { ghosts -> _ghostRemovals.value = ghosts } }
+            launch { queue.readOnlyCommitLabel.collect { label -> _readOnlyCommitLabel.value = label } }
             // Restores the Media3 queue from the worktree at startup -- position/index
             // intentionally restart from zero (not preserved across process death), a
             // one-time startup simplification documented on QueueController.restore.

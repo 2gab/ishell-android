@@ -67,6 +67,8 @@ fun IshellApp(
         val vizStyle by visualizerViewModel.style.collectAsState()
         val libraryUiState by libraryViewModel.uiState.collectAsState()
         val worktree by playerViewModel.worktreeState.collectAsState()
+        val ghostRemovals by playerViewModel.ghostRemovals.collectAsState()
+        val readOnlyCommitLabel by playerViewModel.readOnlyCommitLabel.collectAsState()
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
         val context = LocalContext.current
@@ -104,6 +106,9 @@ fun IshellApp(
         }
         LaunchedEffect(worktree) {
             playlistViewModel.onWorktreeChanged(worktree)
+        }
+        LaunchedEffect(readOnlyCommitLabel) {
+            playlistViewModel.onReadOnlyCommitChanged(readOnlyCommitLabel)
         }
         // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
         // mode) -- just whether the full-screen visualizer overlay is currently shown
@@ -203,6 +208,7 @@ fun IshellApp(
                             3 -> PlaylistMode(
                                 uiState = playlistUiState,
                                 worktree = worktree,
+                                ghostRemovals = ghostRemovals,
                                 currentItemId = uiState.currentMediaId,
                                 onSelectTrack = playlistViewModel::selectTrack,
                                 onSelectPlaylist = playlistViewModel::selectPlaylist,
@@ -210,6 +216,7 @@ fun IshellApp(
                                 onMoveItem = { itemId, afterItemId -> playerViewModel.moveQueueItem(itemId, afterItemId) },
                                 onRemoveItem = { itemId -> playerViewModel.removeQueueItem(itemId) },
                                 onCheckoutPlaylist = { id, name -> playerViewModel.checkoutPlaylist(id, name, force = false) },
+                                loadCover = { uri -> LibraryCoverCache.load(context, uri) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                             4 -> LibraryMode(

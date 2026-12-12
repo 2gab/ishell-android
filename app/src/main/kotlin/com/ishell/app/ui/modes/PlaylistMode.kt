@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
@@ -38,13 +39,57 @@ import androidx.compose.ui.unit.sp
 import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.PlaylistSelection
 import com.ishell.app.modes.PlaylistUiState
+import com.ishell.app.queue.GhostItem
 import com.ishell.app.ui.components.Pane
+import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.formatRelativeTime
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.coreffi.IshellCore
+import androidx.compose.runtime.produceState
 import kotlin.math.roundToInt
+
+/** One row of panel `[2]`'s merged display (docs/design.md §6.3 review item #1) — see [buildQueueDisplayRows]. */
+private sealed interface QueueDisplayRow {
+    val itemId: String
+    data class Real(val item: IshellCore.ItemRow) : QueueDisplayRow {
+        override val itemId get() = item.itemId
+    }
+
+    /** A `:rm`'d item, kept visible read-only until the next commit/checkout. */
+    data class Ghost(val item: IshellCore.ItemRow) : QueueDisplayRow {
+        override val itemId get() = item.itemId
+    }
+}
+
+/**
+ * Re-inserts each [ghosts] entry right after the real (or already-placed
+ * ghost) row matching its `precedingItemId` (or at the front, if `null`),
+ * reconstructing the original order even across runs of adjacent removals
+ * and removals done in a different order than the original list (see
+ * `GhostItem`'s KDoc on `QueueController` for why `precedingItemId` alone is
+ * enough): iterates to a fixed point since a later ghost's anchor can itself
+ * be an earlier ghost not yet placed. Any left over whose anchor never
+ * resolves (shouldn't happen in practice) are appended at the end.
+ */
+private fun buildQueueDisplayRows(items: List<IshellCore.ItemRow>, ghosts: List<GhostItem>): List<QueueDisplayRow> {
+    val rows = items.map { QueueDisplayRow.Real(it) as QueueDisplayRow }.toMutableList()
+    var remaining = ghosts
+    while (remaining.isNotEmpty()) {
+        val placeable = remaining.filter { it.precedingItemId == null || rows.any { row -> row.itemId == it.precedingItemId } }
+        if (placeable.isEmpty()) break
+        placeable.forEach { ghost ->
+            val anchorIndex = if (ghost.precedingItemId == null) -1 else rows.indexOfLast { it.itemId == ghost.precedingItemId }
+            var insertAt = anchorIndex + 1
+            while (insertAt < rows.size && rows[insertAt] is QueueDisplayRow.Ghost) insertAt++
+            rows.add(insertAt, QueueDisplayRow.Ghost(ghost.item))
+        }
+        remaining = remaining - placeable.toSet()
+    }
+    remaining.forEach { rows.add(QueueDisplayRow.Ghost(it.item)) }
+    return rows
+}
 
 /**
  * Mode `3` — `playlist` (docs/design.md §6.3, `03-playlist.png`), `lazygit`-style:
@@ -56,6 +101,8 @@ import kotlin.math.roundToInt
 fun PlaylistMode(
     uiState: PlaylistUiState,
     worktree: IshellCore.Worktree,
+    /** `:rm`'d items still shown as ghost rows until the next commit/checkout — see `QueueController.ghostRemovals`'s KDoc. */
+    ghostRemovals: List<GhostItem>,
     /** The worktree `item_id` Media3 is currently playing (`PlayerUiState.currentMediaId`) — `▶` in the queue pane. */
     currentItemId: String?,
     onSelectTrack: (String) -> Unit,
@@ -64,6 +111,7 @@ fun PlaylistMode(
     onMoveItem: (itemId: String, afterItemId: String?) -> Unit,
     onRemoveItem: (String) -> Unit,
     onCheckoutPlaylist: (id: String, name: String) -> Unit,
+    loadCover: suspend (String) -> ByteArray?,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
@@ -71,12 +119,15 @@ fun PlaylistMode(
     val addedItemIds = remember(uiState.diffVsBase) {
         uiState.diffVsBase?.lines?.filter { it.kind == IshellCore.DiffLineKind.Added }?.map { it.item.itemId }?.toSet() ?: emptySet()
     }
-    val addedRemoved = uiState.diffVsBase?.let { diff ->
-        diff.lines.count { it.kind == IshellCore.DiffLineKind.Added } to diff.lines.count { it.kind == IshellCore.DiffLineKind.Removed }
-    }
+    // Hidden entirely rather than shown as "+0 -0" (docs/design.md §6.3 review) -- a clean,
+    // checked-out playlist has nothing to report here, same as a detached queue (null).
+    val addedRemoved = uiState.diffVsBase
+        ?.let { diff -> diff.lines.count { it.kind == IshellCore.DiffLineKind.Added } to diff.lines.count { it.kind == IshellCore.DiffLineKind.Removed } }
+        ?.takeIf { (added, removed) -> added > 0 || removed > 0 }
+    val displayRows = remember(worktree.items, ghostRemovals) { buildQueueDisplayRows(worktree.items, ghostRemovals) }
 
     Column(modifier = modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
-        Header(worktree)
+        Header(worktree, uiState.readOnlyCommitLabel)
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
             val isWide = maxWidth > maxHeight
@@ -84,7 +135,8 @@ fun PlaylistMode(
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         QueuePane(
-                            worktree = worktree,
+                            displayRows = displayRows,
+                            itemCount = worktree.items.size,
                             selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId,
                             currentItemId = currentItemId,
                             addedItemIds = addedItemIds,
@@ -94,7 +146,7 @@ fun PlaylistMode(
                             onMove = onMoveItem,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
-                        ContextualPane(uiState.contextPanel, modifier = Modifier.weight(1f).fillMaxWidth())
+                        ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
                     }
                     Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlaylistsPane(
@@ -116,7 +168,8 @@ fun PlaylistMode(
             } else {
                 Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     QueuePane(
-                        worktree = worktree,
+                        displayRows = displayRows,
+                        itemCount = worktree.items.size,
                         selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId,
                         currentItemId = currentItemId,
                         addedItemIds = addedItemIds,
@@ -126,7 +179,7 @@ fun PlaylistMode(
                         onMove = onMoveItem,
                         modifier = Modifier.weight(2f).fillMaxWidth(),
                     )
-                    ContextualPane(uiState.contextPanel, modifier = Modifier.weight(2f).fillMaxWidth())
+                    ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(2f).fillMaxWidth())
                     Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlaylistsPane(
                             playlists = uiState.playlists,
@@ -155,14 +208,29 @@ fun PlaylistMode(
     }
 }
 
-/** `[1]` — not boxed like the other panels (docs/design.md §6.3): a slim identity bar, not a lazygit pane. */
+/**
+ * `[1]` — not boxed like the other panels (docs/design.md §6.3): a slim
+ * identity bar, not a lazygit pane. A commit loaded read-only via `:co
+ * <hash>` ([readOnlyCommitLabel]) is distinct from a plain detached queue
+ * ("(solta)") — the latter is a freely editable queue that just isn't tied
+ * to any playlist, the former is a specific historical snapshot.
+ */
 @Composable
-private fun Header(worktree: IshellCore.Worktree) {
+private fun Header(worktree: IshellCore.Worktree, readOnlyCommitLabel: String?) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val checkedOut = worktree.checkedOut
-    val label = if (checkedOut != null) "${checkedOut.name}${if (worktree.dirty) " *" else ""}" else "(solta)"
-    val color = if (checkedOut == null) tokens.dim else if (worktree.dirty) tokens.warn else tokens.accent
+    val label = when {
+        readOnlyCommitLabel != null -> "$readOnlyCommitLabel · somente leitura"
+        checkedOut != null -> "${checkedOut.name}${if (worktree.dirty) " *" else ""}"
+        else -> "(solta)"
+    }
+    val color = when {
+        readOnlyCommitLabel != null -> tokens.dim
+        checkedOut == null -> tokens.dim
+        worktree.dirty -> tokens.warn
+        else -> tokens.accent
+    }
     Row(modifier = Modifier.semantics { contentDescription = "playlist atual: $label" }) {
         BasicText("[1] ", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
         BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
@@ -172,7 +240,8 @@ private fun Header(worktree: IshellCore.Worktree) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QueuePane(
-    worktree: IshellCore.Worktree,
+    displayRows: List<QueueDisplayRow>,
+    itemCount: Int,
     selectedItemId: String?,
     currentItemId: String?,
     addedItemIds: Set<String>,
@@ -188,7 +257,7 @@ private fun QueuePane(
     Pane(
         label = "[2] queue · working tree",
         modifier = modifier,
-        contentDescription = "fila, ${worktree.items.size} itens",
+        contentDescription = "fila, $itemCount itens",
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             corner?.let {
@@ -198,24 +267,52 @@ private fun QueuePane(
                     style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
                 )
             }
-            val itemIds = remember(worktree.items) { worktree.items.map { it.itemId } }
+            // Drag-reorder math addresses only real rows -- a ghost row isn't part of the
+            // live worktree's order, so it's skipped entirely when computing neighbor indices.
+            val itemIds = remember(displayRows) { displayRows.filterIsInstance<QueueDisplayRow.Real>().map { it.item.itemId } }
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                items(worktree.items.size, key = { worktree.items[it].itemId }) { index ->
-                    val item = worktree.items[index]
-                    QueueRow(
-                        item = item,
-                        index = index,
-                        itemIds = itemIds,
-                        selected = item.itemId == selectedItemId,
-                        isPlaying = item.itemId == currentItemId,
-                        added = item.itemId in addedItemIds,
-                        onTap = { onTap(item.itemId) },
-                        onRemove = { onRemove(item.itemId) },
-                        onMove = onMove,
-                    )
+                items(displayRows.size, key = { displayRows[it].itemId }) { position ->
+                    when (val row = displayRows[position]) {
+                        is QueueDisplayRow.Real -> {
+                            val realIndex = itemIds.indexOf(row.item.itemId)
+                            QueueRow(
+                                item = row.item,
+                                index = realIndex,
+                                itemIds = itemIds,
+                                selected = row.item.itemId == selectedItemId,
+                                isPlaying = row.item.itemId == currentItemId,
+                                added = row.item.itemId in addedItemIds,
+                                onTap = { onTap(row.item.itemId) },
+                                onRemove = { onRemove(row.item.itemId) },
+                                onMove = onMove,
+                            )
+                        }
+                        is QueueDisplayRow.Ghost -> GhostQueueRow(row.item)
+                    }
                 }
             }
         }
+    }
+}
+
+/** A `:rm`'d item, still shown read-only at roughly its original position (docs/design.md §6.3 review item #1). */
+@Composable
+private fun GhostQueueRow(item: IshellCore.ItemRow) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = density.minLineHeightDp.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = "− ${item.title}",
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+            style = TextStyle(color = tokens.err, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+        )
     }
 }
 
@@ -414,7 +511,7 @@ private fun CommitsPane(
 }
 
 @Composable
-private fun ContextualPane(contextPanel: ContextPanel, modifier: Modifier = Modifier) {
+private fun ContextualPane(contextPanel: ContextPanel, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     when (contextPanel) {
@@ -422,18 +519,32 @@ private fun ContextualPane(contextPanel: ContextPanel, modifier: Modifier = Modi
             BasicText("selecione um item", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
         }
         is ContextPanel.Preview -> Pane(label = "preview", modifier = modifier, contentDescription = "preview, ${contextPanel.item.title}") {
-            Column {
-                BasicText(contextPanel.item.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
-                val detail = buildString {
-                    contextPanel.item.artist?.let { append(it) }
-                    contextPanel.item.album?.let { if (isNotEmpty()) append(" · "); append(it) }
-                    contextPanel.item.durationMs?.let { if (isNotEmpty()) append(" · "); append(formatMs(it)) }
-                }
-                if (detail.isNotEmpty()) {
-                    BasicText(detail, modifier = Modifier.padding(top = 2.dp), style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
-                }
-                if (!contextPanel.item.available) {
-                    BasicText("indisponível", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+            // Same cover component/pattern as the library's own preview (LibraryMode's
+            // PreviewPaneHorizontal) -- coverUri resolves asynchronously, so it's null for a
+            // beat. A side-by-side row, not a tall column: this pane shares its landscape
+            // column 50/50 with the queue pane above it, nowhere near tall enough for a
+            // full-width cover plus text stacked under it.
+            val cover by produceState<ByteArray?>(initialValue = null, contextPanel.coverUri) {
+                value = contextPanel.coverUri?.let { loadCover(it) }
+            }
+            Row {
+                TrackCover(coverArt = cover, seed = contextPanel.item.itemId.hashCode(), modifier = Modifier.size(64.dp))
+                Column(modifier = Modifier.padding(start = 12.dp)) {
+                    BasicText(contextPanel.item.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    val detail = buildString {
+                        contextPanel.item.artist?.let { append(it) }
+                        contextPanel.item.album?.let { if (isNotEmpty()) append(" · "); append(it) }
+                        contextPanel.item.durationMs?.let { if (isNotEmpty()) append(" · "); append(formatMs(it)) }
+                    }
+                    if (detail.isNotEmpty()) {
+                        BasicText(detail, modifier = Modifier.padding(top = 2.dp), style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                    }
+                    if (!contextPanel.item.available) {
+                        BasicText("indisponível", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                    }
+                    if (contextPanel.uncommitted) {
+                        BasicText("não commitado", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                    }
                 }
             }
         }
