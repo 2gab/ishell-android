@@ -9,6 +9,10 @@ fun formatMs(ms: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
+/** Truncates to [maxChars] with a trailing `…` (docs/design.md §5.1's status-line title, ~12 chars in portrait). */
+fun truncateTitle(title: String, maxChars: Int): String =
+    if (title.length <= maxChars) title else title.take((maxChars - 1).coerceAtLeast(1)) + "…"
+
 /** `"3h"`, `"2d"`, ... for mode 3's commit log (docs/design.md §6.3) — [nowMs]/[thenMs] are both `System.currentTimeMillis()`-style unix millis. */
 fun formatRelativeTime(nowMs: Long, thenMs: Long): String {
     val diffMs = (nowMs - thenMs).coerceAtLeast(0L)
