@@ -88,7 +88,13 @@ fun IshellApp(
             libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
         }
         LaunchedEffect(playerViewModel) {
-            playerViewModel.playbackEcho.collect { echo -> triadState.applyEcho(echo) }
+            playerViewModel.playbackEcho.collect { echo ->
+                triadState.applyEcho(echo)
+                // Every playbackEcho follows a QueueController mutation (docs/design.md §6.3) --
+                // :branch/:co/:rename/:delete/:w all change playlists()/log(), which
+                // PlaylistViewModel otherwise only reads once at startup.
+                playlistViewModel.refreshAfterMutation()
+            }
         }
         LaunchedEffect(playlistViewModel) {
             playlistViewModel.playlistEcho.collect { echo -> triadState.applyEcho(echo) }

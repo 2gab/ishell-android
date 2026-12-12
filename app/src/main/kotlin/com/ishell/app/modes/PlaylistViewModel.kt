@@ -184,7 +184,9 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
             _uiState.value = _uiState.value.copy(diffVsBase = null)
             return
         }
-        val diff = runCatching { store().diff(IshellCore.PlaylistRef.Worktree, IshellCore.PlaylistRef.Head(checkedOutId)) }.getOrNull()
+        // a=old (head/base), b=new (worktree): items only in the worktree are Added, items only
+        // at head are Removed -- matches "what changed in the queue since the last commit".
+        val diff = runCatching { store().diff(IshellCore.PlaylistRef.Head(checkedOutId), IshellCore.PlaylistRef.Worktree) }.getOrNull()
         _uiState.value = _uiState.value.copy(diffVsBase = diff)
     }
 
