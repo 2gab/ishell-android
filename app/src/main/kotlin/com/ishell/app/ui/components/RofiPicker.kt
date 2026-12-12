@@ -25,7 +25,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -36,8 +39,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -263,16 +268,36 @@ fun RofiPickerTextField(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
+    // Local TextFieldValue, not just mirroring `value`, so the *initial* selection can start
+    // after any pre-filled text (docs/design.md §5.1 review: renaming/duplicating a playlist
+    // pre-fills its current name, cursor belongs at the end, not before the first character) --
+    // `remember` with no key runs once per composable entry, same lifetime as `focusRequester`
+    // above. Typing afterwards updates this directly from the field's own onValueChange, same
+    // as any other text field; nothing outside this composable ever pushes a different `value`
+    // in except via that same typing, so this never drifts from the caller's state.
+    var fieldValue by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
+
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         BasicText("› ", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
         Box(modifier = Modifier.weight(1f)) {
-            if (value.isEmpty() && placeholder != null) {
-                BasicText(placeholder, style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            // 4dp clearance from the "› " prefix (same gap Triad.kt's own command field uses) --
+            // without it the cursor at position 0 sits flush against the prefix glyph, reading as
+            // overlapping the text/placeholder's first character (docs/design.md §5.1 review).
+            if (fieldValue.text.isEmpty() && placeholder != null) {
+                BasicText(
+                    placeholder,
+                    modifier = Modifier.padding(start = 4.dp),
+                    style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                )
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = fieldValue,
+                onValueChange = { new ->
+                    fieldValue = new
+                    onValueChange(new.text)
+                },
                 modifier = Modifier
+                    .padding(start = 4.dp)
                     .focusRequester(focusRequester)
                     .semantics { this.contentDescription = contentDescription },
                 textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
