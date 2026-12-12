@@ -59,6 +59,13 @@ interface PlayerActions {
  * @param onQueueAddSelection adds whatever's currently selected in library
  *   mode to the queue, returning its title (for the echo) or `null` if
  *   nothing is selected.
+ *
+ * Playlist mode (`3`, docs/design.md §6.3) commands are all fire-and-launch,
+ * like [onRescan]/[onAddFolderRequested]: the callback kicks off a suspend
+ * operation (through `QueueController`/`PlaylistViewModel`) and this method
+ * returns an immediate, optimistic [Echo]; the real result (success or an
+ * `E37`/`E32`-style error) arrives moments later via `playbackEcho`/
+ * `playlistEcho`, same pattern as `LibraryViewModel.scanEcho`.
  */
 class CommandRouter(
     private val actions: PlayerActions,
@@ -69,6 +76,14 @@ class CommandRouter(
     private val onAddFolderRequested: () -> Unit = {},
     private val onSources: () -> String = { "" },
     private val onQueueAddSelection: () -> String? = { null },
+    private val onWrite: (String?) -> Unit = {},
+    private val onCreateBranch: (String) -> Unit = {},
+    private val onCheckout: (target: String, force: Boolean) -> Unit = { _, _ -> },
+    private val onRemoveSelected: () -> Unit = {},
+    private val onLog: () -> Unit = {},
+    private val onDiff: (String) -> Unit = {},
+    private val onRenamePlaylist: (String) -> Unit = {},
+    private val onDeletePlaylist: (name: String, force: Boolean) -> Unit = { _, _ -> },
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -94,6 +109,14 @@ class CommandRouter(
     fun addFolder(): Echo = dispatch("add-folder")
     fun sources(): Echo = dispatch("sources")
     fun queueAddSelection(): Echo = dispatch("queue add")
+    fun write(message: String? = null): Echo = dispatch("w ${message.orEmpty()}".trimEnd())
+    fun createBranch(name: String): Echo = dispatch("branch $name")
+    fun checkout(target: String, force: Boolean = false): Echo = dispatch("co${if (force) "!" else ""} $target")
+    fun removeSelected(): Echo = dispatch("rm")
+    fun log(): Echo = dispatch("log")
+    fun diff(name: String): Echo = dispatch("diff $name")
+    fun renamePlaylist(newName: String): Echo = dispatch("rename $newName")
+    fun deletePlaylist(name: String, force: Boolean = false): Echo = dispatch("delete${if (force) "!" else ""} $name")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
@@ -151,6 +174,47 @@ class CommandRouter(
                 Echo(": queue add $title", "$title adicionado à fila")
             } else {
                 Echo(": queue add", "nada selecionado para adicionar à fila")
+            }
+        }
+        is Command.Write -> {
+            onWrite(command.message)
+            Echo(": w ${command.message.orEmpty()}".trimEnd(), "commitando")
+        }
+        is Command.CreateBranch -> {
+            onCreateBranch(command.name)
+            Echo(": branch ${command.name}", "criando playlist ${command.name}")
+        }
+        is Command.Checkout -> {
+            onCheckout(command.target, command.force)
+            val prefix = if (command.force) ": co!" else ": co"
+            Echo("$prefix ${command.target}", "mudando para ${command.target}")
+        }
+        Command.RemoveSelected -> {
+            onRemoveSelected()
+            Echo(": rm", "removendo item da fila")
+        }
+        Command.Log -> {
+            onLog()
+            Echo(": log", "histórico da playlist")
+        }
+        is Command.Diff -> {
+            onDiff(command.name)
+            Echo(": diff ${command.name}", "comparando com ${command.name}")
+        }
+        is Command.RenamePlaylist -> {
+            onRenamePlaylist(command.newName)
+            Echo(": rename ${command.newName}", "renomeando para ${command.newName}")
+        }
+        is Command.DeletePlaylist -> {
+            if (command.force) {
+                onDeletePlaylist(command.name, true)
+                Echo(": delete! ${command.name}", "apagando ${command.name}")
+            } else {
+                Echo(
+                    commandText = "use :delete! ${command.name} para confirmar",
+                    announcement = "confirme com delete forçado para apagar ${command.name}",
+                    isWarn = true,
+                )
             }
         }
     }

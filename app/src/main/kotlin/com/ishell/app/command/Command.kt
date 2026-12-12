@@ -32,6 +32,30 @@ sealed interface Command {
 
     /** `:queue add` — adds whatever's currently selected in library mode to the end of the queue. */
     data object QueueAddSelection : Command
+
+    /** `:w [mensagem]` — commits the worktree onto the checked-out playlist (docs/design.md §6.3). */
+    data class Write(val message: String?) : Command
+
+    /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out. */
+    data class CreateBranch(val name: String) : Command
+
+    /** `:co[!] <nome|hash>` — checkout a playlist (`!` discards a dirty worktree) or a bare commit (always read-only/detached). */
+    data class Checkout(val target: String, val force: Boolean) : Command
+
+    /** `:rm` — removes the selected item from the queue (mode 3). */
+    data object RemoveSelected : Command
+
+    /** `:log` — shows the checked-out playlist's commit history. */
+    data object Log : Command
+
+    /** `:diff <nome>` — diffs the worktree (or checked-out playlist) against another playlist by name. */
+    data class Diff(val name: String) : Command
+
+    /** `:rename <novo>` — renames the checked-out playlist. */
+    data class RenamePlaylist(val newName: String) : Command
+
+    /** `:delete[!] <nome>` — deletes a playlist; `!` is the required confirmation. */
+    data class DeletePlaylist(val name: String, val force: Boolean) : Command
 }
 
 /** `off → all → one` (docs/design.md §6.2); [CommandRouter] cycles through this on every `:repeat`. */
@@ -71,8 +95,12 @@ object CommandParser {
         trimmed.toIntOrNull()?.let { return ParseResult.Ok(Command.SwitchMode(it)) }
 
         val spaceIndex = trimmed.indexOf(' ')
-        val word = if (spaceIndex == -1) trimmed else trimmed.substring(0, spaceIndex)
+        val rawWord = if (spaceIndex == -1) trimmed else trimmed.substring(0, spaceIndex)
         val rest = if (spaceIndex == -1) "" else trimmed.substring(spaceIndex + 1).trim()
+        // Vim-style trailing `!` on the command word is a force/confirm flag (`:co!`, `:delete!`),
+        // generic rather than per-command so any future `word!` gets the same treatment for free.
+        val force = rawWord.endsWith("!")
+        val word = rawWord.removeSuffix("!")
 
         val command = when (word) {
             "play" -> Command.Play
@@ -90,6 +118,14 @@ object CommandParser {
             "add-folder" -> Command.AddFolder
             "sources" -> Command.Sources
             "queue" -> parseQueue(rest)
+            "w" -> Command.Write(rest.ifBlank { null })
+            "branch" -> rest.ifBlank { null }?.let { Command.CreateBranch(it) }
+            "co" -> rest.ifBlank { null }?.let { Command.Checkout(it, force) }
+            "rm" -> Command.RemoveSelected
+            "log" -> Command.Log
+            "diff" -> rest.ifBlank { null }?.let { Command.Diff(it) }
+            "rename" -> rest.ifBlank { null }?.let { Command.RenamePlaylist(it) }
+            "delete" -> rest.ifBlank { null }?.let { Command.DeletePlaylist(it, force) }
             else -> null
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)

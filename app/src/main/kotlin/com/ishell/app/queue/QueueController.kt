@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.queue
+
+import com.ishell.app.command.Echo
+import com.ishell.coreffi.IshellCore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private const val FORCE_WINDOW_MS = 5_000L
+
+/** How long a dirty worktree sits untouched before autosave groups it into one commit (docs/design.md §6.3 item 5). */
+private const val AUTOSAVE_DEBOUNCE_MS = 30_000L
+
+/**
+ * A `:rm`'d item kept visible in the queue pane as a ghost row (docs/design.md
+ * §6.3/03-playlist.png) at roughly the position it occupied, until the next
+ * commit/checkout — see [QueueController.ghostRemovals]'s KDoc for how
+ * [precedingItemId] is used to place it.
+ */
+data class GhostItem(val precedingItemId: String?, val item: IshellCore.ItemRow)
+
+/** One queued Media3 item, addressed by the worktree's own `item_id` (docs/design.md §6.3) — see [QueuePlayer]'s KDoc. */
+data class QueueMediaItem(
+    val itemId: String,
+    val uri: String,
+    val title: String,
+    val artist: String?,
+    val album: String?,
+    val trackNo: Int?,
+    val discNo: Int?,
+    val year: Int?,
+)
+
+/**
+ * The real Media3 queue, abstracted so [QueueController] is unit-testable
+ * with a fake instead of a real `MediaController`. `mediaId` throughout is
+ * the worktree `item_id`, not a recording id (docs/design.md §6.3 — unlike
+ * the recording id, it's unique even across duplicate tracks and is what
+ * `worktree_remove`/`worktree_move` address).
+ */
+interface QueuePlayer {
+    fun mediaIds(): List<String>
+    fun currentMediaId(): String?
+    fun currentPositionMs(): Long
+    fun setMediaItems(items: List<QueueMediaItem>, startIndex: Int, startPositionMs: Long = 0L)
+    fun addMediaItem(index: Int, item: QueueMediaItem)
+    fun removeMediaItem(index: Int)
+    fun moveMediaItem(from: Int, to: Int)
+    fun prepare()
+    fun play()
+}
+
+/**
+ * The single owner of worktree mutation + Media3 mirroring (docs/design.md
+ * §6.3, item 2 of the etapa 4b task: "queue = worktree, source of truth in
+ * the core"). Every public method is serialized behind [mutex] — one
+ * operation at a time, in arrival order, so two fast taps/gestures never
+ * race into interleaved core + Media3 calls — and, after any incremental
+ * (non-wholesale) Media3 edit, [verifyConsistency] re-checks the mirror
+ * against the worktree and rebuilds it wholesale on any drift.
+ *
+ * Plain class, not an `AndroidViewModel`, precisely so it's constructible
+ * with fakes (a fake [IshellCore.PlaylistStore]-backed test double isn't
+ * practical since that's a real uniffi object; tests instead fake
+ * [QueuePlayer] and drive the controller against a real throwaway SQLite
+ * [IshellCore.PlaylistStore], same fixture style as `LibraryInstrumentedTest`
+ * — see `QueueControllerTest`/`QueueControllerInstrumentedTest`).
+ */
+class QueueController(
+    private val store: IshellCore.PlaylistStoreApi,
+    /** Resolves a recording id to its library row (for the playable `uri`/full metadata) — `IshellCore.Library::track`, a plain suspend lambda so this is fakeable in a JVM unit test. */
+    private val resolveTrack: suspend (String) -> IshellCore.TrackRow?,
+    private val queuePlayer: QueuePlayer,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val logWarn: (String) -> Unit = {},
+    /** The autosave preference (docs/design.md §6.3 item 5) — [PlaylistSettings.autosaveEnabled] in production, a plain lambda here so it's fakeable in a JVM unit test. */
+    private val autosaveEnabled: () -> Boolean = { true },
+    /** Hosts the autosave debounce timer (see [scheduleAutosave]) — pass the owning `ViewModel`'s `viewModelScope` in production so the timer dies with it; a test passes its own `TestScope` to drive the delay with virtual time. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
+    private val mutex = Mutex()
+    private var autosaveJob: Job? = null
+
+    private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
+    val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
+
+    /** `replay = 1` so a late subscriber (a UI just collecting, or a test with no collector at all) can still read the latest result via [SharedFlow.replayCache] instead of racing to subscribe before the next mutation emits. */
+    private val _playbackEcho = MutableSharedFlow<Echo>(replay = 1, extraBufferCapacity = 8)
+    val playbackEcho: SharedFlow<Echo> = _playbackEcho
+
+    /**
+     * Items `:rm`'d from the checked-out playlist's worktree since its last
+     * commit/checkout, oldest first. Each remembers the real item it
+     * directly followed (`null` = was first) at the moment it was removed —
+     * placing it back at that same spot reconstructs the original order even
+     * for runs of adjacent removals, since by induction every later removal
+     * in the run resolves to the same still-real anchor the first one did
+     * (the ones in between are already gone from the live worktree, so they
+     * can't be picked as an anchor). Only tracks removals from this process's
+     * lifetime — like [restore], a relaunch doesn't reconstruct history from
+     * before it; an accepted scope cut, since no core API exposes a ref's
+     * full item list to rebuild this from after the fact.
+     */
+    private val _ghostRemovals = MutableStateFlow<List<GhostItem>>(emptyList())
+    val ghostRemovals: StateFlow<List<GhostItem>> = _ghostRemovals.asStateFlow()
+
+    /**
+     * The short hash of a commit loaded read-only via [checkoutCommitRef],
+     * distinct from a plain detached "(solta)" queue (docs/design.md §6.3) —
+     * cleared by anything that moves the worktree away from that exact
+     * loaded snapshot: a fresh [restore], a library replace, any queue edit,
+     * or checking out a playlist/branch.
+     */
+    private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
+    val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
+
+    /** Set when a dirty [playFromLibrary] is blocked; a second call before this deadline forces through (docs/design.md §6.3 item 2). */
+    private var blockedReplaceDeadlineMs: Long? = null
+
+    /**
+     * Restores the Media3 queue from the worktree at app startup. Position/
+     * current index intentionally restart from zero (not preserved) — a
+     * one-time startup simplification, not the drift-recovery path in
+     * [verifyConsistency]. Prepares but does not play.
+     */
+    suspend fun restore() = mutex.withLock {
+        val worktree = store.worktree()
+        rebuildMedia3(worktree)
+        _worktreeState.value = worktree
+        _ghostRemovals.value = emptyList()
+        _readOnlyCommitLabel.value = null
+    }
+
+    /**
+     * Replaces the queue with [tracks] starting at [startIndex] (docs/design.md
+     * §6.4: tapping a track in library mode plays its album from there).
+     * Detaches any checked-out playlist first (see [detachIfNeeded]) so the
+     * old playlist is left untouched and clean, never silently dirtied by an
+     * unrelated "play this instead" tap. If the worktree is dirty, refuses
+     * with an `E37` echo unless [force] is set or this is a second call
+     * within [FORCE_WINDOW_MS] of a blocked one.
+     */
+    suspend fun playFromLibrary(tracks: List<IshellCore.TrackRow>, startIndex: Int, force: Boolean = false) = mutex.withLock {
+        if (tracks.isEmpty()) return@withLock
+        try {
+            // Autosave (docs/design.md §6.3 item 5): commit the outgoing playlist's pending
+            // changes first instead of blocking with E37 -- only `force`'s manual-mode discard
+            // path still loses dirty work on purpose. No-ops (see autosaveCommitIfDirty) when
+            // disabled, detached (nothing to commit onto), or already clean.
+            if (autosaveEnabled()) autosaveCommitIfDirty()
+            val current = store.worktree()
+            val bypassGuard = force || withinForceWindow()
+            if (current.dirty && !bypassGuard) {
+                blockedReplaceDeadlineMs = clock() + FORCE_WINDOW_MS
+                _playbackEcho.emit(IshellCore.PlaylistError.DirtyWorktree.toEcho())
+                return@withLock
+            }
+            blockedReplaceDeadlineMs = null
+
+            detachIfNeeded(current)
+            store.worktreeReplace(tracks.map { it.id })
+            val updated = store.worktree()
+
+            val clampedIndex = startIndex.coerceIn(0, tracks.lastIndex)
+            val targetItemId = updated.items.getOrNull(clampedIndex)?.itemId
+            rebuildMedia3(updated, preserveCurrentItemId = targetItemId)
+            queuePlayer.play()
+            _worktreeState.value = updated
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = null
+
+            val title = tracks.getOrNull(clampedIndex)?.title.orEmpty()
+            _playbackEcho.emit(Echo(": play $title", "tocando $title"))
+            verifyConsistency(updated)
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** Adds one library track to the end of the queue (docs/design.md §6.4 "hold: queue"); dirties any checked-out playlist. */
+    suspend fun queueAdd(track: IshellCore.TrackRow) = mutex.withLock {
+        try {
+            val before = store.worktree()
+            store.worktreeInsert(afterItemId = before.items.lastOrNull()?.itemId, recordingIds = listOf(track.id))
+            val after = store.worktree()
+            val newItem = after.items.last()
+            queuePlayer.addMediaItem(
+                index = queuePlayer.mediaIds().size,
+                item = QueueMediaItem(
+                    itemId = newItem.itemId,
+                    uri = track.uri,
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album,
+                    trackNo = track.trackNo,
+                    discNo = track.discNo,
+                    year = track.year,
+                ),
+            )
+            _worktreeState.value = after
+            _readOnlyCommitLabel.value = null
+            _playbackEcho.emit(Echo(": queue add ${track.title}", "${track.title} adicionado à fila"))
+            verifyConsistency(after)
+            scheduleAutosave(after)
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /**
+     * `:rm` — removes one item from the worktree, mirroring the removal into
+     * Media3 if it was actually queued there, and keeps it as a [GhostItem]
+     * (see that class's KDoc) so the queue pane can still show it until the
+     * next commit/checkout.
+     */
+    suspend fun removeItem(itemId: String) = mutex.withLock {
+        try {
+            val before = store.worktree()
+            val removedIndex = before.items.indexOfFirst { it.itemId == itemId }
+            if (removedIndex == -1) return@withLock
+            val removedItem = before.items[removedIndex]
+            val precedingItemId = before.items.getOrNull(removedIndex - 1)?.itemId
+            val mediaIndex = mediaIndexOf(before, itemId)
+            store.worktreeRemove(itemId)
+            val after = store.worktree()
+            mediaIndex?.let { queuePlayer.removeMediaItem(it) }
+            _worktreeState.value = after
+            _ghostRemovals.value = _ghostRemovals.value + GhostItem(precedingItemId, removedItem)
+            _readOnlyCommitLabel.value = null
+            _playbackEcho.emit(Echo(": rm", "item removido da fila"))
+            verifyConsistency(after)
+            scheduleAutosave(after)
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** Drag-to-reorder in the queue pane (docs/design.md §6.3). */
+    suspend fun moveItem(itemId: String, afterItemId: String?) = mutex.withLock {
+        try {
+            val before = store.worktree()
+            val fromIndex = mediaIndexOf(before, itemId)
+            store.worktreeMove(itemId, afterItemId)
+            val after = store.worktree()
+            val toIndex = mediaIndexOf(after, itemId)
+            if (fromIndex != null && toIndex != null) queuePlayer.moveMediaItem(fromIndex, toIndex)
+            _worktreeState.value = after
+            _readOnlyCommitLabel.value = null
+            _playbackEcho.emit(Echo(": move", "item reordenado"))
+            verifyConsistency(after)
+            scheduleAutosave(after)
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** `:w [mensagem]` — commits the worktree's net change onto the checked-out playlist (manual, independent of [autosaveEnabled]). */
+    suspend fun commit(message: String?) = mutex.withLock {
+        try {
+            cancelAutosaveTimer()
+            val row = store.commit(message.orEmpty())
+            _worktreeState.value = store.worktree()
+            _ghostRemovals.value = emptyList()
+            _playbackEcho.emit(Echo(": w", "commit ${row.short}: +${row.added} -${row.removed}"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho(isWriteCommand = true))
+        }
+    }
+
+    /**
+     * Groups whatever's dirty into one commit right now, bypassing the 30s
+     * debounce (docs/design.md §6.3 item 5) — the three event-driven
+     * triggers: leaving mode 3, the app going to background, and (via
+     * [checkoutPlaylist]/[checkoutCommitRef] calling [autosaveCommitIfDirty]
+     * directly) switching playlists. A thin public wrapper so UI call sites
+     * don't need their own mutex handling.
+     */
+    suspend fun autosaveNow() = mutex.withLock { autosaveCommitIfDirty() }
+
+    /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out (core does the checkout itself). */
+    suspend fun createBranch(name: String) = mutex.withLock {
+        try {
+            val row = store.createPlaylist(name, IshellCore.PlaylistSource.Worktree)
+            _worktreeState.value = store.worktree()
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = null
+            _playbackEcho.emit(Echo(": branch ${row.name}", "playlist ${row.name} criada"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** `:co[!] <nome>` (already resolved to a playlist id by the caller — see `PlaylistViewModel`). */
+    suspend fun checkoutPlaylist(id: String, name: String, force: Boolean) = mutex.withLock {
+        try {
+            // Autosave (docs/design.md §6.3 item 5): group pending edits onto the outgoing
+            // playlist before switching away, rather than requiring `force` to discard them.
+            if (autosaveEnabled()) autosaveCommitIfDirty()
+            store.checkout(id, force)
+            val after = store.worktree()
+            rebuildMedia3(after)
+            _worktreeState.value = after
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = null
+            _playbackEcho.emit(Echo(": co $name", "playlist $name"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** `:co <hash>` (already resolved to a commit id) — always detached/read-only, no force override (matches the core). */
+    suspend fun checkoutCommitRef(commitId: String, label: String) = mutex.withLock {
+        try {
+            // Same autosave-before-switching rationale as checkoutPlaylist.
+            if (autosaveEnabled()) autosaveCommitIfDirty()
+            store.checkoutCommit(commitId)
+            val after = store.worktree()
+            rebuildMedia3(after)
+            _worktreeState.value = after
+            _ghostRemovals.value = emptyList()
+            _readOnlyCommitLabel.value = label
+            _playbackEcho.emit(Echo(": co $label", "commit $label, somente leitura"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** `:rename <novo>` — renames the checked-out playlist. */
+    suspend fun renamePlaylist(id: String, newName: String) = mutex.withLock {
+        try {
+            store.renamePlaylist(id, newName)
+            _worktreeState.value = store.worktree()
+            _playbackEcho.emit(Echo(": rename $newName", "playlist renomeada para $newName"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /** `:delete! <nome>` (confirmation already required by the caller/parser). */
+    suspend fun deletePlaylist(id: String, name: String) = mutex.withLock {
+        try {
+            store.deletePlaylist(id)
+            _worktreeState.value = store.worktree()
+            _playbackEcho.emit(Echo(": delete! $name", "playlist $name apagada"))
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    /**
+     * Restarts the 30s "no new changes" autosave debounce (docs/design.md
+     * §6.3 item 5) on [worktree] — cancels any still-pending timer first, so
+     * a burst of edits (e.g. 5 quick `:queue add`s) collapses into whatever
+     * the *last* one schedules, rather than firing once per edit. No-ops
+     * (and clears any stale pending timer) when autosave is off or there's
+     * nothing dirty to group.
+     */
+    private fun scheduleAutosave(worktree: IshellCore.Worktree) {
+        autosaveJob?.cancel()
+        autosaveJob = null
+        if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) return
+        autosaveJob = scope.launch {
+            delay(AUTOSAVE_DEBOUNCE_MS)
+            // Clear the reference to *this* job before calling autosaveCommitIfDirty -- its
+            // first step is cancelAutosaveTimer(), and cancelling the job that's currently
+            // running it would self-cancel, aborting before the commit ever runs.
+            autosaveJob = null
+            mutex.withLock { autosaveCommitIfDirty() }
+        }
+    }
+
+    private fun cancelAutosaveTimer() {
+        autosaveJob?.cancel()
+        autosaveJob = null
+    }
+
+    /**
+     * Groups the dirty worktree's accumulated edits into one commit, using
+     * the core's own auto-generated "+N -M" message (an empty message, same
+     * as a bare `:w` — see `create_commit_row` in `ishell-core`). Only
+     * called while [mutex] is already held — every call site either already
+     * holds it ([playFromLibrary], [checkoutPlaylist], [checkoutCommitRef],
+     * [autosaveNow]) or acquires it itself first ([scheduleAutosave]'s timer).
+     * No-ops when there's nothing to commit onto (a detached/"solta"
+     * worktree — same case manual `:w` would hit [IshellCore.PlaylistError.DetachedWorktree]
+     * for) or nothing dirty. Silent on [IshellCore.PlaylistError.NoChanges]
+     * (a burst that netted to zero, e.g. add-then-remove of the same track)
+     * — nothing to group, not worth an echo.
+     */
+    private suspend fun autosaveCommitIfDirty() {
+        cancelAutosaveTimer()
+        val worktree = store.worktree()
+        if (worktree.checkedOut == null || !worktree.dirty) return
+        try {
+            val row = store.commit("")
+            _worktreeState.value = store.worktree()
+            _ghostRemovals.value = emptyList()
+            _playbackEcho.emit(Echo(": w (auto)", "commit automático ${row.short}: +${row.added} -${row.removed}"))
+        } catch (_: IshellCore.PlaylistError.NoChanges) {
+            // Net-zero burst -- nothing to group.
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
+    private fun withinForceWindow(): Boolean {
+        val deadline = blockedReplaceDeadlineMs ?: return false
+        return clock() <= deadline
+    }
+
+    /**
+     * **Tech debt**: `ishell-core`'s `PlaylistStore` has no direct "detach the
+     * worktree, keep its current (possibly dirty) items" operation — only
+     * [IshellCore.PlaylistStore.checkoutCommit] detaches, and it requires a
+     * clean worktree first. Emulated here as: discard any dirty state back
+     * onto the checked-out playlist's head (`checkout(id, force = true)`),
+     * then `checkoutCommit` that same head commit — a no-op content change
+     * (the worktree is now clean and already matches it) whose only real
+     * effect is clearing `checked_out_playlist_id`. Replace with a real
+     * `detach()` op on the core once one exists (tracked as follow-up work
+     * on `ishell-core`, called out in this PR's body) — until then this
+     * costs an extra `log()` round-trip per library-tap replace.
+     */
+    private suspend fun detachIfNeeded(current: IshellCore.Worktree) {
+        val checkedOut = current.checkedOut ?: return
+        if (current.dirty) {
+            store.checkout(checkedOut.id, force = true)
+        }
+        val headCommitId = store.log(checkedOut.id).first().id
+        store.checkoutCommit(headCommitId)
+    }
+
+    /** Position (ignoring unavailable items, which Media3 never holds) of [itemId] in [worktree], or `null` if absent/unavailable. */
+    private fun mediaIndexOf(worktree: IshellCore.Worktree, itemId: String): Int? {
+        val index = worktree.items.filter { it.available }.indexOfFirst { it.itemId == itemId }
+        return index.takeIf { it >= 0 }
+    }
+
+    /** Resolves each available worktree item's playable `uri`/full metadata through the library. */
+    private suspend fun resolveMediaItems(worktree: IshellCore.Worktree): List<QueueMediaItem> =
+        worktree.items.filter { it.available }.mapNotNull { item ->
+            val recordingId = item.recordingId ?: return@mapNotNull null
+            val track = resolveTrack(recordingId) ?: return@mapNotNull null
+            QueueMediaItem(
+                itemId = item.itemId,
+                uri = track.uri,
+                title = item.title,
+                artist = item.artist,
+                album = item.album,
+                trackNo = track.trackNo,
+                discNo = track.discNo,
+                year = track.year,
+            )
+        }
+
+    /** Wholesale Media3 rebuild from [worktree] — used for checkout/checkoutCommit/restore and drift recovery, never for a plain incremental edit. */
+    private suspend fun rebuildMedia3(worktree: IshellCore.Worktree, preserveCurrentItemId: String? = null, preservePositionMs: Long = 0L) {
+        val items = resolveMediaItems(worktree)
+        val startIndex = items.indexOfFirst { it.itemId == preserveCurrentItemId }.let { if (it >= 0) it else 0 }
+        queuePlayer.setMediaItems(items, startIndex, preservePositionMs)
+        queuePlayer.prepare()
+    }
+
+    /**
+     * After an incremental Media3 edit, re-checks the mirror against the
+     * worktree's own ordered item_id list; on any mismatch, rebuilds the
+     * whole Media3 queue from the worktree, preserving the current track (by
+     * item_id) and playback position when that track is still present
+     * (docs/design.md §6.3, etapa 4b adjustment 2).
+     */
+    private suspend fun verifyConsistency(worktree: IshellCore.Worktree) {
+        val expected = worktree.items.filter { it.available }.map { it.itemId }
+        val actual = queuePlayer.mediaIds()
+        if (actual == expected) return
+        logWarn("queue drifted from worktree (expected=$expected, actual=$actual); rebuilding")
+        rebuildMedia3(worktree, preserveCurrentItemId = queuePlayer.currentMediaId(), preservePositionMs = queuePlayer.currentPositionMs())
+    }
+}

@@ -8,11 +8,21 @@ import uniffi.ishell_core_ffi.CoreEvent
 import uniffi.ishell_core_ffi.EventListener as UniffiEventListener
 import uniffi.ishell_core_ffi.coreVersion as uniffiCoreVersion
 import uniffi.ishell_core_ffi.openLibrary as uniffiOpenLibrary
+import uniffi.ishell_core_ffi.openPlaylistStore as uniffiOpenPlaylistStore
 import uniffi.ishell_core_ffi.ping as uniffiPing
 import uniffi.ishell_core_ffi.AlbumRow as UniffiAlbumRow
 import uniffi.ishell_core_ffi.ArtistRow as UniffiArtistRow
+import uniffi.ishell_core_ffi.CommitRow as UniffiCommitRow
+import uniffi.ishell_core_ffi.Diff as UniffiDiff
+import uniffi.ishell_core_ffi.DiffLine as UniffiDiffLine
+import uniffi.ishell_core_ffi.DiffLineKind as UniffiDiffLineKind
+import uniffi.ishell_core_ffi.ItemRow as UniffiItemRow
 import uniffi.ishell_core_ffi.LibraryException
 import uniffi.ishell_core_ffi.LocationRow as UniffiLocationRow
+import uniffi.ishell_core_ffi.PlaylistException
+import uniffi.ishell_core_ffi.PlaylistRef as UniffiPlaylistRef
+import uniffi.ishell_core_ffi.PlaylistRow as UniffiPlaylistRow
+import uniffi.ishell_core_ffi.PlaylistSource as UniffiPlaylistSource
 import uniffi.ishell_core_ffi.ScanId as UniffiScanId
 import uniffi.ishell_core_ffi.ScanSummary as UniffiScanSummary
 import uniffi.ishell_core_ffi.ScannedTrack as UniffiScannedTrack
@@ -20,6 +30,7 @@ import uniffi.ishell_core_ffi.SourceDescriptor as UniffiSourceDescriptor
 import uniffi.ishell_core_ffi.SourceKind as UniffiSourceKind
 import uniffi.ishell_core_ffi.SourceRow as UniffiSourceRow
 import uniffi.ishell_core_ffi.TrackRow as UniffiTrackRow
+import uniffi.ishell_core_ffi.Worktree as UniffiWorktree
 
 /**
  * Thin Kotlin facade over the uniffi-generated `uniffi.ishell_core_ffi` bindings.
@@ -175,10 +186,142 @@ object IshellCore {
 
         suspend fun removeSource(id: String) = io { inner.removeSource(id) }
 
+        /**
+         * Opens the playlist store sharing this library's own connection
+         * (see `core-ffi::playlist`'s module doc on the Rust side for why
+         * it's a sibling handle rather than more methods on this class).
+         */
+        suspend fun openPlaylistStore(): PlaylistStore = io { PlaylistStore(uniffiOpenPlaylistStore(inner)) }
+
         private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
             try {
                 block()
             } catch (e: LibraryException) {
+                throw e.toPublic()
+            }
+        }
+    }
+
+    enum class DiffLineKind { Added, Removed, Moved }
+
+    data class PlaylistRow(val id: String, val name: String, val trackCount: Int, val headShort: String, val updatedAtUnixMs: Long)
+
+    data class CommitRow(
+        val id: String,
+        val short: String,
+        val message: String,
+        val createdAtUnixMs: Long,
+        val added: Int,
+        val removed: Int,
+    )
+
+    data class ItemRow(
+        val itemId: String,
+        /** `null` when the recording this item pointed at has left the library — see [available]. */
+        val recordingId: String?,
+        val title: String,
+        val artist: String?,
+        val album: String?,
+        val durationMs: Long?,
+        val available: Boolean,
+    )
+
+    data class Worktree(val checkedOut: PlaylistRow?, val items: List<ItemRow>, val dirty: Boolean)
+
+    /** What to create a new playlist from — see [PlaylistStore.createPlaylist]. */
+    sealed interface PlaylistSource {
+        data object Worktree : PlaylistSource
+        data class Commit(val id: String) : PlaylistSource
+    }
+
+    /** A point in playlist history to diff or load — see [PlaylistStore.diff]. */
+    sealed interface PlaylistRef {
+        data object Worktree : PlaylistRef
+        data class Head(val playlistId: String) : PlaylistRef
+        data class Commit(val id: String) : PlaylistRef
+    }
+
+    data class DiffLine(val kind: DiffLineKind, val item: ItemRow)
+
+    data class Diff(val lines: List<DiffLine>, val unchanged: Int)
+
+    sealed class PlaylistError(message: String) : Exception(message) {
+        data class Database(val detail: String) : PlaylistError(detail)
+        data object DirtyWorktree : PlaylistError("worktree has uncommitted changes")
+        data object DetachedWorktree : PlaylistError("no playlist is checked out")
+        data object NoChanges : PlaylistError("nothing to commit")
+        data object UnknownItem : PlaylistError("unknown item")
+        data object UnknownPlaylist : PlaylistError("unknown playlist")
+        data object UnknownCommit : PlaylistError("unknown commit")
+        data object UnknownRecording : PlaylistError("unknown recording")
+        data object DuplicateName : PlaylistError("a playlist with that name already exists")
+    }
+
+    /**
+     * [PlaylistStore]'s public contract, split out so callers that need to
+     * fake it in a JVM unit test (no real uniffi object involved — see
+     * `app`'s `QueueControllerTest`) can implement this interface directly;
+     * [PlaylistStore] itself is the only real implementation.
+     */
+    interface PlaylistStoreApi {
+        suspend fun worktree(): Worktree
+        suspend fun worktreeReplace(recordingIds: List<String>)
+        suspend fun worktreeInsert(afterItemId: String?, recordingIds: List<String>)
+        suspend fun worktreeRemove(itemId: String)
+        suspend fun worktreeMove(itemId: String, afterItemId: String?)
+        suspend fun commit(message: String): CommitRow
+        suspend fun playlists(): List<PlaylistRow>
+        suspend fun createPlaylist(name: String, from: PlaylistSource): PlaylistRow
+        suspend fun renamePlaylist(id: String, name: String)
+        suspend fun deletePlaylist(id: String)
+        suspend fun checkout(playlistId: String, force: Boolean)
+        suspend fun checkoutCommit(commitId: String)
+        suspend fun log(playlistId: String): List<CommitRow>
+        suspend fun diff(a: PlaylistRef, b: PlaylistRef): Diff
+    }
+
+    /**
+     * Suspending facade over the generated `PlaylistStoreHandle` — same
+     * shape/reasoning as [Library]: every method hops to [Dispatchers.IO]
+     * and generated types never escape this class's boundary. Obtained via
+     * [Library.openPlaylistStore], sharing that library's connection.
+     */
+    class PlaylistStore internal constructor(private val inner: uniffi.ishell_core_ffi.PlaylistStoreHandle) : PlaylistStoreApi {
+
+        override suspend fun worktree(): Worktree = io { inner.worktree().toPublic() }
+
+        override suspend fun worktreeReplace(recordingIds: List<String>) = io { inner.worktreeReplace(recordingIds) }
+
+        override suspend fun worktreeInsert(afterItemId: String?, recordingIds: List<String>) =
+            io { inner.worktreeInsert(afterItemId, recordingIds) }
+
+        override suspend fun worktreeRemove(itemId: String) = io { inner.worktreeRemove(itemId) }
+
+        override suspend fun worktreeMove(itemId: String, afterItemId: String?) = io { inner.worktreeMove(itemId, afterItemId) }
+
+        override suspend fun commit(message: String): CommitRow = io { inner.commit(message).toPublic() }
+
+        override suspend fun playlists(): List<PlaylistRow> = io { inner.playlists().map { it.toPublic() } }
+
+        override suspend fun createPlaylist(name: String, from: PlaylistSource): PlaylistRow =
+            io { inner.createPlaylist(name, from.toUniffi()).toPublic() }
+
+        override suspend fun renamePlaylist(id: String, name: String) = io { inner.renamePlaylist(id, name) }
+
+        override suspend fun deletePlaylist(id: String) = io { inner.deletePlaylist(id) }
+
+        override suspend fun checkout(playlistId: String, force: Boolean) = io { inner.checkout(playlistId, force) }
+
+        override suspend fun checkoutCommit(commitId: String) = io { inner.checkoutCommit(commitId) }
+
+        override suspend fun log(playlistId: String): List<CommitRow> = io { inner.log(playlistId).map { it.toPublic() } }
+
+        override suspend fun diff(a: PlaylistRef, b: PlaylistRef): Diff = io { inner.diff(a.toUniffi(), b.toUniffi()).toPublic() }
+
+        private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
+            try {
+                block()
+            } catch (e: PlaylistException) {
                 throw e.toPublic()
             }
         }
@@ -257,5 +400,62 @@ object IshellCore {
     private fun LibraryException.toPublic(): LibraryError = when (this) {
         is LibraryException.Database -> LibraryError.Database(detail)
         is LibraryException.UnknownScan -> LibraryError.UnknownScan
+    }
+
+    private fun UniffiPlaylistRow.toPublic() =
+        PlaylistRow(id = id, name = name, trackCount = trackCount.toInt(), headShort = headShort, updatedAtUnixMs = updatedAt)
+
+    private fun UniffiCommitRow.toPublic() = CommitRow(
+        id = id,
+        short = short,
+        message = message,
+        createdAtUnixMs = createdAt,
+        added = added.toInt(),
+        removed = removed.toInt(),
+    )
+
+    private fun UniffiItemRow.toPublic() = ItemRow(
+        itemId = itemId,
+        recordingId = recordingId,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        available = available,
+    )
+
+    private fun UniffiWorktree.toPublic() = Worktree(checkedOut = checkedOut?.toPublic(), items = items.map { it.toPublic() }, dirty = dirty)
+
+    private fun UniffiDiffLineKind.toPublic(): DiffLineKind = when (this) {
+        UniffiDiffLineKind.ADDED -> DiffLineKind.Added
+        UniffiDiffLineKind.REMOVED -> DiffLineKind.Removed
+        UniffiDiffLineKind.MOVED -> DiffLineKind.Moved
+    }
+
+    private fun UniffiDiffLine.toPublic() = DiffLine(kind = kind.toPublic(), item = item.toPublic())
+
+    private fun UniffiDiff.toPublic() = Diff(lines = lines.map { it.toPublic() }, unchanged = unchanged.toInt())
+
+    private fun PlaylistSource.toUniffi(): UniffiPlaylistSource = when (this) {
+        PlaylistSource.Worktree -> UniffiPlaylistSource.Worktree
+        is PlaylistSource.Commit -> UniffiPlaylistSource.Commit(id)
+    }
+
+    private fun PlaylistRef.toUniffi(): UniffiPlaylistRef = when (this) {
+        PlaylistRef.Worktree -> UniffiPlaylistRef.Worktree
+        is PlaylistRef.Head -> UniffiPlaylistRef.Head(playlistId)
+        is PlaylistRef.Commit -> UniffiPlaylistRef.Commit(id)
+    }
+
+    private fun PlaylistException.toPublic(): PlaylistError = when (this) {
+        is PlaylistException.Database -> PlaylistError.Database(detail)
+        is PlaylistException.DirtyWorktree -> PlaylistError.DirtyWorktree
+        is PlaylistException.DetachedWorktree -> PlaylistError.DetachedWorktree
+        is PlaylistException.NoChanges -> PlaylistError.NoChanges
+        is PlaylistException.UnknownItem -> PlaylistError.UnknownItem
+        is PlaylistException.UnknownPlaylist -> PlaylistError.UnknownPlaylist
+        is PlaylistException.UnknownCommit -> PlaylistError.UnknownCommit
+        is PlaylistException.UnknownRecording -> PlaylistError.UnknownRecording
+        is PlaylistException.DuplicateName -> PlaylistError.DuplicateName
     }
 }

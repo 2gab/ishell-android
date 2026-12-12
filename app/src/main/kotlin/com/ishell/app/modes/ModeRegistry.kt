@@ -20,6 +20,7 @@ object ModeRegistry {
     val implemented: List<ModeInfo> = listOf(
         ModeInfo(number = 1, label = "ishell"),
         ModeInfo(number = 2, label = "player"),
+        ModeInfo(number = 3, label = "playlist"),
         ModeInfo(number = 4, label = "library"),
     )
 

@@ -29,11 +29,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
-import com.ishell.app.command.Echo
 import com.ishell.app.library.LibraryCoverCache
 import com.ishell.app.library.LibraryViewModel
+import com.ishell.app.modes.CheckoutTarget
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
+import com.ishell.app.modes.PlaylistViewModel
 import com.ishell.app.modes.VisualizerViewModel
 import com.ishell.app.ui.components.Triad
 import com.ishell.app.ui.components.VisualizerFullScreen
@@ -43,6 +44,7 @@ import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.PlayerMode
+import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.theme.IshellTheme
 
 /**
@@ -57,12 +59,17 @@ fun IshellApp(
     modeViewModel: ModeViewModel = viewModel(),
     visualizerViewModel: VisualizerViewModel = viewModel(),
     libraryViewModel: LibraryViewModel = viewModel(),
+    playlistViewModel: PlaylistViewModel = viewModel(),
 ) {
     IshellTheme {
         val mode by modeViewModel.currentMode.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
         val vizStyle by visualizerViewModel.style.collectAsState()
         val libraryUiState by libraryViewModel.uiState.collectAsState()
+        val worktree by playerViewModel.worktreeState.collectAsState()
+        val ghostRemovals by playerViewModel.ghostRemovals.collectAsState()
+        val readOnlyCommitLabel by playerViewModel.readOnlyCommitLabel.collectAsState()
+        val playlistUiState by playlistViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
         val context = LocalContext.current
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -82,8 +89,37 @@ fun IshellApp(
         LaunchedEffect(libraryViewModel) {
             libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
         }
-        LaunchedEffect(uiState.currentMediaId) {
-            libraryViewModel.setPlayingTrack(uiState.currentMediaId)
+        LaunchedEffect(playerViewModel) {
+            playerViewModel.playbackEcho.collect { echo ->
+                triadState.applyEcho(echo)
+                // Every playbackEcho follows a QueueController mutation (docs/design.md §6.3) --
+                // :branch/:co/:rename/:delete/:w all change playlists()/log(), which
+                // PlaylistViewModel otherwise only reads once at startup.
+                playlistViewModel.refreshAfterMutation()
+            }
+        }
+        LaunchedEffect(playlistViewModel) {
+            playlistViewModel.playlistEcho.collect { echo -> triadState.applyEcho(echo) }
+        }
+        LaunchedEffect(uiState.currentRecordingId) {
+            libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
+        }
+        LaunchedEffect(worktree) {
+            playlistViewModel.onWorktreeChanged(worktree)
+        }
+        LaunchedEffect(readOnlyCommitLabel) {
+            playlistViewModel.onReadOnlyCommitChanged(readOnlyCommitLabel)
+        }
+        // Autosave trigger (docs/design.md §6.3 item 5): leaving mode 3. `remember` (not
+        // rememberSaveable) is enough -- a rotation recreates this LaunchedEffect's keyed
+        // state too, but the mode itself is restored first via ModeViewModel's own
+        // SavedStateHandle, so `mode` is already correct by the time this reads it; firing an
+        // extra harmless no-op autosave right after a rotation is an acceptable trade-off
+        // against the complexity of distinguishing that case here.
+        var previousMode by remember { mutableStateOf(mode) }
+        LaunchedEffect(mode) {
+            if (previousMode == 3 && mode != 3) playerViewModel.autosaveOnLeaveMode3()
+            previousMode = mode
         }
         // Not a mode (docs/design.md §5: `⤢` zooms a pane in place, it never switches
         // mode) -- just whether the full-screen visualizer overlay is currently shown
@@ -93,7 +129,7 @@ fun IshellApp(
         // otherwise silently kick the zoom closed on every rotation.
         var vizFullscreen by rememberSaveable { mutableStateOf(false) }
 
-        val router = remember(playerViewModel, modeViewModel, visualizerViewModel, libraryViewModel) {
+        val router = remember(playerViewModel, modeViewModel, visualizerViewModel, libraryViewModel, playlistViewModel) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
@@ -104,6 +140,26 @@ fun IshellApp(
                 onSources = { libraryViewModel.uiState.value.sourcesSummary },
                 onQueueAddSelection = {
                     libraryViewModel.uiState.value.previewTrack?.also { playerViewModel.queueAddFromLibrary(it) }?.title
+                },
+                onWrite = { message -> playerViewModel.commitPlaylist(message) },
+                onCreateBranch = { name -> playerViewModel.createBranch(name) },
+                onCheckout = { target, force ->
+                    when (val resolved = playlistViewModel.resolveCheckoutTarget(target)) {
+                        is CheckoutTarget.Playlist -> playerViewModel.checkoutPlaylist(resolved.id, resolved.name, force)
+                        is CheckoutTarget.Commit -> playerViewModel.checkoutCommitRef(resolved.id, resolved.label)
+                        null -> Unit
+                    }
+                },
+                onRemoveSelected = {
+                    playlistViewModel.requireSelectedQueueItemId()?.let { itemId -> playerViewModel.removeQueueItem(itemId) }
+                },
+                onLog = { playlistViewModel.refreshLog() },
+                onDiff = { name -> playlistViewModel.diffByName(name) },
+                onRenamePlaylist = { newName ->
+                    playlistViewModel.requireCheckedOutPlaylist()?.let { playlist -> playerViewModel.renamePlaylist(playlist.id, newName) }
+                },
+                onDeletePlaylist = { name, _ ->
+                    playlistViewModel.resolveDeleteTarget(name)?.let { playlist -> playerViewModel.deletePlaylist(playlist.id, playlist.name) }
                 },
             )
         }
@@ -160,16 +216,28 @@ fun IshellApp(
                                 vizStyle = vizStyle,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            3 -> PlaylistMode(
+                                uiState = playlistUiState,
+                                worktree = worktree,
+                                ghostRemovals = ghostRemovals,
+                                currentItemId = uiState.currentMediaId,
+                                onSelectTrack = playlistViewModel::selectTrack,
+                                onSelectPlaylist = playlistViewModel::selectPlaylist,
+                                onSelectCommit = playlistViewModel::selectCommit,
+                                onMoveItem = { itemId, afterItemId -> playerViewModel.moveQueueItem(itemId, afterItemId) },
+                                onRemoveItem = { itemId -> playerViewModel.removeQueueItem(itemId) },
+                                onCheckoutPlaylist = { id, name -> playerViewModel.checkoutPlaylist(id, name, force = false) },
+                                loadCover = { uri -> LibraryCoverCache.load(context, uri) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             4 -> LibraryMode(
                                 uiState = libraryUiState,
                                 onOpenArtist = libraryViewModel::openArtist,
                                 onOpenAlbum = libraryViewModel::openAlbum,
                                 onPlayTrack = { index ->
                                     val tracks = libraryViewModel.uiState.value.tracks
-                                    val title = tracks.getOrNull(index)?.title
                                     libraryViewModel.selectTrack(index)
                                     playerViewModel.playFromLibrary(tracks, index)
-                                    triadState.applyEcho(Echo(": play ${title.orEmpty()}", "tocando ${title.orEmpty()}"))
                                 },
                                 onQueueAddTrack = { index ->
                                     libraryViewModel.selectTrack(index)
