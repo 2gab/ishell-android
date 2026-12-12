@@ -25,6 +25,18 @@ class TrackMetadataTest {
     }
 
     @Test
+    fun `resolveCurrentTitle is null when nothing's loaded, not a question-mark placeholder`() {
+        assertNull(resolveCurrentTitle(tagTitle = null, worktreeItemTitle = null))
+        assertNull(resolveCurrentTitle(tagTitle = "stray metadata", worktreeItemTitle = null))
+    }
+
+    @Test
+    fun `resolveCurrentTitle resolves normally once a worktree item is loaded`() {
+        assertEquals("One More Time", resolveCurrentTitle(tagTitle = "One More Time", worktreeItemTitle = "track01.mp3"))
+        assertEquals("track01.mp3", resolveCurrentTitle(tagTitle = null, worktreeItemTitle = "track01.mp3"))
+    }
+
+    @Test
     fun `codec label recognizes common mime types`() {
         assertEquals("mp3", codecLabel(MimeTypes.AUDIO_MPEG))
         assertEquals("flac", codecLabel(MimeTypes.AUDIO_FLAC))

@@ -151,7 +151,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             _uiState.value = _uiState.value.copy(
                 currentMediaId = currentMediaId,
                 currentRecordingId = currentWorktreeItem?.recordingId,
-                currentTitle = resolveTitle(metadata.title?.toString(), currentWorktreeItem?.title ?: "?"),
+                currentTitle = resolveCurrentTitle(metadata.title?.toString(), currentWorktreeItem?.title),
                 currentArtist = metadata.artist?.toString(),
                 currentAlbum = metadata.albumTitle?.toString(),
                 year = metadata.recordingYear ?: metadata.releaseYear,

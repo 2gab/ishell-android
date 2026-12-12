@@ -18,6 +18,16 @@ import androidx.media3.common.MimeTypes
 fun resolveTitle(tagTitle: String?, fileName: String): String =
     tagTitle?.takeIf { it.isNotBlank() } ?: fileName
 
+/**
+ * The status line's title (docs/design.md §5.1 review): `null` when nothing's
+ * loaded ([worktreeItemTitle] absent), distinct from a loaded track whose own
+ * title just happens to be blank — callers must not fall back to a `"?"`
+ * placeholder in the "nothing loaded" case, since that would make the status
+ * line's `hasTrack` check think a track is playing.
+ */
+fun resolveCurrentTitle(tagTitle: String?, worktreeItemTitle: String?): String? =
+    worktreeItemTitle?.let { resolveTitle(tagTitle, it) }
+
 /** Short codec label (`mp3`, `flac`, ...) for a track's `sampleMimeType`, or `null` if unrecognized. */
 fun codecLabel(sampleMimeType: String?): String? = when (sampleMimeType) {
     MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_MPEG_L1, MimeTypes.AUDIO_MPEG_L2 -> "mp3"
