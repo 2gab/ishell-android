@@ -2,6 +2,7 @@
 
 package com.ishell.app.queue
 
+import com.ishell.app.command.MoveDirection
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,6 +129,7 @@ private class FakePlayer : QueuePlayer {
     var position = 0L
     var dropNextAdd = false
     var setMediaItemsCalls = 0
+    var playCalled = false
 
     override fun mediaIds(): List<String> = items.map { it.itemId }
     override fun currentMediaId(): String? = current
@@ -158,8 +160,12 @@ private class FakePlayer : QueuePlayer {
         items.add(to, moved)
     }
 
+    override fun seekToIndex(index: Int) {
+        current = items.getOrNull(index)?.itemId
+    }
+
     override fun prepare() = Unit
-    override fun play() = Unit
+    override fun play() { playCalled = true }
 }
 
 class QueueControllerTest {
@@ -428,5 +434,96 @@ class QueueControllerTest {
 
         assertTrue(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
         assertEquals(0, player.items.size)
+    }
+
+    // --- action row equivalents (docs/design.md §5.1) ---------------------
+
+    @Test
+    fun `playSelected seeks Media3 to the item and plays, echoing its title`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0), fakeItem("b", 1)))
+        val player = FakePlayer().apply {
+            items += QueueMediaItem("item-a-0", "content://a", "title-a", null, null, null, null, null)
+            items += QueueMediaItem("item-b-1", "content://b", "title-b", null, null, null, null, null)
+            current = "item-a-0"
+        }
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.playSelected("item-b-1")
+
+        assertEquals("item-b-1", player.current)
+        assertTrue(player.playCalled)
+        assertEquals(": play title-b", controller.playbackEcho.replayCache.last().commandText)
+    }
+
+    @Test
+    fun `playSelected on an item Media3 doesn't have emits an error, without seeking`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0).copy(available = false)))
+        val player = FakePlayer().apply { current = null }
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.playSelected("item-a-0")
+
+        assertFalse(player.playCalled)
+        val echo = controller.playbackEcho.replayCache.last()
+        assertEquals(": play", echo.commandText)
+        assertTrue(echo.isError)
+    }
+
+    @Test
+    fun `moveSelected moves the item in both the worktree and Media3`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0), fakeItem("b", 1), fakeItem("c", 2)))
+        val player = FakePlayer().apply {
+            items += QueueMediaItem("item-a-0", "content://a", "title-a", null, null, null, null, null)
+            items += QueueMediaItem("item-b-1", "content://b", "title-b", null, null, null, null, null)
+            items += QueueMediaItem("item-c-2", "content://c", "title-c", null, null, null, null, null)
+        }
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.moveSelected("item-c-2", MoveDirection.Up)
+
+        assertEquals(listOf("item-a-0", "item-c-2", "item-b-1"), store.worktreeValue.items.map { it.itemId })
+        assertEquals(listOf("item-a-0", "item-c-2", "item-b-1"), player.items.map { it.itemId })
+    }
+
+    @Test
+    fun `queueAddRecording resolves the recording and queues it like queueAdd`() = runBlocking {
+        val store = FakeStore()
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player)
+
+        controller.queueAddRecording("a")
+
+        assertEquals(1, player.items.size)
+        assertTrue(store.calls.contains("worktreeInsert"))
+    }
+
+    @Test
+    fun `queueAddRecording on an unknown recording emits an error without touching the worktree`() = runBlocking {
+        val store = FakeStore()
+        val player = FakePlayer()
+        val controller = QueueController(store, { null }, player)
+
+        controller.queueAddRecording("ghost")
+
+        assertEquals(0, player.items.size)
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertEquals("faixa desconhecida", controller.playbackEcho.replayCache.last().commandText)
+    }
+
+    @Test
+    fun `duplicatePlaylist creates a new playlist from the source's head commit, leaving the worktree untouched`() = runBlocking {
+        val store = FakeStore().apply { nextHeadCommitId = "head-7" }
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+
+        controller.duplicatePlaylist("playlist-1", "road-trip", "road-trip-copy")
+
+        assertTrue(store.calls.contains("log(playlist-1)"))
+        assertTrue(store.calls.contains("createPlaylist"))
+        assertFalse(store.calls.any { it.startsWith("checkout") })
+        val echo = controller.playbackEcho.replayCache.last()
+        assertEquals(": dup road-trip-copy", echo.commandText)
     }
 }

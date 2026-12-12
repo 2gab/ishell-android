@@ -141,4 +141,25 @@ class CommandParserTest {
         assertEquals(ParseResult.Ok(Command.DeletePlaylist("focus", force = true)), CommandParser.parse(":delete! focus"))
         assertTrue(CommandParser.parse(":delete") is ParseResult.Unknown)
     }
+
+    @Test
+    fun `mv requires up or down`() {
+        assertEquals(ParseResult.Ok(Command.MoveSelected(MoveDirection.Up)), CommandParser.parse(":mv up"))
+        assertEquals(ParseResult.Ok(Command.MoveSelected(MoveDirection.Down)), CommandParser.parse(":mv down"))
+        assertTrue(CommandParser.parse(":mv") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":mv sideways") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `add-to requires a target`() {
+        assertEquals(ParseResult.Ok(Command.AddTo("road-trip")), CommandParser.parse(":add-to road-trip"))
+        assertEquals(ParseResult.Ok(Command.AddTo("queue")), CommandParser.parse(":add-to queue"))
+        assertTrue(CommandParser.parse(":add-to") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `dup requires a new name`() {
+        assertEquals(ParseResult.Ok(Command.DuplicatePlaylist("road-trip-copy")), CommandParser.parse(":dup road-trip-copy"))
+        assertTrue(CommandParser.parse(":dup") is ParseResult.Unknown)
+    }
 }

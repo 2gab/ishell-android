@@ -308,4 +308,76 @@ class CommandRouterTest {
         assertEquals("focus" to true, deleted)
         assertEquals(": delete! focus", forced.commandText)
     }
+
+    @Test
+    fun `play without a selected queue item falls back to the generic resume`() {
+        val echo = router.dispatch(":play")
+        assertEquals(": play", echo.commandText)
+        assertEquals("reproduzindo", echo.announcement)
+        assertTrue(actions.played)
+    }
+
+    @Test
+    fun `play with a selected queue item uses onPlaySelectedQueueItem instead of the generic resume`() {
+        val router = CommandRouter(
+            actions = actions,
+            switchMode = { true },
+            onQuit = {},
+            onPlaySelectedQueueItem = { Echo(": play Digital Love", "tocando Digital Love") },
+        )
+        val echo = router.dispatch(":play")
+        assertEquals(": play Digital Love", echo.commandText)
+        assertFalse(actions.played)
+    }
+
+    @Test
+    fun `mv runs onMoveSelected with the parsed direction and echoes it`() {
+        var moved: MoveDirection? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onMoveSelected = { moved = it })
+
+        assertEquals(": mv up", router.dispatch(":mv up").commandText)
+        assertEquals(MoveDirection.Up, moved)
+        assertEquals(": mv down", router.dispatch(":mv down").commandText)
+        assertEquals(MoveDirection.Down, moved)
+    }
+
+    @Test
+    fun `add-to runs onAddTo with the target and echoes it`() {
+        var target: String? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onAddTo = { target = it })
+        val echo = router.dispatch(":add-to road-trip")
+        assertEquals("road-trip", target)
+        assertEquals(": add-to road-trip", echo.commandText)
+    }
+
+    @Test
+    fun `dup runs onDuplicatePlaylist with the new name and echoes it`() {
+        var newName: String? = null
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onDuplicatePlaylist = { newName = it })
+        val echo = router.dispatch(":dup road-trip-copy")
+        assertEquals("road-trip-copy", newName)
+        assertEquals(": dup road-trip-copy", echo.commandText)
+    }
+
+    @Test
+    fun `gesture convenience methods for play, mv, add-to and dup echo the same text dispatch would`() {
+        var moved: MoveDirection? = null
+        var target: String? = null
+        var newName: String? = null
+        val router = CommandRouter(
+            actions = actions,
+            switchMode = { true },
+            onQuit = {},
+            onMoveSelected = { moved = it },
+            onAddTo = { target = it },
+            onDuplicatePlaylist = { newName = it },
+        )
+
+        assertEquals(router.dispatch(":mv up").commandText, router.moveSelected(MoveDirection.Up).commandText)
+        assertEquals(MoveDirection.Up, moved)
+        assertEquals(router.dispatch(":add-to queue").commandText, router.addTo("queue").commandText)
+        assertEquals("queue", target)
+        assertEquals(router.dispatch(":dup road-trip-copy").commandText, router.duplicatePlaylist("road-trip-copy").commandText)
+        assertEquals("road-trip-copy", newName)
+    }
 }
