@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,6 +28,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerViewModel
@@ -45,17 +50,20 @@ import com.ishell.app.queue.AddToResolver
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerContext
-import com.ishell.app.ui.components.RofiPickerRow
+import com.ishell.app.ui.components.RofiPickerEntry
+import com.ishell.app.ui.components.RofiPickerEntryList
 import com.ishell.app.ui.components.RofiPickerTextField
 import com.ishell.app.ui.components.Triad
 import com.ishell.app.ui.components.VisualizerFullScreen
 import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
+import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
+import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
@@ -347,10 +355,62 @@ fun IshellApp(
                     // own composables) since both reach it the same way, same as `vizFullscreen` above.
                     val pendingAddTo = addToContext
                     if (pendingAddTo != null) {
+                        val tokens = IshellTheme.tokens
                         val coverBytes by produceState<ByteArray?>(initialValue = null, pendingAddTo.coverUri) {
                             value = pendingAddTo.coverUri?.let { LibraryCoverCache.load(context, it) }
                         }
                         val activePlaylistName = worktree.checkedOut?.name
+                        var filterQuery by remember(pendingAddTo) { mutableStateOf("") }
+                        val allEntries = buildList {
+                            add(
+                                RofiPickerEntry(
+                                    filterText = "fila tocar depois queue",
+                                    commandHint = "add-to queue",
+                                    onActivate = { triadState.applyEcho(router.addTo("queue")); addToContext = null },
+                                ) { selected ->
+                                    BasicText(
+                                        text = "fila (tocar depois)",
+                                        modifier = Modifier.weight(1f),
+                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                    )
+                                },
+                            )
+                            playlistUiState.playlists.forEach { playlist ->
+                                val isActive = playlist.name == activePlaylistName
+                                add(
+                                    RofiPickerEntry(
+                                        filterText = playlist.name,
+                                        commandHint = "add-to ${playlist.name}",
+                                        onActivate = { triadState.applyEcho(router.addTo(playlist.name)); addToContext = null },
+                                    ) { selected ->
+                                        val labelColor = when {
+                                            selected -> tokens.selectionText
+                                            isActive -> tokens.ok
+                                            else -> tokens.fg
+                                        }
+                                        BasicText(
+                                            text = if (isActive) "* ${playlist.name}" else playlist.name,
+                                            modifier = Modifier.weight(1f),
+                                            style = TextStyle(color = labelColor, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                        )
+                                        BasicText(
+                                            text = "${playlist.trackCount}",
+                                            style = TextStyle(color = if (selected) tokens.selectionText else tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                        )
+                                    },
+                                )
+                            }
+                            add(
+                                RofiPickerEntry(filterText = "nova playlist", onActivate = { newPlaylistFromAddTo = pendingAddTo; addToContext = null }) { selected ->
+                                    BasicText(
+                                        text = "+ nova playlist…",
+                                        modifier = Modifier.weight(1f),
+                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                    )
+                                },
+                            )
+                        }
+                        val filtered = allEntries.filter { matchesRofiFilter(filterQuery, it.filterText) }
                         RofiPicker(
                             title = "adicionar a…",
                             onDismiss = { addToContext = null },
@@ -360,31 +420,15 @@ fun IshellApp(
                                 coverArt = coverBytes,
                                 coverSeed = pendingAddTo.coverSeed,
                             ),
+                            equivalentCommand = filtered.firstOrNull()?.commandHint?.let { ":$it" },
+                            chips = listOf(
+                                RofiPickerChip("↵", "escolher", primary = true) { filtered.firstOrNull()?.onActivate?.invoke() },
+                                RofiPickerChip("esc", "fechar") { addToContext = null },
+                            ),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            RofiPickerRow(
-                                label = "fila (tocar depois)",
-                                onClick = {
-                                    triadState.applyEcho(router.addTo("queue"))
-                                    addToContext = null
-                                },
-                            )
-                            playlistUiState.playlists.forEach { playlist ->
-                                RofiPickerRow(
-                                    label = if (playlist.name == activePlaylistName) "${playlist.name} *" else playlist.name,
-                                    onClick = {
-                                        triadState.applyEcho(router.addTo(playlist.name))
-                                        addToContext = null
-                                    },
-                                )
-                            }
-                            RofiPickerRow(
-                                label = "+ nova playlist…",
-                                onClick = {
-                                    newPlaylistFromAddTo = pendingAddTo
-                                    addToContext = null
-                                },
-                            )
+                            RofiPickerTextField(value = filterQuery, onValueChange = { filterQuery = it }, contentDescription = "filtro de destino")
+                            RofiPickerEntryList(entries = filtered, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
 
@@ -400,10 +444,10 @@ fun IshellApp(
                         RofiPicker(
                             title = "nova playlist · ${pendingNewPlaylist.title}",
                             onDismiss = { newPlaylistFromAddTo = null },
-                            equivalentCommand = "branch $newPlaylistName",
+                            equivalentCommand = ":branch $newPlaylistName",
                             chips = listOf(
-                                RofiPickerChip("↵ criar", submitNewPlaylist),
-                                RofiPickerChip("esc fechar") { newPlaylistFromAddTo = null },
+                                RofiPickerChip("↵", "criar", primary = true, onClick = submitNewPlaylist),
+                                RofiPickerChip("esc", "fechar") { newPlaylistFromAddTo = null },
                             ),
                             modifier = Modifier.fillMaxSize(),
                         ) {
@@ -423,6 +467,7 @@ fun IshellApp(
                     router = router,
                     currentMode = mode,
                     hasTrack = uiState.currentTitle != null,
+                    trackTitle = uiState.currentTitle,
                     isPlaying = uiState.isPlaying,
                     positionMs = uiState.positionMs,
                     volumePercent = uiState.volumePercent,
