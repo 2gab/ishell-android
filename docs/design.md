@@ -156,9 +156,9 @@ Regra geral: **todo comando `:x` tem um equivalente de toque, e todo toque
 ecoa o comando equivalente** na área de comando da tríade (mesmo princípio
 do item TalkBack da seção 8 — o eco é sempre o efeito real, nunca o texto
 cru do gesto). Quatro componentes cobrem a maior parte das listas/escolhas
-do app; os três primeiros existem como `@Composable` reutilizáveis em
-`ui/components/` (Compose `foundation`, sem `material3`), o quarto é só
-especificação para quando aparecer (etapa 4d, volume e modo `config`):
+do app; todos os quatro existem como `@Composable` reutilizáveis em
+`ui/components/` (Compose `foundation`, sem `material3`) — o `Stepper`
+desde a 4d, volume do player (modo `config` ainda por vir):
 
 - **`PlayingIndicator`**: mini-equalizador de 3 barras, substitui o antigo
   glifo estático `▶`/`■` em toda linha que marca a faixa tocando — fila
@@ -188,9 +188,11 @@ especificação para quando aparecer (etapa 4d, volume e modo `config`):
   ou o chip `esc`; o campo de filtro só abre o teclado quando o picker tem
   um campo de texto. Usos: menu `⋯` de playlist, `+ nova playlist…`,
   `+ adicionar a…` (seção 6.3).
-- **`Stepper`** (`[−] valor [+]`, alvos ≥44dp) — **só especificação nesta
-  etapa**, não implementado em código ainda; entra na 4d para o controle
-  de volume e no modo `config` (seção 6.9).
+- **`Stepper`** (`[−] valor [+]`, alvos ≥44dp mesmo com a caixa desenhada
+  menor) — implementado na 4d (`ui/components/Stepper.kt`): toque = um
+  passo, segurar = repete com leve aceleração, lado no limite em `faint`.
+  Primeiro uso: volume do player (seção 6.2); o modo `config` (seção 6.9)
+  é o próximo.
 
 **Linha de status** (todos os modos, ver [`01b-status-paused.png`](design/01b-status-paused.png)):
 `PlayingIndicator` + título truncado + tempo, no lugar do antigo
@@ -224,8 +226,9 @@ linha de status). De cima para baixo:
   de `IshellTokens` (troca junto com o tema); não é paleta extraída da capa
   (o player continua sem paleta de capa, §6.2).
 - Lado a lado: painel `cava` (visualizador compacto) e painel `up next`
-  (fila curta, faixa atual marcada com `▶` em `accent`, contagem/tempo
-  restante no rodapé do painel).
+  (fila curta, faixa atual marcada com `PlayingIndicator` em vez de `▶`,
+  título em `accent`, igual à fila do modo 3 — atualizado na 4d; contagem/
+  tempo restante no rodapé do painel).
 - Lado a lado: painel `lyrics` (linha atual em destaque `accent`/bold) e
   painel `monitor` (barras `fp`/`dl`/`buf` — fingerprint, download, buffer
   — mais contadores do dia).

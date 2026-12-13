@@ -46,6 +46,7 @@ import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.player.VizStyle
 import com.ishell.app.ui.components.Pane
+import com.ishell.app.ui.components.Stepper
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -60,6 +61,12 @@ private val SWIPE_THRESHOLD = 56.dp
 
 /** Vertical drag distance on the cover worth one percentage point of device volume. */
 private val VOLUME_DRAG_PX_PER_PERCENT = 3.dp
+
+/** One tap of the volume [Stepper] (docs/design.md §5.1/§6.2), matching `02b-player-volume.png`. */
+internal const val VOLUME_STEP_PERCENT = 5
+
+/** Clamped to the valid device-volume range, same as the cover drag gesture and `:vol`. */
+internal fun steppedVolumePercent(current: Int, deltaPercent: Int): Int = (current + deltaPercent).coerceIn(0, 100)
 
 /** `cava`'s floor in portrait (review item #3 — the old fixed 96dp read as a thin strip, not a usable visualizer). */
 private val CAVA_MIN_HEIGHT_PORTRAIT = 120.dp
@@ -132,6 +139,7 @@ fun PlayerMode(
                     onTogglePlayPause = onTogglePlayPause,
                     onNext = onNext,
                     onSeek = onSeek,
+                    onVolumeChange = onVolumeChange,
                     onCycleRepeat = onCycleRepeat,
                     onToggleShuffle = onToggleShuffle,
                     onZoomViz = onZoomViz,
@@ -167,6 +175,7 @@ fun PlayerMode(
                     onTogglePlayPause = onTogglePlayPause,
                     onNext = onNext,
                     onSeek = onSeek,
+                    onVolumeChange = onVolumeChange,
                     onCycleRepeat = onCycleRepeat,
                     onToggleShuffle = onToggleShuffle,
                     onZoomViz = onZoomViz,
@@ -327,6 +336,7 @@ private fun PlayerDetails(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
+    onVolumeChange: (Int) -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     onZoomViz: () -> Unit,
@@ -407,20 +417,32 @@ private fun PlayerDetails(
                 modifier = Modifier.weight(1f),
                 contentDescription = "modo de reprodução",
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ClickableLabel(
-                        text = "shuffle ${if (uiState.shuffleEnabled) "on" else "off"}",
-                        onClick = onToggleShuffle,
-                        contentDescription = "embaralhar, ${if (uiState.shuffleEnabled) "ativado" else "desativado"}",
-                    )
-                    ClickableLabel(
-                        text = "repeat ${uiState.repeatMode.token}",
-                        onClick = onCycleRepeat,
-                        contentDescription = uiState.repeatMode.announcement,
-                    )
-                    BasicText(
-                        text = "${uiState.volumePercent}%",
-                        style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ClickableLabel(
+                            text = "shuffle ${if (uiState.shuffleEnabled) "on" else "off"}",
+                            onClick = onToggleShuffle,
+                            contentDescription = "embaralhar, ${if (uiState.shuffleEnabled) "ativado" else "desativado"}",
+                        )
+                        ClickableLabel(
+                            text = "repeat ${uiState.repeatMode.token}",
+                            onClick = onCycleRepeat,
+                            contentDescription = uiState.repeatMode.announcement,
+                        )
+                    }
+                    // A Row here (docs/design.md §6.2/02b-player-volume.png puts the stepper
+                    // on the same line as shuffle/repeat) overflows the "mode" pane's half of
+                    // the screen in portrait once the stepper's two >=44dp touch targets are
+                    // real boxes, not just a short "72%" string -- stacked instead, so neither
+                    // line ever needs more width than this pane actually has.
+                    Stepper(
+                        value = "${uiState.volumePercent}%",
+                        canDecrement = uiState.volumePercent > 0,
+                        canIncrement = uiState.volumePercent < 100,
+                        onDecrement = { onVolumeChange(steppedVolumePercent(uiState.volumePercent, -VOLUME_STEP_PERCENT)) },
+                        onIncrement = { onVolumeChange(steppedVolumePercent(uiState.volumePercent, VOLUME_STEP_PERCENT)) },
+                        decrementContentDescription = "diminuir volume",
+                        incrementContentDescription = "aumentar volume",
                     )
                 }
             }
