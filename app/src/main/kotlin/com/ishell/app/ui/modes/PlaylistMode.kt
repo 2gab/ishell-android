@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -799,7 +802,8 @@ private fun PlaylistsPane(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = density.minLineHeightDp.dp)
+                                .height(maxOf(density.minLineHeightDp, 44).dp)
+                                .clipToBounds()
                                 .background(background)
                                 .combinedClickable(onClick = { onTap(playlist.id) }, onLongClick = { onHold(playlist.id, playlist.name) })
                                 .padding(horizontal = 8.dp),
@@ -818,15 +822,20 @@ private fun PlaylistsPane(
                                 modifier = Modifier.padding(start = 8.dp),
                                 style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
                             )
-                            BasicText(
-                                text = "⋯",
+                            Box(
                                 modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .combinedClickable(onClick = { onOpenMenu(playlist) })
                                     .padding(start = 8.dp)
+                                    .fillMaxHeight()
+                                    .widthIn(min = 44.dp)
+                                    .combinedClickable(onClick = { onOpenMenu(playlist) })
                                     .semantics { contentDescription = "menu da playlist ${playlist.name}" },
-                                style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(
+                                    text = "...",
+                                    style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                                )
+                            }
                         }
                     }
                 }
