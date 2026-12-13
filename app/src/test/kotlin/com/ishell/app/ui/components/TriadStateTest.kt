@@ -19,7 +19,7 @@ private class FakeActions : PlayerActions {
     override fun previous() {}
     override fun isPlaying(): Boolean = playing
     override fun seekTo(ms: Long) {}
-    override fun setVolumePercent(percent: Int) {}
+    override fun setVolumePercent(percent: Int): Int = percent
     override fun cycleRepeat(): RepeatMode { repeatMode = repeatMode.next(); return repeatMode }
     override fun toggleShuffle(): Boolean = false
 }

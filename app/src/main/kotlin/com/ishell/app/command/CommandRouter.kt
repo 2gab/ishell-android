@@ -30,7 +30,17 @@ interface PlayerActions {
     fun next()
     fun previous()
     fun seekTo(ms: Long)
-    fun setVolumePercent(percent: Int)
+
+    /**
+     * Requests [percent] but returns whatever was *actually* applied
+     * (docs/design.md §6.2 4d-fix): the real `STREAM_MUSIC` has a small
+     * number of discrete steps (`AudioManager.getStreamMaxVolume`, often
+     * 15-30), so the requested percent is rounded to the nearest step —
+     * the caller echoes this return value, never the raw request, so
+     * `:vol 100` always echoes the percent of the step it actually landed
+     * on (typically 100 exactly, since 100% maps to the max step).
+     */
+    fun setVolumePercent(percent: Int): Int
 
     /** Current playback state, queried *before* [togglePlayPause] so its echo can name the real resulting effect. */
     fun isPlaying(): Boolean
@@ -158,8 +168,11 @@ class CommandRouter(
             Echo(": seek ${formatSeekArg(command.ms)}", "posição ${formatSeekArg(command.ms)}")
         }
         is Command.SetVolume -> {
-            actions.setVolumePercent(command.percent)
-            Echo(": vol ${command.percent}", "volume ${command.percent} por cento")
+            // Echoes what actually got applied, never the raw request (docs/design.md
+            // §6.2 4d-fix) -- the real stream only has a handful of discrete steps, so
+            // the requested percent can land on a different one.
+            val applied = actions.setVolumePercent(command.percent)
+            Echo(": vol $applied", "volume $applied por cento")
         }
         Command.CycleRepeat -> {
             val mode = actions.cycleRepeat()
