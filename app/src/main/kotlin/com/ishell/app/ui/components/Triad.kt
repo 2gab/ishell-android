@@ -5,6 +5,8 @@ package com.ishell.app.ui.components
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +23,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,11 +34,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -114,6 +125,9 @@ fun Triad(
             isPlaying = isPlaying,
             positionMs = positionMs,
             volumePercent = volumePercent,
+            // docs/design.md §4: a tap on a number or a swipe on this line runs the very
+            // same `:N` as typing it, so the eco/announcement match the command exactly.
+            onSelectMode = { number -> triadState.applyEcho(router.switchToMode(number)) },
         )
         CommandEchoLine(triadState = triadState, router = router)
     }
@@ -127,13 +141,48 @@ private fun StatusLine(
     isPlaying: Boolean,
     positionMs: Long,
     volumePercent: Int,
+    onSelectMode: (Int) -> Unit,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
+    // Navigation (docs/design.md §4) is input-only: no modifier below draws anything, so
+    // the line stays pixel-identical. Pill extents are recorded in root px as they're placed
+    // (plain map, not state -- reading them never needs a recomposition).
+    val pillExtents = remember { mutableMapOf<Int, Pair<Float, Float>>() }
+    var lineLeftInRoot by remember { mutableFloatStateOf(0f) }
+    val latestMode by rememberUpdatedState(currentMode)
+    val latestOnSelect by rememberUpdatedState(onSelectMode)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = density.minLineHeightDp.dp)
+            .onGloballyPositioned { lineLeftInRoot = it.positionInRoot().x }
+            // Tap: the touched number's target is widened to >=44dp (the line itself is the
+            // 44dp height in `comfortable`); overlaps resolve to the nearest number.
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val targets = pillExtents.map { (mode, extent) -> StatusLineNav.Target(mode, extent.first, extent.second) }
+                    StatusLineNav.modeAt(offset.x + lineLeftInRoot, targets, StatusLineNav.MIN_TARGET_DP.dp.toPx())
+                        ?.let { latestOnSelect(it) }
+                }
+            }
+            // Swipe ← / → anywhere on this line only; mode-internal gestures live in the
+            // panes above and the system back gesture is never intercepted (docs/design.md §4).
+            .pointerInput(Unit) {
+                val velocity = VelocityTracker()
+                var totalDx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { velocity.resetTracking(); totalDx = 0f },
+                    onDragEnd = {
+                        StatusLineNav.swipeTarget(latestMode, totalDx, velocity.calculateVelocity().x, density = this.density)
+                            ?.let { latestOnSelect(it) }
+                    },
+                ) { change, dragAmount ->
+                    velocity.addPosition(change.uptimeMillis, change.position)
+                    totalDx += dragAmount
+                    change.consume()
+                }
+            }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,7 +190,16 @@ private fun StatusLine(
         Row(verticalAlignment = Alignment.CenterVertically) {
             ModeRegistry.implemented.forEachIndexed { index, mode ->
                 if (index > 0) Spacer(Modifier.width(6.dp))
-                ModePill(number = mode.number, label = mode.label, isCurrent = mode.number == currentMode)
+                ModePill(
+                    number = mode.number,
+                    label = mode.label,
+                    isCurrent = mode.number == currentMode,
+                    onSelect = { onSelectMode(mode.number) },
+                    modifier = Modifier.onGloballyPositioned { coordinates ->
+                        val left = coordinates.positionInRoot().x
+                        pillExtents[mode.number] = left to left + coordinates.size.width
+                    },
+                )
             }
         }
 
@@ -189,7 +247,7 @@ private fun StatusLine(
 }
 
 @Composable
-private fun ModePill(number: Int, label: String, isCurrent: Boolean) {
+private fun ModePill(number: Int, label: String, isCurrent: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val text = if (isCurrent) "$number ${label.uppercase()}" else "$number"
@@ -197,7 +255,15 @@ private fun ModePill(number: Int, label: String, isCurrent: Boolean) {
     val foreground = if (isCurrent) tokens.panelOpaque else tokens.dim
 
     Row(
-        modifier = Modifier
+        modifier = modifier
+            // Taps are hit-tested by the whole status line (wider target than the pill);
+            // this is only the accessibility node, e.g. "modo 2, player".
+            .clearAndSetSemantics {
+                contentDescription = "modo $number, $label"
+                role = Role.Button
+                selected = isCurrent
+                onClick { onSelect(); true }
+            }
             .background(background)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
