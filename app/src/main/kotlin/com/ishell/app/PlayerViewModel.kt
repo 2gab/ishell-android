@@ -19,6 +19,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ishell.app.command.Echo
+import com.ishell.app.command.MoveDirection
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
 import com.ishell.app.queue.GhostItem
@@ -150,7 +151,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             _uiState.value = _uiState.value.copy(
                 currentMediaId = currentMediaId,
                 currentRecordingId = currentWorktreeItem?.recordingId,
-                currentTitle = resolveTitle(metadata.title?.toString(), currentWorktreeItem?.title ?: "?"),
+                currentTitle = resolveCurrentTitle(metadata.title?.toString(), currentWorktreeItem?.title),
                 currentArtist = metadata.artist?.toString(),
                 currentAlbum = metadata.albumTitle?.toString(),
                 year = metadata.recordingYear ?: metadata.releaseYear,
@@ -265,15 +266,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { queueController?.moveItem(itemId, afterItemId) }
     }
 
+    /** The action row's `▶ tocar` (docs/design.md §5.1) — jumps playback to the selected queue item. */
+    fun playSelectedQueueItem(itemId: String) {
+        viewModelScope.launch { queueController?.playSelected(itemId) }
+    }
+
+    /** The action row's `↑`/`↓ mover` (docs/design.md §5.1). */
+    fun moveSelectedQueueItem(itemId: String, direction: MoveDirection) {
+        viewModelScope.launch { queueController?.moveSelected(itemId, direction) }
+    }
+
+    /** `+ adicionar a…` resolved to `queue` (docs/design.md §5.1) — same op as [queueAddFromLibrary], addressed by recording id instead of a full [IshellCore.TrackRow]. */
+    fun queueAddRecording(recordingId: String) {
+        viewModelScope.launch { queueController?.queueAddRecording(recordingId) }
+    }
+
+    /** `+ adicionar a…` resolved to a playlist that isn't checked out (docs/design.md §5.1). */
+    fun appendToPlaylist(playlistId: String, playlistName: String, recordingId: String) {
+        viewModelScope.launch { queueController?.appendToPlaylist(playlistId, playlistName, recordingId) }
+    }
+
+    /**
+     * The playlist `⋯` menu's `duplicar` (docs/design.md §6.3) and the `:dup`
+     * raw command's handler. Returns whether it succeeded, so the duplicate
+     * prompt (docs/design.md §6.3 review) can react to the real
+     * [IshellCore.PlaylistError.DuplicateName] instead of polling the
+     * playlist list for a name that showed up.
+     */
+    suspend fun duplicatePlaylist(sourceId: String, sourceName: String, newName: String): Boolean =
+        queueController?.duplicatePlaylist(sourceId, sourceName, newName) ?: false
+
+    /** "criar vazia" in the new-playlist picker (docs/design.md §5.1). Same success-reporting contract as [duplicatePlaylist]. */
+    suspend fun createEmptyPlaylist(name: String): Boolean = queueController?.createEmptyPlaylist(name) ?: false
+
     /** `:w [mensagem]`. */
     fun commitPlaylist(message: String?) {
         viewModelScope.launch { queueController?.commit(message) }
     }
 
-    /** `:branch <nome>`. */
-    fun createBranch(name: String) {
-        viewModelScope.launch { queueController?.createBranch(name) }
-    }
+    /** `:branch <nome>` and the new-playlist picker's "a partir da fila" path. Same success-reporting contract as [duplicatePlaylist]. */
+    suspend fun createBranch(name: String): Boolean = queueController?.createBranch(name) ?: false
 
     /** `:co[!] <nome>` — [id]/[name] already resolved by the caller (mode 3's `PlaylistViewModel`). */
     fun checkoutPlaylist(id: String, name: String, force: Boolean) {
@@ -285,10 +317,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { queueController?.checkoutCommitRef(commitId, label) }
     }
 
-    /** `:rename <novo>` on the checked-out playlist. */
-    fun renamePlaylist(id: String, newName: String) {
-        viewModelScope.launch { queueController?.renamePlaylist(id, newName) }
-    }
+    /** `:rename <novo>` on the checked-out playlist, and the rename prompt's submit. Same success-reporting contract as [duplicatePlaylist]. */
+    suspend fun renamePlaylist(id: String, newName: String): Boolean = queueController?.renamePlaylist(id, newName) ?: false
 
     /** `:delete! <nome>`. */
     fun deletePlaylist(id: String, name: String) {
@@ -446,6 +476,10 @@ private class MediaControllerQueuePlayer(private val controller: () -> MediaCont
 
     override fun moveMediaItem(from: Int, to: Int) {
         controller()?.moveMediaItem(from, to)
+    }
+
+    override fun seekToIndex(index: Int) {
+        controller()?.seekTo(index, 0L)
     }
 
     override fun prepare() {

@@ -13,39 +13,63 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.command.Echo
+import com.ishell.app.command.MoveDirection
 import com.ishell.app.library.LibraryCoverCache
 import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.modes.CheckoutTarget
+import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.PlaylistViewModel
 import com.ishell.app.modes.VisualizerViewModel
+import com.ishell.app.queue.AddToResolution
+import com.ishell.app.queue.AddToResolver
+import com.ishell.app.ui.components.RofiPicker
+import com.ishell.app.ui.components.RofiPickerChip
+import com.ishell.app.ui.components.RofiPickerContext
+import com.ishell.app.ui.components.RofiPickerEntry
+import com.ishell.app.ui.components.RofiPickerEntryList
+import com.ishell.app.ui.components.RofiPickerTextField
 import com.ishell.app.ui.components.Triad
 import com.ishell.app.ui.components.VisualizerFullScreen
 import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
+import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
+import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import kotlinx.coroutines.launch
+
+/** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
+private data class AddToContext(val title: String, val detail: String?, val coverUri: String?, val coverSeed: Int)
 
 /**
  * App shell: wallpaper + current mode's panes + the tríade footer
@@ -71,6 +95,7 @@ fun IshellApp(
         val readOnlyCommitLabel by playerViewModel.readOnlyCommitLabel.collectAsState()
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
+        val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -129,6 +154,19 @@ fun IshellApp(
         // otherwise silently kick the zoom closed on every rotation.
         var vizFullscreen by rememberSaveable { mutableStateOf(false) }
 
+        // `+ adicionar a…` (docs/design.md §5.1): display-only context for whichever track the
+        // picker is open for; the row taps themselves resolve the *target* (queue/playlist) from
+        // whatever's selected in the current mode at tap time via `resolveAddToRecordingId`/`router.addTo`,
+        // not from this context -- it exists only to render the picker's header.
+        var addToContext by remember { mutableStateOf<AddToContext?>(null) }
+        var newPlaylistFromAddTo by remember { mutableStateOf<AddToContext?>(null) }
+
+        fun resolveAddToRecordingId(): String? = when (mode) {
+            3 -> playlistViewModel.requireSelectedQueueItemRecordingId()
+            4 -> libraryUiState.previewTrack?.id
+            else -> null
+        }
+
         val router = remember(playerViewModel, modeViewModel, visualizerViewModel, libraryViewModel, playlistViewModel) {
             CommandRouter(
                 actions = playerViewModel,
@@ -142,7 +180,7 @@ fun IshellApp(
                     libraryViewModel.uiState.value.previewTrack?.also { playerViewModel.queueAddFromLibrary(it) }?.title
                 },
                 onWrite = { message -> playerViewModel.commitPlaylist(message) },
-                onCreateBranch = { name -> playerViewModel.createBranch(name) },
+                onCreateBranch = { name -> scope.launch { playerViewModel.createBranch(name) } },
                 onCheckout = { target, force ->
                     when (val resolved = playlistViewModel.resolveCheckoutTarget(target)) {
                         is CheckoutTarget.Playlist -> playerViewModel.checkoutPlaylist(resolved.id, resolved.name, force)
@@ -156,10 +194,37 @@ fun IshellApp(
                 onLog = { playlistViewModel.refreshLog() },
                 onDiff = { name -> playlistViewModel.diffByName(name) },
                 onRenamePlaylist = { newName ->
-                    playlistViewModel.requireCheckedOutPlaylist()?.let { playlist -> playerViewModel.renamePlaylist(playlist.id, newName) }
+                    playlistViewModel.requireCheckedOutPlaylist()?.let { playlist ->
+                        scope.launch { playerViewModel.renamePlaylist(playlist.id, newName) }
+                    }
                 },
                 onDeletePlaylist = { name, _ ->
                     playlistViewModel.resolveDeleteTarget(name)?.let { playlist -> playerViewModel.deletePlaylist(playlist.id, playlist.name) }
+                },
+                onPlaySelectedQueueItem = {
+                    playlistViewModel.requireSelectedQueueItemId()?.let { itemId ->
+                        val title = worktree.items.firstOrNull { it.itemId == itemId }?.title
+                        playerViewModel.playSelectedQueueItem(itemId)
+                        title?.let { Echo(": play $it", "tocando $it") }
+                    }
+                },
+                onMoveSelected = { direction ->
+                    playlistViewModel.requireSelectedQueueItemId()?.let { itemId -> playerViewModel.moveSelectedQueueItem(itemId, direction) }
+                },
+                onAddTo = { target ->
+                    val recordingId = resolveAddToRecordingId()
+                    if (recordingId != null) {
+                        when (val resolution = AddToResolver.resolve(target, playlistUiState.playlists, worktree.checkedOut?.id)) {
+                            AddToResolution.ToQueue -> playerViewModel.queueAddRecording(recordingId)
+                            is AddToResolution.ToPlaylist -> playerViewModel.appendToPlaylist(resolution.id, resolution.name, recordingId)
+                            AddToResolution.Unknown -> playlistViewModel.emitUnknownAddToTarget(target)
+                        }
+                    }
+                },
+                onDuplicatePlaylist = { newName ->
+                    worktree.checkedOut?.let { checkedOut ->
+                        scope.launch { playerViewModel.duplicatePlaylist(checkedOut.id, checkedOut.name, newName) }
+                    }
                 },
             )
         }
@@ -221,17 +286,39 @@ fun IshellApp(
                                 worktree = worktree,
                                 ghostRemovals = ghostRemovals,
                                 currentItemId = uiState.currentMediaId,
+                                isPlaying = uiState.isPlaying,
                                 onSelectTrack = playlistViewModel::selectTrack,
                                 onSelectPlaylist = playlistViewModel::selectPlaylist,
                                 onSelectCommit = playlistViewModel::selectCommit,
                                 onMoveItem = { itemId, afterItemId -> playerViewModel.moveQueueItem(itemId, afterItemId) },
                                 onRemoveItem = { itemId -> playerViewModel.removeQueueItem(itemId) },
                                 onCheckoutPlaylist = { id, name -> playerViewModel.checkoutPlaylist(id, name, force = false) },
+                                onPlaySelected = { triadState.applyEcho(router.playSelected()) },
+                                onMoveSelected = { direction -> triadState.applyEcho(router.moveSelected(direction)) },
+                                onRemoveSelected = { triadState.applyEcho(router.removeSelected()) },
+                                onOpenAddTo = {
+                                    val preview = playlistUiState.contextPanel as? ContextPanel.Preview
+                                    if (preview != null) {
+                                        val item = preview.item
+                                        val detail = buildString {
+                                            item.artist?.let { append(it) }
+                                            item.album?.let { if (isNotEmpty()) append(" · "); append(it) }
+                                            item.durationMs?.let { if (isNotEmpty()) append(" · "); append(formatMs(it)) }
+                                        }
+                                        addToContext = AddToContext(item.title, detail.ifBlank { null }, preview.coverUri, item.itemId.hashCode())
+                                    }
+                                },
+                                onCreateBranch = { name -> playerViewModel.createBranch(name) },
+                                onCreateEmptyPlaylist = { name -> playerViewModel.createEmptyPlaylist(name) },
+                                onRenamePlaylist = { id, newName -> playerViewModel.renamePlaylist(id, newName) },
+                                onDuplicatePlaylist = { sourceId, sourceName, newName -> playerViewModel.duplicatePlaylist(sourceId, sourceName, newName) },
+                                onDeletePlaylist = { id, name -> playerViewModel.deletePlaylist(id, name) },
                                 loadCover = { uri -> LibraryCoverCache.load(context, uri) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                             4 -> LibraryMode(
                                 uiState = libraryUiState,
+                                isPlaying = uiState.isPlaying,
                                 onOpenArtist = libraryViewModel::openArtist,
                                 onOpenAlbum = libraryViewModel::openAlbum,
                                 onPlayTrack = { index ->
@@ -242,6 +329,17 @@ fun IshellApp(
                                 onQueueAddTrack = { index ->
                                     libraryViewModel.selectTrack(index)
                                     triadState.applyEcho(router.queueAddSelection())
+                                },
+                                onOpenAddTo = {
+                                    val track = libraryUiState.previewTrack
+                                    if (track != null) {
+                                        val detail = buildString {
+                                            track.artist?.let { append(it) }
+                                            track.album?.let { if (isNotEmpty()) append(" · "); append(it) }
+                                            track.durationMs?.let { if (isNotEmpty()) append(" · "); append(formatMs(it)) }
+                                        }
+                                        addToContext = AddToContext(track.title, detail.ifBlank { null }, track.uri, track.id.hashCode())
+                                    }
                                 },
                                 onUp = libraryViewModel::up,
                                 onRequestPermission = { requestAudioPermission.launch(audioPermission) },
@@ -259,6 +357,116 @@ fun IshellApp(
                             )
                         }
                     }
+
+                    // `+ adicionar a…` (docs/design.md §5.1) -- hoisted here (not inside mode 3/4's
+                    // own composables) since both reach it the same way, same as `vizFullscreen` above.
+                    val pendingAddTo = addToContext
+                    if (pendingAddTo != null) {
+                        val tokens = IshellTheme.tokens
+                        val coverBytes by produceState<ByteArray?>(initialValue = null, pendingAddTo.coverUri) {
+                            value = pendingAddTo.coverUri?.let { LibraryCoverCache.load(context, it) }
+                        }
+                        val activePlaylistName = worktree.checkedOut?.name
+                        var filterQuery by remember(pendingAddTo) { mutableStateOf("") }
+                        val allEntries = buildList {
+                            add(
+                                RofiPickerEntry(
+                                    filterText = "fila tocar depois queue",
+                                    commandHint = "add-to queue",
+                                    onActivate = { triadState.applyEcho(router.addTo("queue")); addToContext = null },
+                                ) { selected ->
+                                    BasicText(
+                                        text = "fila (tocar depois)",
+                                        modifier = Modifier.weight(1f),
+                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                    )
+                                },
+                            )
+                            playlistUiState.playlists.forEach { playlist ->
+                                val isActive = playlist.name == activePlaylistName
+                                add(
+                                    RofiPickerEntry(
+                                        filterText = playlist.name,
+                                        commandHint = "add-to ${playlist.name}",
+                                        onActivate = { triadState.applyEcho(router.addTo(playlist.name)); addToContext = null },
+                                    ) { selected ->
+                                        val labelColor = when {
+                                            selected -> tokens.selectionText
+                                            isActive -> tokens.ok
+                                            else -> tokens.fg
+                                        }
+                                        BasicText(
+                                            text = if (isActive) "* ${playlist.name}" else playlist.name,
+                                            modifier = Modifier.weight(1f),
+                                            style = TextStyle(color = labelColor, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                        )
+                                        BasicText(
+                                            text = "${playlist.trackCount}",
+                                            style = TextStyle(color = if (selected) tokens.selectionText else tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                        )
+                                    },
+                                )
+                            }
+                            add(
+                                RofiPickerEntry(filterText = "nova playlist", onActivate = { newPlaylistFromAddTo = pendingAddTo; addToContext = null }) { selected ->
+                                    BasicText(
+                                        text = "+ nova playlist…",
+                                        modifier = Modifier.weight(1f),
+                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                    )
+                                },
+                            )
+                        }
+                        val filtered = allEntries.filter { matchesRofiFilter(filterQuery, it.filterText) }
+                        RofiPicker(
+                            title = "adicionar a…",
+                            onDismiss = { addToContext = null },
+                            context = RofiPickerContext(
+                                title = pendingAddTo.title,
+                                detail = pendingAddTo.detail,
+                                coverArt = coverBytes,
+                                coverSeed = pendingAddTo.coverSeed,
+                            ),
+                            equivalentCommand = filtered.firstOrNull()?.commandHint?.let { ":$it" },
+                            chips = listOf(
+                                RofiPickerChip("↵", "escolher", primary = true) { filtered.firstOrNull()?.onActivate?.invoke() },
+                                RofiPickerChip("esc", "fechar") { addToContext = null },
+                            ),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            RofiPickerTextField(value = filterQuery, onValueChange = { filterQuery = it }, contentDescription = "filtro de destino")
+                            RofiPickerEntryList(entries = filtered, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+
+                    val pendingNewPlaylist = newPlaylistFromAddTo
+                    if (pendingNewPlaylist != null) {
+                        var newPlaylistName by remember(pendingNewPlaylist) { mutableStateOf("") }
+                        val submitNewPlaylist = {
+                            val recordingId = resolveAddToRecordingId()
+                            if (recordingId != null) playerViewModel.queueAddRecording(recordingId)
+                            triadState.applyEcho(router.createBranch(newPlaylistName))
+                            newPlaylistFromAddTo = null
+                        }
+                        RofiPicker(
+                            title = "nova playlist · ${pendingNewPlaylist.title}",
+                            onDismiss = { newPlaylistFromAddTo = null },
+                            equivalentCommand = ":branch $newPlaylistName",
+                            chips = listOf(
+                                RofiPickerChip("↵", "criar", primary = true, onClick = submitNewPlaylist),
+                                RofiPickerChip("esc", "fechar") { newPlaylistFromAddTo = null },
+                            ),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            RofiPickerTextField(
+                                value = newPlaylistName,
+                                onValueChange = { newPlaylistName = it },
+                                placeholder = "nome-da-playlist",
+                                contentDescription = "nome da nova playlist",
+                                onSubmit = submitNewPlaylist,
+                            )
+                        }
+                    }
                 }
 
                 Triad(
@@ -266,6 +474,7 @@ fun IshellApp(
                     router = router,
                     currentMode = mode,
                     hasTrack = uiState.currentTitle != null,
+                    trackTitle = uiState.currentTitle,
                     isPlaying = uiState.isPlaying,
                     positionMs = uiState.positionMs,
                     volumePercent = uiState.volumePercent,

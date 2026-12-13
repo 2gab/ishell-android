@@ -150,6 +150,55 @@ Cada painel tem **um só destino**:
   (abre [`02b-viz.png`](design/02b-viz.png)) e, de volta, como `↙` no canto
   do visualizador em tela cheia.
 
+### 5.1 Componentes de toque compartilhados
+
+Regra geral: **todo comando `:x` tem um equivalente de toque, e todo toque
+ecoa o comando equivalente** na área de comando da tríade (mesmo princípio
+do item TalkBack da seção 8 — o eco é sempre o efeito real, nunca o texto
+cru do gesto). Quatro componentes cobrem a maior parte das listas/escolhas
+do app; os três primeiros existem como `@Composable` reutilizáveis em
+`ui/components/` (Compose `foundation`, sem `material3`), o quarto é só
+especificação para quando aparecer (etapa 4d, volume e modo `config`):
+
+- **`PlayingIndicator`**: mini-equalizador de 3 barras, substitui o antigo
+  glifo estático `▶`/`■` em toda linha que marca a faixa tocando — fila
+  (modo `3`), library (modo `4`), `up next` (modo `1`) e, no futuro,
+  podcast (modo `5`) — e na linha de status antes do título. Tocando:
+  barras animadas em `accent` (saltitam); a animação respeita a
+  configuração de sistema "remover animações" (`ValueAnimator.areAnimatorsEnabled()`),
+  caindo para uma altura fixa quando desligada. Pausado: barras **paradas**
+  e em tom esmaecido (`faint`), não some — distinto de "nada tocando", onde
+  o indicador simplesmente não é desenhado (ver linha de status abaixo).
+- **`ScrollIndicator`**: barra fina de 3dp na borda direita de toda lista
+  rolável — trilho em `surface`/`border`, alça em `accent` — só aparece
+  quando o conteúdo excede a área visível (`LazyListState.layoutInfo`).
+  Usado em todas as colunas de `library` (artistas/álbuns/faixas) e nos
+  painéis `[2]`–`[4]` de `playlist` (fila/playlists/commits).
+- **`RofiPicker`**: overlay para toda escolha entre opções — nome em
+  referência ao `rofi` de i3/linux, mesmo papel de launcher modal. Fundo
+  escurecido; painel com borda de 2dp em `accent`; barra de título em
+  `accent` com `✕` para fechar; cabeçalho de contexto opcional (capa pixel
+  + título + `artist·album·duração`); campo de filtro com prefixo `›` e
+  cursor em bloco (aproximado — a API pública do `BasicTextField` não
+  expõe um cursor de bloco real); linhas de opção com alvo ≥44dp (cor
+  `selection` quando selecionada); rodapé com chips tocáveis (ex.
+  `[↵ escolher]`/`[esc fechar]`, texto configurável por chamada) e, abaixo
+  deles, uma legenda em `faint` com o comando equivalente (ex.
+  `= :add-to road-trip`). Fecha por back do sistema, toque fora do painel,
+  ou o chip `esc`; o campo de filtro só abre o teclado quando o picker tem
+  um campo de texto. Usos: menu `⋯` de playlist, `+ nova playlist…`,
+  `+ adicionar a…` (seção 6.3).
+- **`Stepper`** (`[−] valor [+]`, alvos ≥44dp) — **só especificação nesta
+  etapa**, não implementado em código ainda; entra na 4d para o controle
+  de volume e no modo `config` (seção 6.9).
+
+**Linha de status** (todos os modos, ver [`01b-status-paused.png`](design/01b-status-paused.png)):
+`PlayingIndicator` + título truncado + tempo, no lugar do antigo
+`▶ 1:12`/`■ 1:12`. Pausado: barras do `PlayingIndicator` paradas e
+esmaecidas, mais um `‖` e todo o texto (tempo/volume) também em `faint`.
+Nada tocando: o `PlayingIndicator` simplesmente não aparece (nem barras
+nem `‖`) — só o resto da linha de status.
+
 ## 6. Modos
 
 ### 6.1 `ishell` (home)
@@ -213,9 +262,28 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   (`↓2 @ana/road-trip`).
 - `[2]` **fila = working tree**: linhas com prefixo `+`/`-` para
   adicionado/removido (cor `ok`/`err`), contagem de diff no canto (`+2
-  -1`), faixa tocando marcada com `▶`.
+  -1`), faixa tocando marcada com `PlayingIndicator` (seção 5.1, substitui
+  o antigo `▶`). Abaixo da lista, **linha de ações** de uma só linha (ver
+  [`03b-actions.png`](design/03b-actions.png)): `▶ tocar · ↑↓ mover · +
+  adicionar a… · ✕ remover`, agindo sobre o item selecionado e ecoando,
+  respectivamente, `:play`/`:mv up`/`:mv down`/`:add-to <alvo>`/`:rm`.
+  `ScrollIndicator` (seção 5.1) na borda da lista quando ela excede a área
+  visível.
 - `[3]` **playlists = branches**: playlist atual marcada com `*`, contagem
-  de faixas à direita.
+  de faixas à direita; cabeçalho do painel com botão `[+ nova]` e `⋯` por
+  linha (ver [`03d-playlist-menu.png`](design/03d-playlist-menu.png) e
+  [`03e-new-playlist.png`](design/03e-new-playlist.png)):
+  - **`⋯`** abre um `RofiPicker` titulado `<nome> · N faixas` com `abrir`
+    (checkout), `renomear`, `duplicar`, `apagar`. `apagar` exige um
+    segundo toque para confirmar ("toque de novo para apagar") e ecoa
+    `:delete!`; o comando equivalente de cada ação aparece na legenda do
+    picker.
+  - **`[+ nova]`** abre um `RofiPicker` com duas opções — "criar a partir
+    da fila" (ecoa `:branch <nome>`, pede o nome num segundo passo) ou
+    "criar vazia" — seguidas de um campo de nome. Um nome duplicado mostra
+    o erro `DuplicateName` na área de eco **sem fechar o picker**.
+  - **`ScrollIndicator`** (seção 5.1) nesta e na coluna de commits `[4]`
+    quando excedem a área visível.
 - `[4]` **histórico = commits**: hash curto em `selection`, mensagem,
   tempo relativo.
 - Painel contextual inferior, que muda com a seleção: no estado capturado
@@ -242,13 +310,32 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
 
 ### 6.4 `library`
 
-Mockup: [`04-library.png`](design/04-library.png). Estilo `ranger`: colunas de navegação (breadcrumb `~/music/Daft Punk/
+Mockup: [`04-library.png`](design/04-library.png), atualizado em
+[`04b-library-refb.png`](design/04b-library-refb.png). Estilo `ranger`:
+colunas de navegação (breadcrumb `~/music/Daft Punk/
 Discovery` no topo; coluna da esquerda = álbuns do artista atual, coluna da
 direita = faixas do álbum selecionado). Seleção usa o token `selection`
-(`#f5c26b`, texto `#0f1419`) — visto na faixa `Digital Love`. Painel
-`preview` inferior com capa, duração/codec, contagem e data de plays, e
-status de identidade (`mbid ✓`). Rodapé: `swipe → up a level · tap: open ·
+(`#f5c26b`, texto `#0f1419`) — visto na faixa `Digital Love`. Faixa tocando
+marcada com `PlayingIndicator` (seção 5.1) e título em `accent`, no lugar
+do antigo `▶`. `ScrollIndicator` (seção 5.1) nas colunas de álbuns e
+faixas quando excedem a área visível. Painel `preview` inferior com capa,
+duração/codec, contagem e data de plays, status de identidade (`mbid ✓`) e
+`[+ adicionar a…]` (abre o `RofiPicker` de "adicionar a…" descrito abaixo,
+para a faixa em preview). Rodapé: `swipe → up a level · tap: open ·
 hold: queue`.
+
+**`+ adicionar a…`** (ver [`03c-add-to.png`](design/03c-add-to.png)),
+alcançável da fila (modo `3`, linha de ações) e do preview da library
+(modo `4`): `RofiPicker` com cabeçalho de contexto (capa + faixa) e opções
+`fila (tocar depois)`, cada playlist existente (ativa marcada com `*`), e
+`+ nova playlist…`. Escolher a fila ou a playlist ativa grava direto no
+worktree (`QueueController.queueAddRecording`, já suportado); escolher
+outra playlist ou "criar vazia" passa por `PlaylistOps`
+(`queue/PlaylistOps.kt`), cuja única implementação hoje
+(`UnsupportedPlaylistOps`) ecoa `requer ishell-core atualizado` — o
+`ishell-core` atual não insere numa playlist que não está com checkout
+feito, nem cria uma playlist vazia sem fonte, sem tocar o worktree ou o
+checkout ativo; ver seção 12.
 
 ### 6.5 `podcast`
 
@@ -422,5 +509,11 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
 
 ## 12. Perguntas em aberto
 
-Nenhuma no momento. Dúvidas levantadas em revisões futuras entram aqui,
-uma por item, sem resolver por invenção.
+Dúvidas levantadas em revisões futuras entram aqui, uma por item, sem
+resolver por invenção.
+
+Nenhuma pendente no momento. `+ adicionar a…` para uma playlist sem checkout
+feito (seção 6.4) e "criar vazia" em `+ nova playlist…` (seções 5.1, 6.3)
+estavam listadas aqui enquanto o `ishell-core` não tinha `PlaylistSource::Empty`
+nem `append_to_playlist`; resolvidas com o bump para `ishell-core` f26b905
+(`2gab/ishell-core#5`) — ver `QueueController.appendToPlaylist`/`createEmptyPlaylist`.

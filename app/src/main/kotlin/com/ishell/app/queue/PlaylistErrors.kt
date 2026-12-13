@@ -45,4 +45,9 @@ fun IshellCore.PlaylistError.toEcho(isWriteCommand: Boolean = false): Echo = whe
     )
     is IshellCore.PlaylistError.Database ->
         Echo(commandText = "erro de banco de dados: $detail", announcement = "erro de banco de dados", isError = true)
+    is IshellCore.PlaylistError.PlaylistCheckedOut -> Echo(
+        commandText = "playlist com checkout feito — use a fila",
+        announcement = "playlist com checkout feito, use a fila",
+        isError = true,
+    )
 }

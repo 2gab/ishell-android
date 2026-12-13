@@ -42,6 +42,8 @@ fun Pane(
     onZoom: (() -> Unit)? = null,
     openModeDescription: String = "abrir modo",
     zoomDescription: String = "zoom no painel $label",
+    /** Extra content on the label's own line, e.g. `[3] playlists`'s `[+ nova]` button (docs/design.md §6.3 review item 6) — placed before the open/zoom glyphs, never on its own row. */
+    cornerContent: (@Composable () -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val tokens = IshellTheme.tokens
@@ -83,13 +85,15 @@ fun Pane(
             ),
         )
 
-        if (onOpenMode != null || onZoom != null) {
+        if (cornerContent != null || onOpenMode != null || onZoom != null) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .absoluteOffset(y = 1.dp)
                     .background(tokens.panelOpaque),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                cornerContent?.invoke()
                 onOpenMode?.let {
                     PaneCornerAction(glyph = PaneActionGlyph.OpenMode, contentDescription = openModeDescription, onClick = it)
                 }

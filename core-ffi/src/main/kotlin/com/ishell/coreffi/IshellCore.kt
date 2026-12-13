@@ -232,6 +232,7 @@ object IshellCore {
     sealed interface PlaylistSource {
         data object Worktree : PlaylistSource
         data class Commit(val id: String) : PlaylistSource
+        data object Empty : PlaylistSource
     }
 
     /** A point in playlist history to diff or load — see [PlaylistStore.diff]. */
@@ -255,6 +256,7 @@ object IshellCore {
         data object UnknownCommit : PlaylistError("unknown commit")
         data object UnknownRecording : PlaylistError("unknown recording")
         data object DuplicateName : PlaylistError("a playlist with that name already exists")
+        data object PlaylistCheckedOut : PlaylistError("playlist is checked out; use worktreeInsert and commit instead")
     }
 
     /**
@@ -272,6 +274,15 @@ object IshellCore {
         suspend fun commit(message: String): CommitRow
         suspend fun playlists(): List<PlaylistRow>
         suspend fun createPlaylist(name: String, from: PlaylistSource): PlaylistRow
+
+        /**
+         * Appends [recordingIds] to the end of the playlist [playlistId] as one
+         * new commit, without touching the live worktree — for a playlist that
+         * is **not** the checked-out one. Throws [PlaylistError.PlaylistCheckedOut]
+         * for the checked-out playlist; use [worktreeInsert] + [commit] there.
+         */
+        suspend fun appendToPlaylist(playlistId: String, recordingIds: List<String>): CommitRow
+
         suspend fun renamePlaylist(id: String, name: String)
         suspend fun deletePlaylist(id: String)
         suspend fun checkout(playlistId: String, force: Boolean)
@@ -305,6 +316,9 @@ object IshellCore {
 
         override suspend fun createPlaylist(name: String, from: PlaylistSource): PlaylistRow =
             io { inner.createPlaylist(name, from.toUniffi()).toPublic() }
+
+        override suspend fun appendToPlaylist(playlistId: String, recordingIds: List<String>): CommitRow =
+            io { inner.appendToPlaylist(playlistId, recordingIds).toPublic() }
 
         override suspend fun renamePlaylist(id: String, name: String) = io { inner.renamePlaylist(id, name) }
 
@@ -439,6 +453,7 @@ object IshellCore {
     private fun PlaylistSource.toUniffi(): UniffiPlaylistSource = when (this) {
         PlaylistSource.Worktree -> UniffiPlaylistSource.Worktree
         is PlaylistSource.Commit -> UniffiPlaylistSource.Commit(id)
+        PlaylistSource.Empty -> UniffiPlaylistSource.Empty
     }
 
     private fun PlaylistRef.toUniffi(): UniffiPlaylistRef = when (this) {
@@ -457,5 +472,6 @@ object IshellCore {
         is PlaylistException.UnknownCommit -> PlaylistError.UnknownCommit
         is PlaylistException.UnknownRecording -> PlaylistError.UnknownRecording
         is PlaylistException.DuplicateName -> PlaylistError.DuplicateName
+        is PlaylistException.PlaylistCheckedOut -> PlaylistError.PlaylistCheckedOut
     }
 }

@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.formatCodecSummary
-import com.ishell.app.ui.components.CurrentTrackMarker
+import com.ishell.app.ui.components.PlayingIndicator
+import com.ishell.app.ui.components.PlayingState
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.ThemePaletteRow
 import com.ishell.app.ui.components.TrackCover
@@ -202,7 +203,8 @@ private fun UpNextList(uiState: PlayerUiState) {
             val isCurrent = index == 0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isCurrent) {
-                    CurrentTrackMarker(color = tokens.accent, modifier = Modifier.size((density.bodyTextSp - 3).dp))
+                    val playbackState = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused
+                    PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
                     BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
                 } else {
                     BasicText("  ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))

@@ -161,6 +161,14 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
         return itemId
     }
 
+    /** The action row's `+ adicionar a…`/`▶ tocar` (docs/design.md §5.1): the selected queue item's recording id, needed to resolve a track rather than just a worktree-local item id; same "nothing selected" error as [requireSelectedQueueItemId]. */
+    fun requireSelectedQueueItemRecordingId(): String? {
+        val itemId = requireSelectedQueueItemId() ?: return null
+        val recordingId = latestWorktree.items.firstOrNull { it.itemId == itemId }?.recordingId
+        if (recordingId == null) emitError("faixa indisponível", "faixa indisponível")
+        return recordingId
+    }
+
     /** `:co <nome|hash>` resolution (docs/design.md §6.3 decision 6): an exact playlist name first, else a commit short-hash prefix already loaded in [PlaylistUiState.commits]; emits a not-found error otherwise. */
     fun resolveCheckoutTarget(target: String): CheckoutTarget? {
         _uiState.value.playlists.firstOrNull { it.name == target }?.let { return CheckoutTarget.Playlist(it.id, it.name) }
@@ -181,6 +189,11 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
         val target = _uiState.value.playlists.firstOrNull { it.name == name }
         if (target == null) emitError("$name não encontrada", "playlist $name não encontrada")
         return target
+    }
+
+    /** `:add-to <target>`/the `+ adicionar a…` picker (docs/design.md §5.1) with a [target] that's neither `queue` nor a known playlist name. */
+    fun emitUnknownAddToTarget(target: String) {
+        emitError("$target não encontrado", "fila ou playlist $target não encontrada")
     }
 
     private fun emitError(commandText: String, announcement: String) {

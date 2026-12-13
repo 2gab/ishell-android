@@ -6,58 +6,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 
-/**
- * Playback state glyphs (▶/⏸/■), drawn on a [Canvas] instead of as text.
- *
- * None of these codepoints are guaranteed to exist in JetBrains Mono, and
- * when a glyph is missing from the active [androidx.compose.ui.text.font.FontFamily],
- * Android's font-fallback chain picks the next font that *does* have it —
- * usually a color emoji font, which ignores the surrounding text color
- * entirely (docs/design.md item 7 of the 2a visual review: `⏸` was rendering
- * orange). Drawing the shape ourselves sidesteps font coverage altogether.
- */
-enum class PlaybackGlyph {
-    Playing,
-    Paused,
-
-    /** No track loaded — distinct from [Paused], which implies a track exists but isn't advancing. */
-    Stopped,
-}
-
-@Composable
-fun PlaybackGlyphIcon(
-    glyph: PlaybackGlyph,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier) {
-        when (glyph) {
-            PlaybackGlyph.Playing -> {
-                val path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, size.height / 2f)
-                    lineTo(0f, size.height)
-                    close()
-                }
-                drawPath(path, color)
-            }
-            PlaybackGlyph.Paused -> {
-                val barWidth = size.width * 0.34f
-                drawRect(color, topLeft = Offset.Zero, size = Size(barWidth, size.height))
-                drawRect(color, topLeft = Offset(size.width - barWidth, 0f), size = Size(barWidth, size.height))
-            }
-            PlaybackGlyph.Stopped -> drawRect(color, size = size)
-        }
-    }
-}
-
-/** Pane corner-action glyphs (`↗` open mode, `⤢` zoom, `↙` collapse back out of a zoom), same font-fallback problem as [PlaybackGlyph]. */
-enum class PaneActionGlyph { OpenMode, Zoom, Collapse }
+/** Pane corner-action glyphs (`↗` open mode, `⤢` zoom, `↙` collapse back out of a zoom, `✕` close a [com.ishell.app.ui.components.RofiPicker]), drawn on a [Canvas] rather than as text since none of these codepoints are guaranteed to exist in JetBrains Mono — a missing glyph falls back to a color emoji font that ignores the surrounding text color (docs/design.md item 7 of the 2a visual review: `⏸` used to render orange this exact way). */
+enum class PaneActionGlyph { OpenMode, Zoom, Collapse, Close }
 
 @Composable
 fun PaneActionGlyphIcon(
@@ -101,12 +54,11 @@ fun PaneActionGlyphIcon(
                 drawLine(color, Offset(tipX, tipY), Offset(tipX + headLength, tipY), strokeWidth, cap)
                 drawLine(color, Offset(tipX, tipY), Offset(tipX, tipY - headLength), strokeWidth, cap)
             }
+            PaneActionGlyph.Close -> {
+                val pad = size.width * 0.16f
+                drawLine(color, Offset(pad, pad), Offset(size.width - pad, size.height - pad), strokeWidth, cap)
+                drawLine(color, Offset(size.width - pad, pad), Offset(pad, size.height - pad), strokeWidth, cap)
+            }
         }
     }
-}
-
-/** The `▶` current-track marker in `up next` (docs/design.md §6.1) — same shape as [PlaybackGlyph.Playing]. */
-@Composable
-fun CurrentTrackMarker(color: Color, modifier: Modifier = Modifier) {
-    PlaybackGlyphIcon(glyph = PlaybackGlyph.Playing, color = color, modifier = modifier)
 }
