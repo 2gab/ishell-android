@@ -132,6 +132,36 @@ workspace urgente do i3.
 Navegação: botão/gesto de voltar sempre leva ao modo `1`; a partir do modo
 `1`, voltar sai do app ([ADR 0005](adr/0005-defaults.md)).
 
+### Navegação pela linha de status
+
+Além de digitar `:N`, a própria linha de status troca de modo por toque.
+Ela não ganha nenhum elemento visual para isso (nem dica, seta, borda ou
+animação): o usuário descobre pelo gesto, e a linha fica pixel a pixel
+igual. Toda troca roda o mesmo `:N` do comando, então o eco (`: 2`) e o
+anúncio do TalkBack ("modo player") são idênticos aos do comando digitado.
+
+- **Toque num número** (ou no rótulo destacado do modo atual): vai para
+  aquele modo. Só a área de toque cresce, nunca o desenho: ≥44dp por item
+  (a altura da linha em `comfortable`, e largura ampliada simetricamente
+  em volta do número). Onde as áreas ampliadas de números vizinhos se
+  sobrepõem (números estreitos a 6dp um do outro), vence o número de
+  centro mais próximo. Toque fora de qualquer número (ex. no indicador de
+  reprodução) não faz nada. Cada número tem `contentDescription`
+  "modo N, rótulo" (ex. "modo 2, player"), papel de botão e estado
+  selecionado no modo atual.
+- **Arraste horizontal sobre a linha de status**: `←` vai ao próximo modo,
+  `→` ao anterior, circulando só entre os modos implementados (do último
+  volta ao primeiro e vice-versa). Conta como arraste a partir de 56dp de
+  distância, ou de 24dp num gesto rápido (≥800dp/s); abaixo disso é tratado
+  como toque, para não trocar de modo por tremor do dedo.
+- **Onde NÃO vale**: o arraste só é reconhecido dentro da linha de status.
+  Os gestos dentro dos modos continuam iguais e não trocam de modo (`← →`
+  skip na capa do player, swipe `←` remove na fila do modo `3`, swipe `→`
+  sobe um nível na library), o swipe `↑` na linha de comando/eco continua
+  abrindo a entrada `:`, e o gesto de voltar da borda do Android continua
+  sendo do sistema (leva ao modo `1`, ver acima) — a linha de status não
+  pede exclusão de gestos do sistema.
+
 ## 5. Painéis
 
 Cada painel é uma caixa com borda de 1px (`border`) e um rótulo no estilo
