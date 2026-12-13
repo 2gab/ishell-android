@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerUiState
 import com.ishell.app.formatCodecSummary
+import com.ishell.app.volumeIndexToPercent
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.player.VizStyle
 import com.ishell.app.ui.components.Pane
@@ -59,14 +60,16 @@ private val AXIS_LOCK_THRESHOLD = 12.dp
 /** Total horizontal drag needed on the cover to count as a prev/next swipe, not a stray touch. */
 private val SWIPE_THRESHOLD = 56.dp
 
-/** Vertical drag distance on the cover worth one percentage point of device volume. */
-private val VOLUME_DRAG_PX_PER_PERCENT = 3.dp
+/**
+ * Vertical drag distance on the cover worth one real `STREAM_MUSIC` step
+ * (docs/design.md §6.2 4d-fix) — a fixed distance-per-*step*, not
+ * distance-per-percent-point, since a step's percent size varies with the
+ * device's own `getStreamMaxVolume` (15, 25, …).
+ */
+private val VOLUME_DRAG_PX_PER_INDEX = 24.dp
 
-/** One tap of the volume [Stepper] (docs/design.md §5.1/§6.2), matching `02b-player-volume.png`. */
-internal const val VOLUME_STEP_PERCENT = 5
-
-/** Clamped to the valid device-volume range, same as the cover drag gesture and `:vol`. */
-internal fun steppedVolumePercent(current: Int, deltaPercent: Int): Int = (current + deltaPercent).coerceIn(0, 100)
+/** One tap of the volume [Stepper] (docs/design.md §6.2 4d-fix) — one real `STREAM_MUSIC` step, clamped to the device's own range. */
+internal fun steppedVolumeIndex(currentIndex: Int, maxIndex: Int, delta: Int): Int = (currentIndex + delta).coerceIn(0, maxIndex)
 
 /** `cava`'s floor in portrait (review item #3 — the old fixed 96dp read as a thin strip, not a usable visualizer). */
 private val CAVA_MIN_HEIGHT_PORTRAIT = 120.dp
@@ -77,6 +80,16 @@ private val CAVA_MIN_HEIGHT_PORTRAIT = 120.dp
  * just its label there, `track`'s own content was claiming the rest of the column).
  */
 private val CAVA_MIN_HEIGHT_LANDSCAPE = 96.dp
+
+/**
+ * The "next"/"mode" row's own height (4d-fix items 5/6): "mode"'s two stacked rows are the
+ * tallest thing it can ever naturally need — one 48dp touch-target row (shuffle/repeat) plus
+ * one 44dp row (the volume [Stepper]), 2dp apart, inside [Pane]'s own 20dp-top/8dp-bottom
+ * padding. "next"'s own Pane matches this via `fillMaxHeight()` so the two panes' borders
+ * always end at the same line, with "next"'s one-line content centered inside its own,
+ * otherwise-taller-than-it-needs, box.
+ */
+private val NEXT_MODE_ROW_HEIGHT = 48.dp + 2.dp + 44.dp + 20.dp + 8.dp
 
 /**
  * Mode `2` — `player` (docs/design.md §6.2): cover (with its own skip/volume
@@ -215,8 +228,10 @@ private fun CoverPane(
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { SWIPE_THRESHOLD.toPx() }
     val axisLockThresholdPx = with(density) { AXIS_LOCK_THRESHOLD.toPx() }
-    val volumeDragPxPerPercent = with(density) { VOLUME_DRAG_PX_PER_PERCENT.toPx() }
-    val latestVolume = rememberUpdatedState(uiState.volumePercent)
+    val volumeDragPxPerIndex = with(density) { VOLUME_DRAG_PX_PER_INDEX.toPx() }
+    val latestVolumeIndex = rememberUpdatedState(uiState.volumeIndex)
+    val latestVolumeMaxIndex = rememberUpdatedState(uiState.volumeMaxIndex)
+    val latestVolumeFixed = rememberUpdatedState(uiState.volumeFixed)
     val latestOnVolumeChange = rememberUpdatedState(onVolumeChange)
     val latestOnPrevious = rememberUpdatedState(onPrevious)
     val latestOnNext = rememberUpdatedState(onNext)
@@ -239,12 +254,14 @@ private fun CoverPane(
                             totalDx >= swipeThresholdPx -> latestOnPrevious.value()
                         }
                     },
-                    onVerticalDrag = { totalDy, baseVolume, lastApplied ->
-                        val candidate = (baseVolume - (totalDy / volumeDragPxPerPercent).toInt()).coerceIn(0, 100)
-                        if (candidate != lastApplied) latestOnVolumeChange.value(candidate)
+                    onVerticalDrag = { totalDy, baseIndex, lastApplied ->
+                        val maxIndex = latestVolumeMaxIndex.value
+                        val volumeFixed = latestVolumeFixed.value
+                        val candidate = if (volumeFixed) lastApplied else (baseIndex - (totalDy / volumeDragPxPerIndex).toInt()).coerceIn(0, maxIndex)
+                        if (!volumeFixed && candidate != lastApplied) latestOnVolumeChange.value(volumeIndexToPercent(candidate, maxIndex))
                         candidate
                     },
-                    currentVolume = { latestVolume.value },
+                    currentVolume = { latestVolumeIndex.value },
                 ),
             ) {
                 TrackCover(
@@ -351,9 +368,11 @@ private fun PlayerDetails(
     // needed), so track/next-row/transport staying fixed-height is what guarantees the
     // whole column always exactly fits this Column's own bounded height, instead of a
     // pane's content silently scrolling past its own bounds or getting clipped.
+    // Same 8dp in both orientations (4d-fix item 4): portrait's old 16dp was slack `cava`
+    // could no longer afford once the volume `Stepper` made "mode" a real two-row pane.
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (isWide) 8.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Pane(
             label = "track",
@@ -392,7 +411,12 @@ private fun PlayerDetails(
             label = "cava",
             // Flexes to whatever's left in the column (see the Column's own KDoc above),
             // same in both orientations, with a floor so it never reads as a thin strip
-            // (review item #3 — the old fixed 96dp did, in portrait).
+            // (review item #3 — the old fixed 96dp did, in portrait). That floor only
+            // actually holds if "mode" below stays compact (4d-fix item 4): a weighted
+            // sibling can't claim more than the column's true leftover space, however
+            // high its own heightIn floor asks for — the fix is keeping the *other*,
+            // unweighted panes (this row included) small enough that there's always
+            // >=120dp/96dp left over, not a modifier trick on this Pane itself.
             modifier = Modifier.fillMaxWidth().weight(1f)
                 .heightIn(min = if (isWide) CAVA_MIN_HEIGHT_LANDSCAPE else CAVA_MIN_HEIGHT_PORTRAIT),
             contentDescription = "cava, visualizador de áudio",
@@ -401,23 +425,39 @@ private fun PlayerDetails(
             VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // NEXT_MODE_ROW_HEIGHT (4d-fix item 6) makes both panes exactly as tall as "mode"'s
+        // own two rows need, instead of each sizing to its own content and leaving "next"'s
+        // shorter box looking mismatched next to "mode"'s taller one -- a combined one-row
+        // "mode" (shuffle/repeat + Stepper together) doesn't fit even in landscape, once the
+        // Stepper's two real >=44dp touch targets are boxes, not just a short "72%" string,
+        // so both orientations keep the stacked layout and get their height matched this way
+        // instead. A fixed constant, not height(IntrinsicSize.Min) + fillMaxHeight: Pane's own
+        // Box-based layout doesn't implement intrinsic measurements, so that combination
+        // measured a bogus (near-zero) height here and starved `cava` of its own leftover space.
+        Row(
+            modifier = Modifier.fillMaxWidth().height(NEXT_MODE_ROW_HEIGHT),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Pane(
                 label = "next",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 contentDescription = "próxima faixa, ${uiState.nextTitle ?: "nenhuma"}",
             ) {
-                BasicText(
-                    text = uiState.nextTitle ?: "—",
-                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-                )
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                    BasicText(
+                        text = uiState.nextTitle ?: "—",
+                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    )
+                }
             }
             Pane(
                 label = "mode",
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 contentDescription = "modo de reprodução",
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // As tight as the touch targets allow (4d-fix item 5: minimal gap, no wasted
+                // space between the two rows).
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ClickableLabel(
                             text = "shuffle ${if (uiState.shuffleEnabled) "on" else "off"}",
@@ -430,17 +470,18 @@ private fun PlayerDetails(
                             contentDescription = uiState.repeatMode.announcement,
                         )
                     }
-                    // A Row here (docs/design.md §6.2/02b-player-volume.png puts the stepper
-                    // on the same line as shuffle/repeat) overflows the "mode" pane's half of
-                    // the screen in portrait once the stepper's two >=44dp touch targets are
-                    // real boxes, not just a short "72%" string -- stacked instead, so neither
-                    // line ever needs more width than this pane actually has.
                     Stepper(
                         value = "${uiState.volumePercent}%",
-                        canDecrement = uiState.volumePercent > 0,
-                        canIncrement = uiState.volumePercent < 100,
-                        onDecrement = { onVolumeChange(steppedVolumePercent(uiState.volumePercent, -VOLUME_STEP_PERCENT)) },
-                        onIncrement = { onVolumeChange(steppedVolumePercent(uiState.volumePercent, VOLUME_STEP_PERCENT)) },
+                        canDecrement = !uiState.volumeFixed && uiState.volumeIndex > 0,
+                        canIncrement = !uiState.volumeFixed && uiState.volumeIndex < uiState.volumeMaxIndex,
+                        onDecrement = {
+                            val index = steppedVolumeIndex(uiState.volumeIndex, uiState.volumeMaxIndex, -1)
+                            onVolumeChange(volumeIndexToPercent(index, uiState.volumeMaxIndex))
+                        },
+                        onIncrement = {
+                            val index = steppedVolumeIndex(uiState.volumeIndex, uiState.volumeMaxIndex, 1)
+                            onVolumeChange(volumeIndexToPercent(index, uiState.volumeMaxIndex))
+                        },
                         decrementContentDescription = "diminuir volume",
                         incrementContentDescription = "aumentar volume",
                     )
@@ -486,14 +527,21 @@ private fun trackRow(trackNumber: Int?, totalTrackCount: Int?): String = when {
 private fun ClickableLabel(text: String, onClick: () -> Unit, contentDescription: String) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    BasicText(
-        text = text,
+    // The text centers *within* the 48dp touch target (4d-fix items 5/6) instead of
+    // sitting at its top, which is what made "mode"'s shuffle/repeat row read as if it
+    // had a big empty gap below the text before the volume Stepper's own row.
+    Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
-        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
-    )
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BasicText(
+            text = text,
+            style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+        )
+    }
 }
 
 @Composable

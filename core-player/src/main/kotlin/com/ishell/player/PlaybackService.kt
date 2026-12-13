@@ -60,13 +60,14 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus = */ true,
             )
-            // The status line shows the device's media volume, not the player's
-            // own gain (docs/design.md §3 review item #1) -- this makes
-            // getDeviceVolume()/getDeviceInfo() reflect the real
-            // STREAM_MUSIC level, and setDeviceVolume() actually change it,
-            // instead of both being a no-op local-only value disconnected
-            // from the hardware volume buttons.
-            .setDeviceVolumeControlEnabled(true)
+            // The status line shows the device's media volume, not the player's own
+            // gain (docs/design.md §3 review item #1) -- but *not* through this
+            // builder's own setDeviceVolumeControlEnabled(true): on at least one test
+            // emulator, Media3's own device-volume path echoed success without ever
+            // moving the real STREAM_MUSIC index (4d-fix review). PlayerViewModel talks
+            // to AudioManager.setStreamVolume(STREAM_MUSIC, ...) directly instead, so
+            // this player's own gain (the default Player.volume = 1.0) is the only
+            // volume knob left unused here -- never touched, so the two never fight.
             // Default is false: without this, unplugging a wired/Bluetooth headset would
             // keep playing out loud on the speaker instead of pausing (review item #1).
             .setHandleAudioBecomingNoisy(true)

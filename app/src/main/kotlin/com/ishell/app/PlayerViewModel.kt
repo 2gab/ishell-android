@@ -3,7 +3,13 @@
 package com.ishell.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -54,7 +60,14 @@ data class PlayerUiState(
     val queueSize: Int = 0,
     val currentIndex: Int = 0,
     val queueTitles: List<String> = emptyList(),
+    /** Rounded to the nearest percent from [volumeIndex]/[volumeMaxIndex] (docs/design.md §6.2 4d-fix) — display only; the `Stepper`/cover-drag gesture step [volumeIndex] directly, one `STREAM_MUSIC` step at a time, not this. */
     val volumePercent: Int = 0,
+    /** The real `STREAM_MUSIC` index (`AudioManager.getStreamVolume`), `0..`[volumeMaxIndex]. */
+    val volumeIndex: Int = 0,
+    /** `AudioManager.getStreamMaxVolume(STREAM_MUSIC)` — varies by device (often 15-30); never 0, so it's always safe as a divisor. */
+    val volumeMaxIndex: Int = 1,
+    /** `AudioManager.isVolumeFixed` (docs/design.md §6.2 4d-fix) — some devices/profiles can't adjust `STREAM_MUSIC` at all; the volume `Stepper`/cover-drag gesture disable themselves and say so instead of pretending to work. */
+    val volumeFixed: Boolean = false,
     /** Current track's remaining time plus the duration of any upcoming queued
      * item whose duration is already known (media3 only knows a local item's
      * duration once it's been prepared/played at least once — this
@@ -105,16 +118,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val _playbackEcho = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
     val playbackEcho: SharedFlow<Echo> = _playbackEcho
 
+    private val audioManager: AudioManager by lazy {
+        getApplication<Application>().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    // Device volume is the real STREAM_MUSIC level, read/written straight through
+    // AudioManager (docs/design.md §6.2 4d-fix), not Media3's own device-volume
+    // control (see PlaybackService's own comment on why) -- this receiver is what
+    // picks up a change from the hardware volume keys or another app, same as
+    // onDeviceVolumeChanged used to for Media3's path. Both the action and the extra
+    // key are long-standing, stable AOSP broadcast constants, just not part of the
+    // public AudioManager SDK surface (no public field to reference), hence the
+    // literal strings instead of AudioManager.VOLUME_CHANGED_ACTION/EXTRA_VOLUME_STREAM_TYPE.
+    private val volumeChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == AudioManager.STREAM_MUSIC) {
+                refreshVolumeState()
+            }
+        }
+    }
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
-        }
-
-        // Status-line volume is the device's media volume, not the player's own gain
-        // (docs/design.md §3 review item #1) -- this fires immediately on a physical
-        // volume-button press, rather than waiting for the next poll tick.
-        override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
-            controller?.let { _uiState.value = _uiState.value.copy(volumePercent = it.deviceVolumePercent()) }
         }
 
         // Codec/bitrate/sample rate (docs/design.md §6.2) come from the actually
@@ -198,6 +224,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val mediaController = MediaController.Builder(context, sessionToken).buildAsync().await()
             controller = mediaController
             mediaController.addListener(listener)
+            refreshVolumeState()
+            ContextCompat.registerReceiver(
+                context,
+                volumeChangeReceiver,
+                IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            // Some devices/profiles can't adjust STREAM_MUSIC at all (docs/design.md §6.2
+            // 4d-fix item 2) -- the volume Stepper/cover-drag gesture disable themselves
+            // (PlayerUiState.volumeFixed), and this is the one-time heads-up explaining why.
+            if (audioManager.isVolumeFixed) {
+                _playbackEcho.emit(Echo(": vol", "volume controlado pelo sistema", isWarn = true))
+            }
 
             val app = context as IshellApplication
             val controllerAdapter = MediaControllerQueuePlayer { controller }
@@ -234,7 +273,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             while (isActive) {
                 _uiState.value = _uiState.value.copy(
                     positionMs = mediaController.clampedPositionMs(),
-                    volumePercent = mediaController.deviceVolumePercent(),
                     queueRemainingMs = mediaController.queueRemainingMs(),
                 )
                 delay(200)
@@ -352,12 +390,42 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         controller?.seekTo(ms)
     }
 
-    override fun setVolumePercent(percent: Int) {
-        val c = controller ?: return
-        val info = c.deviceInfo
-        val range = (info.maxVolume - info.minVolume).coerceAtLeast(1)
-        val volume = info.minVolume + (range * percent.coerceIn(0, 100) + 50) / 100
-        c.setDeviceVolume(volume, /* flags = */ 0)
+    /**
+     * [percent] is rounded to the nearest real `STREAM_MUSIC` step and applied via
+     * `AudioManager` directly (docs/design.md §6.2 4d-fix), not Media3's device-volume
+     * control -- see [audioManager] use here and `PlaybackService`'s own comment on
+     * why. Flags `0`: never shows Android's own volume UI on top of ours. A no-op
+     * when [AudioManager.isVolumeFixed] (some devices/profiles can't adjust
+     * `STREAM_MUSIC` at all) -- the caller (the volume `Stepper`/cover-drag gesture)
+     * reads [PlayerUiState.volumeFixed] and disables itself instead of letting a tap
+     * silently do nothing.
+     */
+    override fun setVolumePercent(percent: Int): Int {
+        if (audioManager.isVolumeFixed) return _uiState.value.volumePercent
+        val maxIndex = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val targetIndex = volumePercentToIndex(percent, maxIndex)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetIndex, 0)
+        return refreshVolumeState()
+    }
+
+    /**
+     * Re-reads the real `STREAM_MUSIC` index/max/fixed-ness into [PlayerUiState] --
+     * after this ViewModel's own [setVolumePercent], and on every
+     * [AudioManager.VOLUME_CHANGED_ACTION] broadcast ([volumeChangeReceiver]), which
+     * covers the hardware volume keys and any other app changing the same stream.
+     * Returns the resulting percent, for [setVolumePercent]'s own return value.
+     */
+    private fun refreshVolumeState(): Int {
+        val maxIndex = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val index = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxIndex)
+        val percent = volumeIndexToPercent(index, maxIndex)
+        _uiState.value = _uiState.value.copy(
+            volumeIndex = index,
+            volumeMaxIndex = maxIndex,
+            volumePercent = percent,
+            volumeFixed = audioManager.isVolumeFixed,
+        )
+        return percent
     }
 
     override fun cycleRepeat(): RepeatMode {
@@ -384,19 +452,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         controller?.removeListener(listener)
         controller?.release()
         controller = null
-    }
-
-    /**
-     * The device's real `STREAM_MUSIC` volume (docs/design.md §3 review item #1), via
-     * [Player.getDeviceVolume]/[Player.getDeviceInfo] -- requires
-     * `setDeviceVolumeControlEnabled(true)` on the service's `ExoPlayer` (see
-     * `PlaybackService`), without which both would just echo an internal, unconnected
-     * value rather than the hardware level.
-     */
-    private fun Player.deviceVolumePercent(): Int {
-        val info = deviceInfo
-        val range = (info.maxVolume - info.minVolume).coerceAtLeast(1)
-        return (100 * (deviceVolume - info.minVolume) / range).coerceIn(0, 100)
+        try {
+            getApplication<Application>().unregisterReceiver(volumeChangeReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Never registered -- onCleared() can race init()'s own coroutine (e.g. the
+            // ViewModel is cleared before MediaController.buildAsync() even resolves).
+        }
     }
 
     /**
