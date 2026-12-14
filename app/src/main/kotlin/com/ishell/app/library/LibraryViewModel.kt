@@ -205,6 +205,41 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // --- Opening a place by name (mode 8's `top` rows, docs/design.md §6.8) ---
+
+    /** Opens [name]'s albums; `false` (nothing changes) if the library has no such artist anymore. */
+    suspend fun revealArtist(name: String): Boolean {
+        val albums = runCatching { library().albums(name) }.getOrDefault(emptyList())
+        if (albums.isEmpty()) return false
+        loadArtists()
+        _uiState.value = _uiState.value.copy(level = LibraryLevel.Albums(name), albums = albums, selectedIndex = 0)
+        return true
+    }
+
+    /** Opens [album]'s tracks; `false` if the library has no such album by [artist] anymore. */
+    suspend fun revealAlbum(artist: String, album: String): Boolean {
+        val albums = runCatching { library().albums(artist) }.getOrDefault(emptyList())
+        if (albums.none { it.title == album }) return false
+        val tracks = runCatching { library().tracks(artist, album) }.getOrDefault(emptyList())
+        if (tracks.isEmpty()) return false
+        loadArtists()
+        _uiState.value = _uiState.value.copy(level = LibraryLevel.Tracks(artist, album), albums = albums, tracks = tracks, selectedIndex = 0)
+        return true
+    }
+
+    /** Opens the album of [recordingId] with that track focused (it becomes the preview); `false` if it's gone. */
+    suspend fun revealTrack(recordingId: String): Boolean {
+        val track = runCatching { library().track(recordingId) }.getOrNull() ?: return false
+        val artist = effectiveArtist(track)
+        val tracks = runCatching { library().tracks(artist, track.album) }.getOrDefault(emptyList())
+        val index = tracks.indexOfFirst { it.id == recordingId }
+        if (index < 0) return false
+        val albums = runCatching { library().albums(artist) }.getOrDefault(emptyList())
+        loadArtists()
+        _uiState.value = _uiState.value.copy(level = LibraryLevel.Tracks(artist, track.album), albums = albums, tracks = tracks, selectedIndex = index)
+        return true
+    }
+
     /** Tapping a track: handled by the caller (plays the album from here) — this only moves the highlight. */
     fun selectTrack(index: Int) {
         if (_uiState.value.level !is LibraryLevel.Tracks) return
