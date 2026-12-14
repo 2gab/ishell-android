@@ -40,11 +40,17 @@ object IshellTheme {
         @Composable get() = LocalCoverStyle.current
 }
 
-/** [IshellTheme] driven by mode `C`'s settings: `panes` opacity, `density`, `font` and `cover`. */
+/**
+ * [IshellTheme] driven by mode `C`'s settings: `theme`, `panes` opacity,
+ * `density`, `font` and `cover`. [themePreview] overrides `theme` while the
+ * theme picker previews another one (nothing is saved until it's confirmed).
+ * Swapping the tokens recomposes everything below, live — the Activity is
+ * never recreated.
+ */
 @Composable
-fun IshellTheme(config: IshellConfig, content: @Composable () -> Unit) {
+fun IshellTheme(config: IshellConfig, themePreview: IshellConfig.Theme? = null, content: @Composable () -> Unit) {
     IshellTheme(
-        tokens = IshellTokens.Ishell.withPaneOpacity(config.panesPercent),
+        tokens = IshellTokens.forTheme(themePreview ?: config.theme).withPaneOpacity(config.panesPercent),
         density = IshellDensity(compact = config.density == IshellConfig.Density.Compact, fontSp = config.fontSp),
         cover = config.cover,
         content = content,

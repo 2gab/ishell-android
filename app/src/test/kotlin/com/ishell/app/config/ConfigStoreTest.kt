@@ -81,13 +81,19 @@ class ConfigStoreTest {
         val store = open()
         assertEquals(16, store.current.fontSp)
 
-        store.update { it.copy(density = IshellConfig.Density.Compact) }
+        store.update {
+            it.copy(density = IshellConfig.Density.Compact, theme = IshellConfig.Theme.Gruvbox, viz = com.ishell.player.VizStyle.Wave)
+        }
         runCurrent()
+        assertEquals(IshellConfig.Theme.Gruvbox, ConfigCodec.decode(TomlParser.parse(file.readText())).config.theme)
         store.reset()
         runCurrent()
 
+        // Restoring defaults includes theme and viz (C2 item 3).
         val saved = TomlParser.parse(file.readText())
         assertEquals(IshellConfig(), ConfigCodec.decode(saved).config)
+        assertEquals(TomlValue.Str("ishell"), saved["look", "theme"])
+        assertEquals(TomlValue.Str("bars"), saved["look", "viz"])
         assertEquals(TomlValue.Str("tiles"), saved["look", "layout"])
         assertEquals(TomlValue.Bool(true), saved["statusline", "clock"])
     }

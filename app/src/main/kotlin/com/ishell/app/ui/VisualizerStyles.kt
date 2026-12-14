@@ -13,9 +13,38 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.player.VizStyle
 import kotlin.math.roundToInt
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.sin
 
 /** The four `cava`-style render styles for one frame of [bars] (docs/design.md §7, §6.2/§6.9). */
+
+/**
+ * One frame of [bars] in [style]; [VizStyle.Off] draws nothing (its pane
+ * shows a `viz off` label instead, see `VisualizerCanvas`).
+ */
+fun DrawScope.drawVizStyle(style: VizStyle, bars: FloatArray, tokens: IshellTokens, blocksTypeface: Typeface) {
+    if (bars.isEmpty()) return
+    when (style) {
+        VizStyle.Bars -> drawBarsStyle(bars, tokens)
+        VizStyle.Blocks -> drawBlocksStyle(bars, tokens, blocksTypeface)
+        VizStyle.Mirror -> drawMirrorStyle(bars, tokens)
+        VizStyle.Wave -> drawWaveStyle(bars, tokens)
+        VizStyle.Off -> Unit
+    }
+}
+
+/**
+ * A fixed, plausible-looking spectrum (a hill: quiet edges, loud low-mids):
+ * what a pane draws when the system's "remove animations" is on, and what
+ * the `viz` picker's thumbnails show. Deterministic, no audio involved.
+ */
+fun staticSpectrum(count: Int): FloatArray = FloatArray(count) { i ->
+    val x = if (count > 1) i / (count - 1f) else 0f
+    (0.15f + 0.75f * sin(PI.toFloat() * x.pow(0.8f)) + 0.08f * sin(i * 1.7f)).coerceIn(0.06f, 1f)
+}
 
 /** `deep -> accent -> accent2`, the same gradient docs/design.md §6.1 describes for the now-playing level bar. */
 private fun levelColor(magnitude: Float, tokens: IshellTokens): Color = when {
@@ -69,7 +98,7 @@ fun DrawScope.drawWaveStyle(bars: FloatArray, tokens: IshellTokens) {
         val y = size.height * (1f - magnitude)
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
-    drawPath(path, color = tokens.accent, style = Stroke(width = size.height * 0.02f))
+    drawPath(path, color = tokens.accent, style = Stroke(width = (size.height * 0.02f).coerceAtLeast(2f)))
 }
 
 private const val BLOCK_CHARS = "▁▂▃▄▅▆▇█"

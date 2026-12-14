@@ -6,9 +6,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.ishell.app.config.IshellConfig
 
 /**
- * Color tokens for one ishell theme, matching the table in docs/design.md §2.
+ * Color tokens for one ishell theme, matching the table in docs/design.md §2
+ * (the other themes' sources are credited there too). Every color the app
+ * draws comes from here: a composable never spells a hex value itself.
  *
  * `panel` already carries the 80% opacity from the spec baked into its alpha
  * (mode `C`'s `panes` key replaces it via [withPaneOpacity]);
@@ -39,7 +42,7 @@ data class IshellTokens(
     fun withPaneOpacity(percent: Int): IshellTokens = copy(panel = panelOpaque.copy(alpha = percent / 100f))
 
     companion object {
-        /** The default theme (ADR 0005). Every future theme defines the same token set. */
+        /** The default theme (ADR 0005). Every other theme defines the same token set. */
         val Ishell = IshellTokens(
             bg = Color(0xFF0A0F14),
             panelOpaque = Color(0xFF0F1419),
@@ -59,6 +62,80 @@ data class IshellTokens(
             ok = Color(0xFF86EFAC),
             err = Color(0xFFFB7185),
         )
+
+        /**
+         * Tokyo Night, "night" style (folke/tokyonight.nvim, Apache-2.0). `faint` is
+         * the palette's `dark5`, not `comment` (`#565f89`, 2.9:1 on `bg`).
+         */
+        val TokyoNight = IshellTokens(
+            bg = Color(0xFF16161E), // bg_dark
+            panelOpaque = Color(0xFF1A1B26), // bg
+            panel = Color(0xFF1A1B26).copy(alpha = 0.8f),
+            border = Color(0xFF414868), // terminal_black
+            surface = Color(0xFF292E42), // bg_highlight
+            fg = Color(0xFFC0CAF5), // fg
+            dim = Color(0xFFA9B1D6), // fg_dark
+            faint = Color(0xFF737AA2), // dark5
+            accent = Color(0xFF7AA2F7), // blue
+            accent2 = Color(0xFFBB9AF7), // magenta
+            deep = Color(0xFF9ECE6A), // green
+            deepDark = Color(0xFF394B70), // blue7
+            selection = Color(0xFFE0AF68), // yellow
+            selectionText = Color(0xFF16161E),
+            warn = Color(0xFFFF9E64), // orange
+            ok = Color(0xFF9ECE6A), // green
+            err = Color(0xFFF7768E), // red
+        )
+
+        /** Gruvbox dark, hard contrast background (morhetz/gruvbox, MIT/X11). */
+        val Gruvbox = IshellTokens(
+            bg = Color(0xFF1D2021), // dark0_hard
+            panelOpaque = Color(0xFF282828), // dark0
+            panel = Color(0xFF282828).copy(alpha = 0.8f),
+            border = Color(0xFF504945), // dark2
+            surface = Color(0xFF3C3836), // dark1
+            fg = Color(0xFFEBDBB2), // light1
+            dim = Color(0xFFA89984), // light4
+            faint = Color(0xFF7C6F64), // dark4
+            accent = Color(0xFFFE8019), // bright_orange
+            accent2 = Color(0xFFFABD2F), // bright_yellow
+            deep = Color(0xFFB8BB26), // bright_green
+            deepDark = Color(0xFF79740E), // faded_green
+            selection = Color(0xFF8EC07C), // bright_aqua
+            selectionText = Color(0xFF1D2021),
+            warn = Color(0xFFFABD2F), // bright_yellow
+            ok = Color(0xFFB8BB26), // bright_green
+            err = Color(0xFFFB4934), // bright_red
+        )
+
+        /** Catppuccin Mocha (catppuccin/palette, MIT). */
+        val Catppuccin = IshellTokens(
+            bg = Color(0xFF181825), // mantle
+            panelOpaque = Color(0xFF1E1E2E), // base
+            panel = Color(0xFF1E1E2E).copy(alpha = 0.8f),
+            border = Color(0xFF45475A), // surface1
+            surface = Color(0xFF313244), // surface0
+            fg = Color(0xFFCDD6F4), // text
+            dim = Color(0xFF9399B2), // overlay2
+            faint = Color(0xFF6C7086), // overlay0
+            accent = Color(0xFFCBA6F7), // mauve
+            accent2 = Color(0xFF89B4FA), // blue
+            deep = Color(0xFFA6E3A1), // green
+            deepDark = Color(0xFF45475A), // surface1
+            selection = Color(0xFFF9E2AF), // yellow
+            selectionText = Color(0xFF181825),
+            warn = Color(0xFFFAB387), // peach
+            ok = Color(0xFFA6E3A1), // green
+            err = Color(0xFFF38BA8), // red
+        )
+
+        /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
+        fun forTheme(theme: IshellConfig.Theme): IshellTokens = when (theme) {
+            IshellConfig.Theme.Ishell -> Ishell
+            IshellConfig.Theme.TokyoNight -> TokyoNight
+            IshellConfig.Theme.Gruvbox -> Gruvbox
+            IshellConfig.Theme.Catppuccin -> Catppuccin
+        }
     }
 }
 

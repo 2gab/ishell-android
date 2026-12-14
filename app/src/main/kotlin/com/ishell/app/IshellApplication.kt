@@ -6,11 +6,16 @@ import android.app.Application
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.coreffi.IshellCore
+import com.ishell.player.VisualizerDisplay
+import com.ishell.player.VizStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -53,6 +58,13 @@ class IshellApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         libraryDeferred
+        // `viz = off` (mode C) stops the visualizer's capture and FFT app-wide, whatever
+        // is on screen -- see VisualizerGate. Set synchronously first so the playback
+        // service never starts capturing before the collector below has run.
+        VisualizerDisplay.setEnabled(configStore.current.viz != VizStyle.Off)
+        applicationScope.launch {
+            configStore.config.map { it.viz != VizStyle.Off }.distinctUntilChanged().collect(VisualizerDisplay::setEnabled)
+        }
     }
 
     suspend fun library(): IshellCore.Library = libraryDeferred.await()

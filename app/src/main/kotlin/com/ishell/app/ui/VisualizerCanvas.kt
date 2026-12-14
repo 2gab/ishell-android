@@ -2,22 +2,28 @@
 
 package com.ishell.app.ui
 
+import android.animation.ValueAnimator
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ishell.app.R
+import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VisualizerDisplay
 import com.ishell.player.VizStyle
@@ -35,6 +41,13 @@ private const val MAX_BARS = 96
  * however many bands actually fit here (band count follows the pane, not a
  * fixed constant).
  *
+ * Two cases never subscribe to [VisualizerDisplay.bars] at all, so the
+ * pipeline gets no observer from them and runs no FFT:
+ * - [VizStyle.Off]: just `viz off` in `faint` (the capture is also stopped
+ *   app-wide by `VisualizerDisplay.setEnabled(false)`, see `IshellApp`);
+ * - the system's "remove animations" setting: a static frame of
+ *   [staticSpectrum] in the chosen style instead of live bars.
+ *
  * Deliberately uses [collectAsStateWithLifecycle] rather than plain
  * `collectAsState`: that's what actually drops [VisualizerDisplay]'s
  * subscriber count to zero when the screen turns off (Activity `STOPPED`),
@@ -43,7 +56,17 @@ private const val MAX_BARS = 96
  * keep collecting regardless of lifecycle state and never let that happen.
  */
 @Composable
-fun VisualizerCanvas(style: VizStyle = VizStyle.Bars, modifier: Modifier = Modifier) {
+fun VisualizerCanvas(style: VizStyle, modifier: Modifier = Modifier) {
+    val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
+    when {
+        style == VizStyle.Off -> VizOffLabel(modifier)
+        !animationsEnabled -> StaticVisualizer(style, modifier)
+        else -> LiveVisualizer(style, modifier)
+    }
+}
+
+@Composable
+private fun LiveVisualizer(style: VizStyle, modifier: Modifier) {
     val bars by VisualizerDisplay.bars.collectAsStateWithLifecycle()
     val tokens = IshellTheme.tokens
     val density = LocalDensity.current
@@ -57,20 +80,37 @@ fun VisualizerCanvas(style: VizStyle = VizStyle.Bars, modifier: Modifier = Modif
     }
 
     // Only "blocks" draws text, but a Typeface load is cheap and avoids a conditional
-    // remember -- see BlockGlyphs's KDoc for why this exact font, not a generic monospace.
+    // remember -- see drawBlocksStyle's KDoc for why this exact font, not a generic monospace.
     val blocksTypeface = rememberBlocksTypeface()
 
     // Review item #5: a glyph's font metrics (ascent/descent) can overshoot the nominal
     // textSize box slightly -- clipToBounds() guarantees nothing (any style, not just
     // blocks) ever visibly escapes the pane regardless.
     Canvas(modifier = modifier.onSizeChanged { widthPx = it.width }.clipToBounds()) {
-        if (bars.isEmpty()) return@Canvas
-        when (style) {
-            VizStyle.Bars -> drawBarsStyle(bars, tokens)
-            VizStyle.Blocks -> drawBlocksStyle(bars, tokens, blocksTypeface)
-            VizStyle.Mirror -> drawMirrorStyle(bars, tokens)
-            VizStyle.Wave -> drawWaveStyle(bars, tokens)
-        }
+        drawVizStyle(style, bars, tokens, blocksTypeface)
+    }
+}
+
+/** One still frame — also the `viz` picker's thumbnail (see `ConfigMode`). */
+@Composable
+fun StaticVisualizer(style: VizStyle, modifier: Modifier = Modifier, barCount: Int? = null) {
+    val tokens = IshellTheme.tokens
+    val blocksTypeface = rememberBlocksTypeface()
+    val pitchPx = with(LocalDensity.current) { TARGET_BAR_PITCH.toPx() }
+    Canvas(modifier = modifier.clipToBounds()) {
+        val count = barCount ?: (size.width / pitchPx).roundToInt().coerceIn(MIN_BARS, MAX_BARS)
+        drawVizStyle(style, staticSpectrum(count), tokens, blocksTypeface)
+    }
+}
+
+@Composable
+private fun VizOffLabel(modifier: Modifier) {
+    val tokens = IshellTheme.tokens
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        BasicText(
+            text = "viz off",
+            style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp()),
+        )
     }
 }
 

@@ -2,6 +2,7 @@
 
 package com.ishell.app.config
 
+import com.ishell.player.VizStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +11,8 @@ import org.junit.Test
 class ConfigCodecTest {
 
     private val custom = IshellConfig(
+        theme = IshellConfig.Theme.Catppuccin,
+        viz = VizStyle.Off,
         density = IshellConfig.Density.Compact,
         cover = IshellConfig.Cover.Full,
         wallpaper = IshellConfig.Wallpaper.Mountains,
@@ -34,7 +37,9 @@ class ConfigCodecTest {
             schema_version = 1
 
             [look]
+            theme = "ishell"
             density = "comfortable"
+            viz = "bars"
             cover = "pixel"
             wallpaper = "none"
             font = 13
@@ -47,6 +52,16 @@ class ConfigCodecTest {
             """.trimIndent(),
             TomlWriter.write(ConfigCodec.encode(IshellConfig())),
         )
+    }
+
+    @Test
+    fun `every theme and viz style round-trips`() {
+        IshellConfig.Theme.entries.forEach { theme ->
+            VizStyle.entries.forEach { viz ->
+                val config = IshellConfig(theme = theme, viz = viz)
+                assertEquals(config, ConfigCodec.decode(TomlParser.parse(TomlWriter.write(ConfigCodec.encode(config)))).config)
+            }
+        }
     }
 
     @Test
@@ -85,6 +100,8 @@ class ConfigCodecTest {
             TomlParser.parse(
                 """
                 [look]
+                theme = "solarized"
+                viz = 3
                 density = "roomy"
                 font = 40
                 panes = 82
@@ -97,8 +114,10 @@ class ConfigCodecTest {
             ),
         )
         assertEquals(IshellConfig(), decoded.config)
-        assertEquals(6, decoded.warnings.size)
+        assertEquals(8, decoded.warnings.size)
         assertTrue(decoded.warnings.any { it.startsWith("look.font inválido") })
+        assertTrue(decoded.warnings.any { it == "look.theme inválido, usando ishell" })
+        assertTrue(decoded.warnings.any { it == "look.viz inválido, usando bars" })
     }
 
     @Test

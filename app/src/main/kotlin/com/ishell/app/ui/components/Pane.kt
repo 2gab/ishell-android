@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
@@ -69,11 +70,9 @@ fun Pane(
         // bar in PlayerMode's landscape layout).
         // Top clearance follows the label's own size (`font`, mode C) so a 17sp label still
         // never overlaps the content; `compact` trims the slack around it and the bottom gap.
-        val labelSp = density.textSp(-2)
-        val labelHeight = with(LocalDensity.current) { labelSp.toDp() } * 1.35f
         Box(
             modifier = Modifier.padding(
-                top = labelHeight + density.space(6.dp),
+                top = paneTopPadding(),
                 start = 8.dp,
                 end = 8.dp,
                 bottom = density.space(8.dp),
@@ -115,6 +114,18 @@ fun Pane(
         }
     }
 }
+
+/** Space above a [Pane]'s content: the label's own line plus a gap. */
+@Composable
+private fun paneTopPadding(): Dp {
+    val density = IshellTheme.density
+    val labelHeight = with(LocalDensity.current) { density.textSp(-2).toDp() } * 1.35f
+    return labelHeight + density.space(6.dp)
+}
+
+/** How much taller a [Pane] is than its content (label line, gaps, border), for panes sized to exactly one row of content. */
+@Composable
+fun paneVerticalChrome(): Dp = paneTopPadding() + IshellTheme.density.space(8.dp)
 
 /**
  * One pane corner action. Visually small (matches the mockups' dense glyph

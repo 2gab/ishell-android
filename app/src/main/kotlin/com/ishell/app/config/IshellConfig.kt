@@ -2,17 +2,22 @@
 
 package com.ishell.app.config
 
+import com.ishell.player.VizStyle
+
 /**
  * The app's single source of truth for user settings (docs/design.md §6.9,
  * mode `C`). Every field has its default here, and only here: `:set all&`
  * is literally `IshellConfig()`.
  *
  * Persisted as `config.toml` by [ConfigStore]; exposed to the UI as a
- * `StateFlow<IshellConfig>`. Theme and visualizer style are not in this
- * class yet — they become config keys in etapa C2.
+ * `StateFlow<IshellConfig>`.
  */
 data class IshellConfig(
+    /** Color theme; its tokens are [com.ishell.app.ui.theme.IshellTokens.forTheme]. */
+    val theme: Theme = Theme.Ishell,
     val density: Density = Density.Comfortable,
+    /** Visualizer style for every `cava` pane and the full-screen zoom; [VizStyle.Off] also stops the capture. */
+    val viz: VizStyle = VizStyle.Bars,
     val cover: Cover = Cover.Pixel,
     val wallpaper: Wallpaper = Wallpaper.None,
     /** Base text size in sp; every other text size scales proportionally from it. */
@@ -23,6 +28,18 @@ data class IshellConfig(
     /** How long a dirty playlist sits untouched before autosave commits it, in seconds. */
     val autosaveIntervalS: Int = AUTOSAVE_INTERVAL.default,
 ) {
+    enum class Theme(val token: String) {
+        Ishell("ishell"),
+        TokyoNight("tokyonight"),
+        Gruvbox("gruvbox"),
+        Catppuccin("catppuccin"),
+        ;
+
+        companion object {
+            fun fromToken(token: String): Theme? = entries.firstOrNull { it.token == token }
+        }
+    }
+
     enum class Density(val token: String) { Comfortable("comfortable"), Compact("compact") }
 
     enum class Cover(val token: String) { Pixel("pixel"), Full("full") }

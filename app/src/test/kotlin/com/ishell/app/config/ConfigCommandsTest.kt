@@ -2,6 +2,7 @@
 
 package com.ishell.app.config
 
+import com.ishell.player.VizStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,7 +20,6 @@ class ConfigCommandsTest {
         commands = ConfigCommands(
             current = { config },
             update = { transform -> config = transform(config); config },
-            readOnly = mapOf("theme" to { "ishell" }, "viz" to { "mirror" }),
         )
     }
 
@@ -91,15 +91,43 @@ class ConfigCommandsTest {
         assertEquals(": panes=80", commands.query("panes").commandText)
         assertEquals(": autosave=on", commands.query("autosave").commandText)
         assertEquals(": theme=ishell", commands.query("theme").commandText)
-        assertEquals(": viz=mirror", commands.query("viz").commandText)
+        assertEquals(": viz=bars", commands.query("viz").commandText)
         assertEquals(IshellConfig(fontSp = 15), config)
     }
 
     @Test
-    fun `read-only keys accept only their current value`() {
-        val echo = commands.set("theme", "ishell")
-        assertFalse(echo.isError)
-        assertEquals(": set theme=ishell", echo.commandText)
+    fun `theme accepts every theme, case-insensitively, and echoes it`() {
+        IshellConfig.Theme.entries.forEach { theme ->
+            val echo = commands.set("theme", theme.token.uppercase())
+            assertFalse(theme.token, echo.isError)
+            assertEquals(": set theme=${theme.token}", echo.commandText)
+            assertEquals(theme, config.theme)
+            assertEquals(": theme=${theme.token}", commands.query("theme").commandText)
+        }
+    }
+
+    @Test
+    fun `viz accepts every style including off, and echoes it`() {
+        VizStyle.entries.forEach { style ->
+            val echo = commands.set("viz", style.token)
+            assertFalse(style.token, echo.isError)
+            assertEquals(": set viz=${style.token}", echo.commandText)
+            assertEquals(style, config.viz)
+            assertEquals(": viz=${style.token}", commands.query("viz").commandText)
+        }
+    }
+
+    @Test
+    fun `invalid theme or viz keeps the current value`() {
+        commands.set("theme", "gruvbox")
+        commands.set("viz", "wave")
+        listOf("theme" to "dracula", "theme" to "", "theme" to "gruvbox-light", "viz" to "spectrum", "viz" to "none").forEach { (key, value) ->
+            val echo = commands.set(key, value)
+            assertTrue("$key=$value", echo.isError)
+            assertEquals("E474: Invalid argument: $key=$value", echo.commandText)
+        }
+        assertEquals(IshellConfig.Theme.Gruvbox, config.theme)
+        assertEquals(VizStyle.Wave, config.viz)
     }
 
     @Test

@@ -12,27 +12,15 @@ import com.ishell.app.command.Echo
  * Mode `C`'s rows call the router with the very same text (`set
  * density=compact`), so a tap and a typed command echo identically.
  *
- * @param readOnly keys mode `C` shows but this etapa can't change yet
- *   (`theme`, `viz` — etapa C2), mapped to their current value: `:set key?`
- *   answers them; `:set key=…` only accepts the value they already have.
- *   `viz=<valid style>` never reaches here — the parser turns it into
- *   `Command.SetViz`, which already existed before mode `C`.
+ * `theme` and `viz` go through here too: `:theme name` / `:viz name` are
+ * parsed as `:set theme=name` / `:set viz=name`.
  */
 class ConfigCommands(
     private val current: () -> IshellConfig,
     private val update: ((IshellConfig) -> IshellConfig) -> IshellConfig,
-    private val readOnly: Map<String, () -> String> = emptyMap(),
 ) {
     fun set(key: String, value: String): Echo {
-        val option = ConfigOptions.byKey(key)
-        if (option == null) {
-            val fixed = readOnly[key] ?: return unknownOption(key)
-            return if (value.trim() == fixed()) {
-                Echo(": set $key=${fixed()}", "$key ${fixed()}")
-            } else {
-                invalidArgument(key, value)
-            }
-        }
+        val option = ConfigOptions.byKey(key) ?: return unknownOption(key)
         if (option.parse(current(), value) == null) return invalidArgument(key, value)
         // Parsed again inside update so it applies to whatever is current at that instant.
         val applied = update { config -> option.parse(config, value) ?: config }
@@ -40,12 +28,8 @@ class ConfigCommands(
     }
 
     fun query(key: String): Echo {
-        val option = ConfigOptions.byKey(key)
-        val value = when {
-            option != null -> option.token(current())
-            key in readOnly -> readOnly.getValue(key)()
-            else -> return unknownOption(key)
-        }
+        val option = ConfigOptions.byKey(key) ?: return unknownOption(key)
+        val value = option.token(current())
         return Echo(": $key=$value", "$key é $value")
     }
 
