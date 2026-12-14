@@ -3,6 +3,7 @@
 package com.ishell.app.config
 
 import com.ishell.app.config.IshellConfig.StepRange
+import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.player.VizStyle
 
 /**
@@ -108,6 +109,9 @@ object ConfigOptions {
     val wallpaper = ConfigOption.Choice(
         "wallpaper", LOOK, IshellConfig.Wallpaper.entries, { it.token }, { it.wallpaper }, { c, v -> c.copy(wallpaper = v) },
     )
+    val lyricsStyle = ConfigOption.Choice(
+        "lyrics_style", LOOK, LyricsStyle.entries, { it.token }, { it.lyricsStyle }, { c, v -> c.copy(lyricsStyle = v) },
+    )
     val font = ConfigOption.Ranged("font", LOOK, IshellConfig.FONT, "", { it.fontSp }, { c, v -> c.copy(fontSp = v) })
     val panes = ConfigOption.Ranged("panes", LOOK, IshellConfig.PANES, "%", { it.panesPercent }, { c, v -> c.copy(panesPercent = v) })
     val autosave = ConfigOption.Toggle("autosave", PLAYLIST, { it.autosave }, { c, v -> c.copy(autosave = v) })
@@ -121,7 +125,7 @@ object ConfigOptions {
      */
     val renamed: Map<Pair<String, String>, ConfigOption> = mapOf((PLAYLIST to "intervalo") to autosaveInterval)
 
-    val all: List<ConfigOption> = listOf(theme, density, viz, cover, wallpaper, font, panes, autosave, autosaveInterval)
+    val all: List<ConfigOption> = listOf(theme, density, viz, cover, wallpaper, lyricsStyle, font, panes, autosave, autosaveInterval)
 
     fun byKey(key: String): ConfigOption? = all.firstOrNull { it.key == key }
 }

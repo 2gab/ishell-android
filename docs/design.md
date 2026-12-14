@@ -303,9 +303,15 @@ linha de status). De cima para baixo:
   (fila curta, faixa atual marcada com `PlayingIndicator` em vez de `▶`,
   título em `accent`, igual à fila do modo 3 — atualizado na 4d; contagem/
   tempo restante no rodapé do painel).
-- Lado a lado: painel `lyrics` (linha atual em destaque `accent`/bold) e
-  painel `monitor` (barras `fp`/`dl`/`buf` — fingerprint, download, buffer
-  — mais contadores do dia).
+- Lado a lado: painel `lyrics` e painel `monitor` (barras `fp`/`dl`/`buf`
+  — fingerprint, download, buffer — mais contadores do dia). O painel
+  `lyrics` ([`01b-status-paused.png`](design/01b-status-paused.png)) mostra
+  a linha cantada em `faint`, a atual no `lyrics_style` escolhido (§6.6 —
+  em `accent`, não em `selection` como no mockup, pela regra do §2), a
+  próxima em `fg` e a seguinte em `dim`; sem letra, `sem letra` em
+  `faint`; letra simples mostra as primeiras linhas em `dim`. Tocar no
+  painel (ou no `↗`) abre o modo `6`. Enquanto o modo `7` não existe, o
+  painel `lyrics` ocupa a linha inteira.
 - Wallpaper de montanhas visível por trás, sob todos os painéis.
 - Tríade no rodapé: linha de status com o modo `1 ISHELL` destacado (com o
   glifo da marca dentro do próprio destaque — ver seção 9), eco
@@ -437,11 +443,134 @@ progresso de download ao vivo (`↓ ep.42 38% · 4.1 MB/s · eta 0:12`).
 
 ### 6.6 `lyrics`
 
-Mockup: [`06-lyrics.png`](design/06-lyrics.png). Mini now-playing no topo com link `2 ↗` de volta ao player. Painel `lyrics
-· synced` com fonte da letra (`lrc · local`) à direita. Linhas com
-timestamp: já cantadas em `dim`, linha atual em `accent` bold, próximas em
-`fg`. Ajuste fino de sincronismo: `-100 ms` / offset atual (`+120`,
-destacado) / `+100 ms`.
+Mockups: [`06-lyrics.png`](design/06-lyrics.png) (layout aprovado),
+[`06a-lyrics-cursor.png`](design/06a-lyrics-cursor.png) (estilo `cursor`,
+o padrão) e [`06b-lyrics-typewriter.png`](design/06b-lyrics-typewriter.png)
+(estilo `typewriter`). Os PNGs usam fonte substituta e a linha de status
+antiga (vale a da seção 4); os horários `1:010`, `1:014`… do `06-lyrics.png`
+são erro do mockup — o certo é `1:10`, `1:14`. Toda letra nos mockups,
+testes, fixtures e screenshots é inventada: **nunca letra real de música**.
+
+Abre com `:6`, `:lyrics`, o `6` da linha de status, o arraste circular
+(entre `4` e a volta ao `1`) ou um toque no painel `lyrics` da home.
+
+**Layout**, de cima para baixo (em paisagem, mini now playing e botões
+empilhados à esquerda, a letra no resto):
+
+- **Mini now playing**: capa, título em `accent`, `artista · 1:12 / 5:20`
+  e `2 ↗`. Tocar em qualquer ponto abre o modo `2` (eco `: 2`).
+- **Painel da letra** (borda `accent` de 2dp, como o painel principal do
+  modo `C`): rótulo `lyrics · synced`, `lyrics · plain` ou só `lyrics` à
+  esquerda; à direita, a origem e a granularidade — `lrc · linha`,
+  `lrc · palavra`, `tag · linha`, `tag · palavra` ou `plain`.
+  - **Sincronizada**: horário da linha à esquerda (`faint`, a da atual em
+    `accent`), já cantadas em `faint`, a atual destacada (maior, negrito,
+    estilo abaixo), as duas seguintes em `fg` e o resto em `dim`. A
+    rolagem acompanha a linha atual perto do centro; se o usuário arrastar
+    a lista, a rolagem automática pausa e volta suavemente 5 s depois de
+    soltar. Tocar numa linha faz seek para ela (eco `: seek 1:12`, com o
+    horário escrito na linha; o seek em si cai exatamente onde a linha
+    vira atual com o offset aplicado). Linha sem texto (pausa
+    instrumental) aparece como `·`.
+  - **Simples** (sem horários): texto estático rolável em `fg`, rótulo
+    `lyrics · plain`; os botões de offset ficam desabilitados (`faint`).
+  - **Sem letra**: em `faint`, centralizado,
+    `sem letra · coloque <nome-do-arquivo>.lrc ao lado do áudio` (com o
+    nome real do arquivo); sem faixa, `sem letra · nada tocando`.
+- **Offset**: `−100 ms` · `offset +N` · `+100 ms`. O do meio (fundo
+  `surface`, borda `accent`) mostra o offset do usuário e, tocado, zera.
+  Ecos: `: lyrics offset +100 → +120 ms`, `: lyrics offset -100 → +20 ms`,
+  `: lyrics offset 0`.
+
+**Fontes e prioridade** (só locais na 1.0, nada de rede):
+
+1. **`.lrc` ao lado do áudio** — mesmo nome base, mesma pasta
+   (`faixa.flac` → `faixa.lrc`, nome comparado sem diferenciar
+   maiúsculas). Lido pela mesma permissão de pasta que a library já usa:
+   numa pasta SAF, entre os filhos da pasta do áudio, pela concessão
+   persistida do scanner; numa faixa do MediaStore, o caminho do arquivo
+   é mapeado para a pasta SAF que o cobre, se houver. `READ_MEDIA_AUDIO`
+   (API 33+) não dá acesso a arquivos de texto, então uma biblioteca só
+   de MediaStore precisa da pasta adicionada uma vez com `:add-folder`
+   para enxergar `.lrc`; em API ≤ 32 a leitura direta do arquivo também
+   funciona. Arquivos acima de 512 KiB são ignorados. Todas as
+   localizações da gravação são tentadas, a preferida primeiro. Abrir o
+   modo 6 procura de novo, então um `.lrc` recém-colocado aparece.
+2. **Embutida sincronizada** — ID3 `SYLT` (com tempo em ms; `SYLT` em
+   quadros MPEG não é suportado). Se as entradas do `SYLT` são sílabas
+   (quebras de linha no começo das entradas), viram palavras com tempo.
+   Também conta como sincronizada uma tag de texto cujo conteúdo é um LRC
+   (taggers costumam gravar o `.lrc` em `LYRICS`/`USLT`).
+3. **Embutida simples** — ID3 `USLT`, Vorbis/FLAC/Opus `LYRICS` e
+   `UNSYNCEDLYRICS`, MP4 `©lyr`.
+
+As tags vêm da leitura que o player já faz: o `PlaybackService` pega as
+entradas de letra do `Metadata` do formato de áudio selecionado no
+ExoPlayer (Media3 guarda `USLT`/`SYLT` como `BinaryFrame`, `©lyr` como
+`TextInformationFrame` `USLT` e os comentários Vorbis como `VorbisComment`)
+e as entrega ao app no mesmo processo; o app decodifica
+(`EmbeddedLyricsDecoder`). Nenhum arquivo é aberto duas vezes, nenhuma
+biblioteca nova. Busca online (LRCLIB) fica para a 1.1
+([`roadmap.md`](roadmap.md)).
+
+**Parser LRC** (`LrcParser`, Kotlin puro, sem Android, documentado para
+migrar ao `ishell-core` depois): `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]`,
+`[mm:ss.xxx]` (também `:` antes da fração; minutos com até 3 dígitos);
+várias marcas por linha (`[00:12.00][01:30.00]texto` vira uma linha por
+marca, ordenadas de forma estável); `[offset:±ms]`; `[ar:]`, `[ti:]`,
+`[al:]`, `[length:]` (outras tags `[xx:…]` ignoradas); tempo por palavra
+do enhanced LRC (`<00:12.50>palavra`, texto antes da primeira marca começa
+no tempo da linha, marca final sem texto fecha a última palavra; numa
+linha com várias marcas, os tempos das palavras acompanham cada cópia);
+linha com marca e sem texto vira pausa; CRLF/CR/LF; BOM UTF-8/UTF-16;
+UTF-8 com fallback para Latin-1; linhas inválidas (`[00:75.00]`,
+`[refrão]`, texto solto) ignoradas uma a uma, sem derrubar o arquivo. Um
+`.lrc` sem nenhuma marca de tempo mas com texto vira letra simples.
+
+**Linha atual e offset** (`LyricsTimeline`): uma linha é atual a partir de
+`posição + offset ≥ horário` — offset positivo adianta a letra (mesma
+convenção do `[offset:]` do LRC). Antes da primeira linha não há linha
+atual; depois da última, fica a última; linhas com o mesmo horário: vale
+a última delas no arquivo. O offset efetivo é o `[offset:]` do `.lrc`
+**somado** ao do usuário. O do usuário é salvo **por gravação** (recording
+id) no app, em `files/lyrics_offsets.tsv` (escrita atômica, como o
+`config.toml`), nunca no `.lrc`; volta sozinho quando a faixa toca de
+novo, vale para todas as cópias da mesma gravação e fica entre ±30 s.
+
+**Estilo da linha atual** (`[look] lyrics_style`, seção 6.9):
+
+- **`cursor`** (padrão, 06a): `> ` antes da linha atual em `accent`,
+  negrito, com um `█` piscando no fim; as outras linhas recuadas pela
+  largura do `> `.
+- **`typewriter`** (06b): a linha atual preenche da esquerda para a direita,
+  de `faint` para `accent`, acompanhando o tempo de cada palavra; o cursor
+  vai na ponta do preenchimento como bloco invertido sobre o próximo
+  caractere (assim a linha não se move enquanto preenche) e vira `█` no fim
+  quando ela termina.
+- **Fallback**: com `typewriter` e uma letra **sem** tempo por palavra, usa
+  `cursor` automaticamente — nunca preenche por interpolação. O canto do
+  painel diz `linha` ou `palavra`, então fica claro qual está valendo. Numa
+  letra com tempo por palavra, uma linha que não tenha tempo por palavra
+  também é desenhada como `cursor`.
+- **Remover animações** (escala de animação do sistema 0): o `█` fica fixo
+  e o `typewriter` preenche palavra por palavra, sem transição contínua; a
+  rolagem automática pula em vez de deslizar.
+
+O preenchimento contínuo do `typewriter` só roda quadro a quadro enquanto
+a faixa toca e o estilo está ativo; parado (ou com `cursor`), o app só
+recompõe nas atualizações normais de posição.
+
+**Comandos** (toque e comando digitado ecoam o mesmo texto):
+
+| Comando | Efeito |
+|---|---|
+| `:6`, `:lyrics` | abre o modo `6` |
+| `:lyrics offset +N` / `-N` | soma `N` ms ao offset do usuário (eco `: lyrics offset +100 → +120 ms`) |
+| `:lyrics offset N` | define o offset (`0` zera; eco `: lyrics offset 0`) |
+| `:seek m:ss` | seek; tocar numa linha ecoa o mesmo |
+
+Sem letra sincronizada, `:lyrics offset` ecoa em `warn`
+`: lyrics offset +100 · sem letra sincronizada` e não muda nada.
 
 ### 6.7 `monitor`
 
@@ -496,6 +625,7 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
 | `[look]` | `wallpaper` | `none` / `mountains` | `none` |
+| `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
 | `[playlist]` | `autosave` | `on` / `off` | `on` |
@@ -512,6 +642,10 @@ linha `theme` mostra a faixa do tema atual ao lado do valor.
 **Picker de viz** ([`c3-config-viz.png`](design/c3-config-viz.png)): nome e
 uma miniatura estática do estilo (`off` sem miniatura), `●` no atual;
 confirmar ecoa `: set viz=<nome>`.
+
+**Picker de `lyrics_style`**: nome e uma amostra estática do estilo
+(`> linha█` para `cursor`, meio preenchida para `typewriter`), `●` no
+atual; confirmar ecoa `: set lyrics_style=<nome>` (§6.6).
 
 `[sobre]`
 mostra a versão do app e o hash curto do `ishell-core` embutido
@@ -531,6 +665,8 @@ mostra a versão do app e o hash curto do `ishell-core` embutido
   16×16; `full` é a arte sem filtro, recortada ao centro. Sem arte
   embutida, as duas mostram o mesmo placeholder.
 - `wallpaper`: atrás da área dos modos, nunca atrás da tríade.
+- `lyrics_style`: a linha atual do modo `6` e do painel `lyrics` da home
+  (§6.6), com fallback para `cursor` em letra sem tempo por palavra.
 - `panes`: alfa do token `panel`; o resto do tema não muda.
 - `autosave`/`autosave_interval`: seção 6.3. O intervalo é lido a cada novo timer,
   então uma mudança vale a partir da próxima edição.

@@ -2,6 +2,7 @@
 
 package com.ishell.app.config
 
+import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.player.VizStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,7 @@ class ConfigCodecTest {
         panesPercent = 95,
         autosave = false,
         autosaveIntervalS = 60,
+        lyricsStyle = LyricsStyle.Typewriter,
     )
 
     @Test
@@ -42,6 +44,7 @@ class ConfigCodecTest {
             viz = "bars"
             cover = "pixel"
             wallpaper = "none"
+            lyrics_style = "cursor"
             font = 13
             panes = 80
 
@@ -52,6 +55,17 @@ class ConfigCodecTest {
             """.trimIndent(),
             TomlWriter.write(ConfigCodec.encode(IshellConfig())),
         )
+    }
+
+    @Test
+    fun `every lyrics style round-trips and an unknown one falls back to cursor`() {
+        LyricsStyle.entries.forEach { style ->
+            val config = IshellConfig(lyricsStyle = style)
+            assertEquals(config, ConfigCodec.decode(TomlParser.parse(TomlWriter.write(ConfigCodec.encode(config)))).config)
+        }
+        val decoded = ConfigCodec.decode(TomlParser.parse("[look]\nlyrics_style = \"karaoke\"\n"))
+        assertEquals(LyricsStyle.Cursor, decoded.config.lyricsStyle)
+        assertEquals(1, decoded.warnings.size)
     }
 
     @Test

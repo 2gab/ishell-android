@@ -29,6 +29,8 @@ class ConfigCommandsTest {
             Triple("density", "compact", ": set density=compact"),
             Triple("cover", "full", ": set cover=full"),
             Triple("wallpaper", "mountains", ": set wallpaper=mountains"),
+            Triple("lyrics_style", "typewriter", ": set lyrics_style=typewriter"),
+            Triple("lyrics_style", "cursor", ": set lyrics_style=cursor"),
             Triple("font", "14", ": set font=14"),
             Triple("panes", "95%", ": set panes=95"),
             Triple("autosave", "off", ": set autosave=off"),
@@ -134,5 +136,15 @@ class ConfigCommandsTest {
     fun `announcements are sentences, not the raw command`() {
         assertEquals("panes 90%", commands.set("panes", "90").announcement)
         assertEquals("valor inválido para font: 99", commands.set("font", "99").announcement)
+    }
+
+    @Test
+    fun `lyrics_style defaults to cursor, rejects unknown values and is restored by reset`() {
+        assertEquals(": lyrics_style=cursor", commands.query("lyrics_style").commandText)
+        assertTrue(commands.set("lyrics_style", "karaoke").isError)
+        commands.set("lyrics_style", "typewriter")
+        assertEquals(com.ishell.app.lyrics.LyricsStyle.Typewriter, config.lyricsStyle)
+        // `:set all&` is literally IshellConfig() (IshellConfig's KDoc).
+        assertEquals(com.ishell.app.lyrics.LyricsStyle.Cursor, IshellConfig().lyricsStyle)
     }
 }

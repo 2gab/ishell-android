@@ -109,6 +109,12 @@ class CommandRouter(
     private val onRequestReset: () -> Unit = {},
     /** `:theme`/`:viz` with no argument — opens mode `C`'s picker for that key. */
     private val onOpenOptionPicker: (key: String) -> Unit = {},
+    /**
+     * `:lyrics offset` (docs/design.md §6.6): [ms] is a delta when [relative],
+     * else the new value. Returns the resulting user offset, or `null` when
+     * the current track has no synced lyrics to shift.
+     */
+    private val onLyricsOffset: (ms: Long, relative: Boolean) -> Long? = { _, _ -> null },
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -126,6 +132,22 @@ class CommandRouter(
     fun switchToMode(number: Int): Echo = dispatch(ModeRegistry.tokenOf(number))
     fun quit(): Echo = dispatch("q")
     fun seek(ms: Long): Echo = dispatch("seek ${formatSeekArg(ms)}")
+
+    /**
+     * Seeks to exactly [ms] (tapping a lyrics line, docs/design.md §6.6),
+     * echoing the same `: seek m:ss` as [seek] — which goes through the
+     * typed `m:ss` text and so lands on a whole second, before a line that
+     * starts at e.g. 1:12.80.
+     */
+    fun seekExact(ms: Long, shownMs: Long = ms): Echo {
+        actions.seekTo(ms)
+        // [shownMs]: the line's own time as the pane prints it, so the echo matches what was tapped
+        // even when an offset moves the real target a few ms earlier.
+        val label = formatSeekArg(shownMs)
+        return Echo(": seek $label", "posição $label")
+    }
+    fun lyricsOffset(deltaMs: Long): Echo = dispatch("lyrics offset ${formatSignedMs(deltaMs)}")
+    fun resetLyricsOffset(): Echo = dispatch("lyrics offset 0")
     fun setVolume(percent: Int): Echo = dispatch("vol $percent")
     fun cycleRepeat(): Echo = dispatch("repeat")
     fun toggleShuffle(): Echo = dispatch("shuffle")
@@ -268,6 +290,25 @@ class CommandRouter(
             onRequestReset()
             Echo(": set all&", "confirme para restaurar os padrões")
         }
+        is Command.LyricsOffset -> {
+            val typed = if (command.relative) formatSignedMs(command.ms) else command.ms.toString()
+            val result = onLyricsOffset(command.ms, command.relative)
+            when {
+                result == null -> Echo(
+                    commandText = ": lyrics offset $typed · sem letra sincronizada",
+                    announcement = "sem letra sincronizada para ajustar",
+                    isWarn = true,
+                )
+                command.relative -> Echo(
+                    commandText = ": lyrics offset $typed → ${formatSignedMs(result)} ms",
+                    announcement = "offset da letra ${formatSignedMs(result)} milissegundos",
+                )
+                else -> Echo(
+                    commandText = ": lyrics offset $typed",
+                    announcement = if (result == 0L) "offset da letra zerado" else "offset da letra ${formatSignedMs(result)} milissegundos",
+                )
+            }
+        }
         is Command.DuplicatePlaylist -> {
             onDuplicatePlaylist(command.newName)
             Echo(": dup ${command.newName}", "duplicando para ${command.newName}")
@@ -285,6 +326,9 @@ private fun MoveDirection.token(): String = when (this) {
     MoveDirection.Up -> "up"
     MoveDirection.Down -> "down"
 }
+
+/** `+120`, `-80`, `0` — how the lyrics offset is typed and shown (docs/design.md §6.6). */
+fun formatSignedMs(ms: Long): String = if (ms > 0) "+$ms" else ms.toString()
 
 /** `"m:ss"`, matching `:seek`'s own argument syntax (docs/design.md §6.2). */
 private fun formatSeekArg(ms: Long): String {

@@ -12,6 +12,11 @@ delas é esta nota, conforme `CLAUDE.md`.
   `08-stats.png`, `09-config.png`: mockups de referência de cada modo,
   gerados num canvas de design — fonte da verdade visual para
   [`../design.md`](../design.md).
+- `06a-lyrics-cursor.png`, `06b-lyrics-typewriter.png`: os dois estilos
+  da linha atual do modo `6` (`cursor`, o padrão, e `typewriter`). Fonte
+  substituta e linha de status antiga; valem layout e cores
+  ([`../design.md`](../design.md), seção 6.6). As letras neles são
+  inventadas.
 - `c1-config.png`, `c2-config-theme.png`, `c3-config-viz.png`,
   `c4-config-reset.png`: modo `C` (config) — tela, picker de tema, picker
   do visualizador e confirmação de restaurar padrões. Usam fonte

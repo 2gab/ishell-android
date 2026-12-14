@@ -144,16 +144,16 @@ class StatusLineNavTest {
 
     @Test
     fun `mode C is on the status line after the last mode but outside the swipe cycle`() {
-        assertEquals(listOf("1", "2", "3", "4", "c"), ModeRegistry.statusLine.map { it.token })
+        assertEquals(listOf("1", "2", "3", "4", "6", "c"), ModeRegistry.statusLine.map { it.token })
         assertEquals(4, StatusLineNav.nextMode(3))
-        assertEquals("swipe from 4 wraps to 1, never into C", 1, StatusLineNav.nextMode(4))
-        assertEquals(4, StatusLineNav.previousMode(1))
+        assertEquals("swipe from 6 wraps to 1, never into C", 1, StatusLineNav.nextMode(6))
+        assertEquals(6, StatusLineNav.previousMode(1))
     }
 
     @Test
-    fun `swiping from mode C goes back into the 1-4 cycle at its ends`() {
+    fun `swiping from mode C goes back into the implemented cycle at its ends`() {
         assertEquals(1, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = -200f, velocityX = 0f, density = 1f))
-        assertEquals(4, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = 200f, velocityX = 0f, density = 1f))
+        assertEquals(6, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = 200f, velocityX = 0f, density = 1f))
     }
 
     @Test
@@ -170,5 +170,15 @@ class StatusLineNavTest {
         assertEquals(ModeRegistry.CONFIG, switched)
         assertEquals(": c", echo.commandText)
         assertEquals(router.dispatch(":c"), echo)
+    }
+
+    @Test
+    fun `lyrics (6) is in the swipe cycle, between library and the wrap to home`() {
+        val implemented = ModeRegistry.implemented.map { it.number }
+        assertEquals(listOf(1, 2, 3, 4, 6), implemented)
+        assertEquals(6, StatusLineNav.nextMode(4))
+        assertEquals(1, StatusLineNav.nextMode(6))
+        assertEquals(6, StatusLineNav.previousMode(1))
+        assertEquals(listOf("1", "2", "3", "4", "6", "c"), ModeRegistry.statusLine.map { it.token })
     }
 }

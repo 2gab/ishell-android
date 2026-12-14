@@ -2,6 +2,7 @@
 
 package com.ishell.app.config
 
+import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.player.VizStyle
 
 /**
@@ -20,6 +21,8 @@ data class IshellConfig(
     val viz: VizStyle = VizStyle.Bars,
     val cover: Cover = Cover.Pixel,
     val wallpaper: Wallpaper = Wallpaper.None,
+    /** How the current lyrics line is drawn in mode 6 and the home's `lyrics` pane (docs/design.md §6.6). */
+    val lyricsStyle: LyricsStyle = LyricsStyle.Cursor,
     /** Base text size in sp; every other text size scales proportionally from it. */
     val fontSp: Int = FONT.default,
     /** Opacity of the panes' background, in percent. */

@@ -74,6 +74,12 @@ sealed interface Command {
     /** `:set all&` — restore every config key to its default, after the same confirmation as mode `C`'s button. */
     data object ResetConfig : Command
 
+    /**
+     * `:lyrics offset ±N` (relative, in ms) or `:lyrics offset N` (absolute;
+     * `0` resets) — the user's per-recording lyrics offset (docs/design.md §6.6).
+     */
+    data class LyricsOffset(val ms: Long, val relative: Boolean) : Command
+
     /** `:dup <nome-novo>` — duplicates the checked-out (or named) playlist at its current head, without switching to the copy (docs/design.md §6.3). */
     data class DuplicatePlaylist(val newName: String) : Command
 }
@@ -111,6 +117,7 @@ sealed interface ParseResult {
 object CommandParser {
 
     private val SEEK_PATTERN = Regex("""(\d+):([0-5]?\d)""")
+    private val LYRICS_OFFSET_PATTERN = Regex("""offset\s+([+-]?)(\d{1,6})\s*(?:ms)?""")
 
     fun parse(input: String): ParseResult {
         val trimmed = input.removePrefix(":").trim()
@@ -134,6 +141,7 @@ object CommandParser {
             "prev" -> Command.Previous
             "q" -> Command.Quit
             "c", "config" -> Command.SwitchMode(ModeRegistry.CONFIG)
+            "lyrics" -> parseLyrics(rest)
             "repeat" -> Command.CycleRepeat
             "shuffle" -> Command.ToggleShuffle
             "seek" -> parseSeek(rest)
@@ -165,6 +173,15 @@ object CommandParser {
         val match = SEEK_PATTERN.matchEntire(rest) ?: return null
         val (minutes, seconds) = match.destructured
         return Command.Seek((minutes.toLong() * 60 + seconds.toLong()) * 1000)
+    }
+
+    /** `:lyrics` opens mode 6 (like `:6`); `:lyrics offset ±N`/`N` sets the offset (docs/design.md §6.6). */
+    private fun parseLyrics(rest: String): Command? {
+        if (rest.isEmpty()) return Command.SwitchMode(ModeRegistry.LYRICS)
+        val match = LYRICS_OFFSET_PATTERN.matchEntire(rest) ?: return null
+        val (sign, digits) = match.destructured
+        val value = digits.toLong()
+        return Command.LyricsOffset(ms = if (sign == "-") -value else value, relative = sign.isNotEmpty())
     }
 
     private fun parseVolume(rest: String): Command? =

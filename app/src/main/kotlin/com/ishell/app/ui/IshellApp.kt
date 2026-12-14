@@ -52,6 +52,9 @@ import com.ishell.app.config.ConfigStore
 import com.ishell.app.config.IshellConfig
 import com.ishell.app.library.LibraryCoverCache
 import com.ishell.app.library.LibraryViewModel
+import com.ishell.app.lyrics.LyricsStyle
+import com.ishell.app.lyrics.LyricsTimeline
+import com.ishell.app.lyrics.LyricsViewModel
 import com.ishell.app.modes.CheckoutTarget
 import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.ModeRegistry
@@ -76,10 +79,12 @@ import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigResetPicker
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
+import com.ishell.app.ui.modes.LyricsMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.components.ThemePaletteRow
+import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.player.VizStyle
@@ -100,6 +105,7 @@ fun IshellApp(
     modeViewModel: ModeViewModel = viewModel(),
     libraryViewModel: LibraryViewModel = viewModel(),
     playlistViewModel: PlaylistViewModel = viewModel(),
+    lyricsViewModel: LyricsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val configStore = remember(context) { (context.applicationContext as IshellApplication).configStore }
@@ -121,6 +127,7 @@ fun IshellApp(
         val ghostRemovals by playerViewModel.ghostRemovals.collectAsState()
         val readOnlyCommitLabel by playerViewModel.readOnlyCommitLabel.collectAsState()
         val playlistUiState by playlistViewModel.uiState.collectAsState()
+        val lyricsState by lyricsViewModel.state.collectAsState()
         val triadState = rememberTriadState()
         val scope = rememberCoroutineScope()
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -165,6 +172,13 @@ fun IshellApp(
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
+        }
+        LaunchedEffect(uiState.currentMediaId, uiState.currentRecordingId) {
+            lyricsViewModel.onTrackChanged(uiState.currentMediaId, uiState.currentRecordingId)
+        }
+        // Opening mode 6 looks for the `.lrc` again, so one just put next to the audio shows up.
+        LaunchedEffect(mode) {
+            if (mode == ModeRegistry.LYRICS) lyricsViewModel.refresh()
         }
         LaunchedEffect(worktree) {
             playlistViewModel.onWorktreeChanged(worktree)
@@ -213,7 +227,7 @@ fun IshellApp(
             else -> null
         }
 
-        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel) {
+        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
@@ -275,6 +289,9 @@ fun IshellApp(
                 onQueryOption = configCommands::query,
                 onRequestReset = { configResetOpen = true },
                 onOpenOptionPicker = { key -> configChoiceKey = key },
+                onLyricsOffset = { ms, relative ->
+                    if (relative) lyricsViewModel.adjustOffset(ms) else lyricsViewModel.setOffset(ms)
+                },
             )
         }
 
@@ -401,6 +418,19 @@ fun IshellApp(
                                 loadCover = { uri -> LibraryCoverCache.load(context, uri) },
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            ModeRegistry.LYRICS -> LyricsMode(
+                                uiState = uiState,
+                                lyrics = lyricsState,
+                                style = config.lyricsStyle,
+                                onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
+                                onSeekToLine = { line ->
+                                    val target = LyricsTimeline.seekTargetMs(line, lyricsState.totalOffsetMs)
+                                    triadState.applyEcho(router.seekExact(target, shownMs = line.timeMs))
+                                },
+                                onOffsetStep = { delta -> triadState.applyEcho(router.lyricsOffset(delta)) },
+                                onOffsetReset = { triadState.applyEcho(router.resetLyricsOffset()) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             ModeRegistry.CONFIG -> ConfigMode(
                                 config = config,
                                 saveState = saveState,
@@ -431,6 +461,9 @@ fun IshellApp(
                                 onOpenLibrary = { triadState.applyEcho(router.switchToMode(4)) },
                                 vizStyle = vizStyle,
                                 onZoomViz = { vizFullscreen = true },
+                                lyrics = lyricsState,
+                                lyricsStyle = config.lyricsStyle,
+                                onOpenLyrics = { triadState.applyEcho(router.switchToMode(ModeRegistry.LYRICS)) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -538,6 +571,16 @@ fun IshellApp(
                                 ConfigOptions.theme.key -> { token ->
                                     IshellConfig.Theme.fromToken(token)?.let { theme ->
                                         ThemePaletteRow(tokens = IshellTokens.forTheme(theme), modifier = Modifier.width(96.dp), barHeight = 16.dp)
+                                    }
+                                }
+                                ConfigOptions.lyricsStyle.key -> { token ->
+                                    LyricsStyle.fromToken(token)?.let { style ->
+                                        val tokens = IshellTheme.tokens
+                                        // A static sample of the style: half-filled for typewriter.
+                                        BasicText(
+                                            text = currentLyricsLine("linha", style, filledChars = if (style == LyricsStyle.Typewriter) 2 else null, cursorVisible = true, tokens = tokens),
+                                            style = TextStyle(fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp()),
+                                        )
                                     }
                                 }
                                 ConfigOptions.viz.key -> { token ->
