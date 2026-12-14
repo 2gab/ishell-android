@@ -595,6 +595,44 @@ rótulos de mês. Totais (`time`, `streak`+melhor sequência, `plays`,
 `new` faixas). Top artistas (barra horizontal proporcional). Distribuição
 por hora do dia (`0h`–`23h`).
 
+**Histórico de escuta** (base do `stats`, já gravado; a tela ainda não
+existe). Local e privado: fica no banco do `ishell-core` no aparelho, nada
+sai dele. O core guarda cada evento bruto e decide na leitura se ele
+conta:
+
+- **Regra de contagem**: *tempo é sempre bruto* — todo `played_ms`,
+  pulos incluídos, entra nos totais de tempo; *contagens seguem
+  `counts_as_play`* — um play conta se a faixa tem ≥ 30 s e foi ouvida
+  pelo menos metade dela ou 4 min. Faixa < 30 s é gravada mas nunca
+  conta. Mudar a regra é código no core, sem migrar dado, e vale para o
+  histórico inteiro.
+- **O que o tracker grava e quando** (`PlayTracker`, no `PlaybackService`,
+  não na UI — vale com o app em segundo plano): uma sessão por faixa,
+  aberta quando ela *começa a tocar* (`started_at`; carregada e nunca
+  tocada não grava nada). `played_ms` é o tempo em que o áudio estava de
+  fato tocando (relógio monotônico): pausa e buffering não contam, seek
+  para frente não conta o trecho pulado, voltar e reouvir conta. A sessão
+  termina com `end_reason`: `completed` (fim natural, transição automática,
+  fim da fila; com `repeat one` cada volta completa é um play separado),
+  `skipped` (next/prev, outra faixa escolhida, a faixa atual removida da
+  fila), `stopped` (stop, fila limpa, serviço encerrado, app morto),
+  `error` (erro do player). `context_playlist_id` é a playlist em checkout
+  quando a sessão abriu. Uma reconstrução da fila que mantém a mesma
+  entrada tocando não divide a sessão.
+- **Gravação**: `record_play` fora da main thread, numa fila única e
+  ordenada (`PlayHistoryRecorder`); falha vira eco em `warn`, nunca crash.
+  Faixas que o core não conhece (não indexadas) não geram play.
+- **Checkpoint**: a cada ~30 s a sessão em andamento é gravada em
+  `files/play-checkpoint.txt` (escrita atômica). Ao abrir o app, um
+  checkpoint pendente (o app morreu no meio da faixa) é gravado como
+  `stopped` com o `played_ms` e a hora do checkpoint, e o arquivo é
+  apagado. Com `history = off` não há checkpoint, e um pendente é
+  descartado.
+- **Onde aparece hoje**: preview da library (`plays 9 · last 2d`;
+  `plays 0 · nunca` sem play contado — seção 6.4) e painel `track` do
+  player (`1 / 14 · plays 14` — seção 6.2). As duas contam só plays
+  que contam e se atualizam ao terminar um play, sem reabrir a tela.
+
 ### 6.9 `config` (`C`, scratchpad)
 
 Mockups: [`c1-config.png`](design/c1-config.png) (tela),
@@ -609,7 +647,7 @@ não como escopo da 1.0.
 
 Abre com `:c`, `:config` ou o `c` da linha de status. É uma lista no estilo
 de um `config.toml`: cabeçalho com o caminho do arquivo e o estado de
-gravação, e as seções `[look]`, `[playlist]` e `[sobre]` num painel com
+gravação, e as seções `[look]`, `[playlist]`, `[history]` e `[sobre]` num painel com
 borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 
 - **escolha** (`valor ›`): a linha inteira é tocável e abre um
@@ -630,6 +668,7 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
 | `[playlist]` | `autosave` | `on` / `off` | `on` |
 | `[playlist]` | `autosave_interval` | 10–120s (passo 10), espera do autosave | 30s |
+| `[history]` | `history` | `on` / `off`, grava o histórico de escuta | `on` |
 
 **Picker de tema** ([`c2-config-theme.png`](design/c2-config-theme.png)):
 cada linha é o nome e uma faixa com a paleta do tema, `●` no atual.
@@ -646,6 +685,15 @@ confirmar ecoa `: set viz=<nome>`.
 **Picker de `lyrics_style`**: nome e uma amostra estática do estilo
 (`> linha█` para `cursor`, meio preenchida para `typewriter`), `●` no
 atual; confirmar ecoa `: set lyrics_style=<nome>` (§6.6).
+
+**`[history]`** (privacidade do histórico de escuta, seção 6.8):
+`history = on|off` — `off` para de gravar (e de fazer checkpoint), não
+apaga nada; ecoa `: set history=off`. Abaixo, `✕ apagar histórico` em
+`err` abre o mesmo `RofiPicker` de confirmação em dois toques do
+restaurar, já armado, com `playlists, biblioteca e config não são
+apagados`; o segundo toque (`✕ toque de novo para apagar` ou `↵ apagar`)
+chama `delete_all_history` (todos os plays, contados ou não) e ecoa
+`: history clear`. `:history clear` digitado abre a mesma confirmação.
 
 `[sobre]`
 mostra a versão do app e o hash curto do `ishell-core` embutido
@@ -687,6 +735,7 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
 | `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
 | `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |
+| `:history clear` | pede a confirmação de `✕ apagar histórico` e então apaga o histórico de escuta |
 
 Erros em `err` na área de eco, no estilo do vim: `E518: Unknown option:
 chave` e `E474: Invalid argument: chave=valor` (valor fora da lista, fora
@@ -697,8 +746,9 @@ dois toques. O primeiro (o botão, ou `:set all&`) abre a confirmação já
 armada, com `playlists, histórico e biblioteca não são apagados`; o segundo
 (`✕ toque de novo para restaurar` ou `↵ restaurar`) restaura, `theme` e
 `viz` incluídos (`ishell` e `bars`). Volta ao
-padrão só o que está no `config.toml` — playlists, histórico de commits e
-biblioteca vivem no banco do `ishell-core` e não são tocados; chaves que o
+padrão só o que está no `config.toml` (`history` volta a `on`) — playlists,
+histórico de commits, histórico de escuta e biblioteca vivem no banco do
+`ishell-core` e não são tocados; chaves que o
 app não conhece também são mantidas no arquivo.
 
 **Onde e como o config é salvo**: `config.toml` em `filesDir` do app

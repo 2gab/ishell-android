@@ -7,8 +7,8 @@ versão para a próxima — não uma data-limite.
 
 | Versão | Escopo | Portão | Não entra nesta versão |
 |---|---|---|---|
-| **1.0** | Modos 1–8 (`ishell`, `player`, `playlist`, `library`, `podcast`, `lyrics`, `monitor`, `stats`), configuração (`C`), temas, visualizador, pastas de nuvem via SAF — [ADR 0006](./adr/0006-remote-sources.md) nível 1 | 4 semanas de uso real como player principal | Identidade de conta, backup de chave, sync celular↔desktop, qualquer recurso social (fastdream, jam, círculo, scrobbling), pareamento, downloader, WebDAV/S3/OpenSubsonic |
-| **1.1** | Busca online de letras no [LRCLIB](https://lrclib.net) como quarta fonte do modo `lyrics`, depois das locais (§6.6 do design): opcional, desligada por padrão, enviando só artista/título/álbum/duração, com cache local — revisar contra [ADR 0006](./adr/0006-remote-sources.md) e a regra de sem telemetria antes de implementar | — | Qualquer outra fonte online de letra |
+| **1.0** | Modos 1–4 e 6–8 (`ishell`, `player`, `playlist`, `library`, `lyrics`, `monitor`, `stats`), histórico de escuta local, configuração (`C`), temas, visualizador, pastas de nuvem via SAF — [ADR 0006](./adr/0006-remote-sources.md) nível 1 | 4 semanas de uso real como player principal | Podcast (modo `5`, vai para a 1.1), identidade de conta, backup de chave, sync celular↔desktop, qualquer recurso social (fastdream, jam, círculo, scrobbling), pareamento, downloader, WebDAV/S3/OpenSubsonic |
+| **1.1** | Modo `5` (`podcast`); busca online de letras no [LRCLIB](https://lrclib.net) como quarta fonte do modo `lyrics`, depois das locais (§6.6 do design): opcional, desligada por padrão, enviando só artista/título/álbum/duração, com cache local — revisar contra [ADR 0006](./adr/0006-remote-sources.md) e a regra de sem telemetria antes de implementar | — | O mesmo que a 1.0 deixa de fora, fora o podcast; qualquer outra fonte online de letra |
 | **1.5** | Identidade (chave Ed25519 mestre + chave por dispositivo), backup (frase de recuperação de 24 palavras + export cifrado por senha), modo profile (`0`), sync e streaming celular↔desktop, WebDAV/S3 e OpenSubsonic — [ADR 0006](./adr/0006-remote-sources.md) | — | Pareamento com outras contas, fastdream, jam, círculo (temporário ou social), scrobbling descentralizado, BLE |
 | **2.0** | Pareamento, fastdream, círculo (`9`) temporário, scrobbling descentralizado | 3 usuários reais usando entre si | jam, BLE, círculo social (persistente) por proximidade |
 | **2.5** | jam (`J`), BLE, círculo social por proximidade (persistente) | — | — |
@@ -16,10 +16,20 @@ versão para a próxima — não uma data-limite.
 
 ## Andamento da 1.0
 
-- **Modo `6` `lyrics`: feito** — letras locais (`.lrc` ao lado do áudio,
-  `SYLT`/`USLT`/Vorbis/MP4 embutidas), offset por gravação, estilos
-  `cursor`/`typewriter` ([docs/design.md, seção 6.6](./design.md#66-lyrics)).
-  A busca online (LRCLIB) ficou para a 1.1.
+| Etapa | Estado |
+|---|---|
+| Modos `ishell`, `player`, `playlist`, `library`, visualizador, config (`C`) e temas | feito |
+| H1 — histórico de escuta no `ishell-core` (gravação bruta, regra `counts_as_play`, consultas de stats) | feito |
+| H2 — histórico no app: `PlayTracker` no serviço de reprodução, plays no preview da library e no player, `[history]` no modo `C` | feito |
+| `lyrics` (modo `6`): letras locais (`.lrc` ao lado do áudio, `SYLT`/`USLT`/Vorbis/MP4 embutidas), offset por gravação, estilos `cursor`/`typewriter` ([docs/design.md, seção 6.6](./design.md#66-lyrics)); a busca online (LRCLIB) ficou para a 1.1 | feito |
+| `stats` (modo `8`), sobre o histórico | próximo |
+| `monitor` (modo `7`) | depois |
+| Polimento | depois |
+| Release 1.0 | depois |
+
+O podcast (modo `5`) saiu da 1.0 para a 1.1: o resto do player fica
+utilizável antes, e o portão da 1.0 (uso real como player principal)
+não depende dele.
 
 ## Notas de escopo
 
