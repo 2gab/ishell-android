@@ -7,6 +7,8 @@ import kotlinx.coroutines.withContext
 import uniffi.ishell_core_ffi.CoreEvent
 import uniffi.ishell_core_ffi.EventListener as UniffiEventListener
 import uniffi.ishell_core_ffi.coreVersion as uniffiCoreVersion
+import uniffi.ishell_core_ffi.countsAsPlay as uniffiCountsAsPlay
+import uniffi.ishell_core_ffi.openListeningHistory as uniffiOpenListeningHistory
 import uniffi.ishell_core_ffi.openLibrary as uniffiOpenLibrary
 import uniffi.ishell_core_ffi.openPlaylistStore as uniffiOpenPlaylistStore
 import uniffi.ishell_core_ffi.ping as uniffiPing
@@ -16,6 +18,8 @@ import uniffi.ishell_core_ffi.CommitRow as UniffiCommitRow
 import uniffi.ishell_core_ffi.Diff as UniffiDiff
 import uniffi.ishell_core_ffi.DiffLine as UniffiDiffLine
 import uniffi.ishell_core_ffi.DiffLineKind as UniffiDiffLineKind
+import uniffi.ishell_core_ffi.EndReason as UniffiEndReason
+import uniffi.ishell_core_ffi.HistoryException
 import uniffi.ishell_core_ffi.ItemRow as UniffiItemRow
 import uniffi.ishell_core_ffi.LibraryException
 import uniffi.ishell_core_ffi.LocationRow as UniffiLocationRow
@@ -23,6 +27,8 @@ import uniffi.ishell_core_ffi.PlaylistException
 import uniffi.ishell_core_ffi.PlaylistRef as UniffiPlaylistRef
 import uniffi.ishell_core_ffi.PlaylistRow as UniffiPlaylistRow
 import uniffi.ishell_core_ffi.PlaylistSource as UniffiPlaylistSource
+import uniffi.ishell_core_ffi.PlayRecord as UniffiPlayRecord
+import uniffi.ishell_core_ffi.RecordingStats as UniffiRecordingStats
 import uniffi.ishell_core_ffi.ScanId as UniffiScanId
 import uniffi.ishell_core_ffi.ScanSummary as UniffiScanSummary
 import uniffi.ishell_core_ffi.ScannedTrack as UniffiScannedTrack
@@ -193,6 +199,9 @@ object IshellCore {
          */
         suspend fun openPlaylistStore(): PlaylistStore = io { PlaylistStore(uniffiOpenPlaylistStore(inner)) }
 
+        /** Opens the listening history stored in this library's database, sharing its connection (same arrangement as [openPlaylistStore]). */
+        suspend fun openListeningHistory(): ListeningHistory = io { ListeningHistory(uniffiOpenListeningHistory(inner)) }
+
         private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
             try {
                 block()
@@ -339,6 +348,95 @@ object IshellCore {
                 throw e.toPublic()
             }
         }
+    }
+
+    /**
+     * The core's single "counts as a play" rule (scrobble-style thresholds:
+     * the track is at least 30 s long, and half of it or 4 min was heard).
+     * History stores every raw event; only counts follow this rule, times
+     * are always raw — see `core-ffi::history`'s module doc.
+     */
+    fun countsAsPlay(playedMs: Long, trackMs: Long): Boolean = uniffiCountsAsPlay(playedMs, trackMs)
+
+    enum class EndReason { Completed, Skipped, Stopped, Error }
+
+    /** One raw playback event for [ListeningHistoryApi.recordPlay]. Times are Unix ms, UTC. */
+    data class PlayRecord(
+        val recordingId: String,
+        val startedAtUnixMs: Long,
+        val endedAtUnixMs: Long,
+        val playedMs: Long,
+        val trackMs: Long,
+        val endReason: EndReason,
+        val contextPlaylistId: String?,
+    )
+
+    /** [playCount] counts only plays passing [countsAsPlay]; [lastPlayedAtUnixMs] is the latest of those. */
+    data class RecordingStats(val playCount: Int, val lastPlayedAtUnixMs: Long?)
+
+    sealed class HistoryError(message: String) : Exception(message) {
+        data class Database(val detail: String) : HistoryError(detail)
+
+        /** The recording isn't in the library (never indexed, or removed since). */
+        data object UnknownRecording : HistoryError("unknown recording")
+        data class InvalidPlay(val detail: String) : HistoryError(detail)
+        data object InvalidRange : HistoryError("time range starts after it ends")
+        data object InvalidUtcOffset : HistoryError("utc offset must be between -720 and 840 minutes")
+    }
+
+    /** [ListeningHistory]'s contract, split out so the app can fake it in JVM unit tests (same reason as [PlaylistStoreApi]). */
+    interface ListeningHistoryApi {
+        /** Records one raw event; returns the new play's id. */
+        suspend fun recordPlay(play: PlayRecord): String
+        suspend fun recordingStats(recordingId: String): RecordingStats
+
+        /** Deletes every play; returns how many there were. */
+        suspend fun deleteAllHistory(): Int
+    }
+
+    /** Suspending facade over the generated `ListeningHistoryHandle` — same shape as [PlaylistStore]. Obtained via [Library.openListeningHistory]. */
+    class ListeningHistory internal constructor(private val inner: uniffi.ishell_core_ffi.ListeningHistoryHandle) : ListeningHistoryApi {
+
+        override suspend fun recordPlay(play: PlayRecord): String = io { inner.recordPlay(play.toUniffi()) }
+
+        override suspend fun recordingStats(recordingId: String): RecordingStats = io { inner.recordingStats(recordingId).toPublic() }
+
+        override suspend fun deleteAllHistory(): Int = io { inner.deleteAllHistory().toInt() }
+
+        private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
+            try {
+                block()
+            } catch (e: HistoryException) {
+                throw e.toPublic()
+            }
+        }
+    }
+
+    private fun EndReason.toUniffi(): UniffiEndReason = when (this) {
+        EndReason.Completed -> UniffiEndReason.COMPLETED
+        EndReason.Skipped -> UniffiEndReason.SKIPPED
+        EndReason.Stopped -> UniffiEndReason.STOPPED
+        EndReason.Error -> UniffiEndReason.ERROR
+    }
+
+    private fun PlayRecord.toUniffi() = UniffiPlayRecord(
+        recordingId = recordingId,
+        startedAt = startedAtUnixMs,
+        endedAt = endedAtUnixMs,
+        playedMs = playedMs,
+        trackMs = trackMs,
+        endReason = endReason.toUniffi(),
+        contextPlaylistId = contextPlaylistId,
+    )
+
+    private fun UniffiRecordingStats.toPublic() = RecordingStats(playCount = playCount.toInt(), lastPlayedAtUnixMs = lastPlayedAt)
+
+    private fun HistoryException.toPublic(): HistoryError = when (this) {
+        is HistoryException.Database -> HistoryError.Database(detail)
+        is HistoryException.UnknownRecording -> HistoryError.UnknownRecording
+        is HistoryException.InvalidPlay -> HistoryError.InvalidPlay(detail)
+        is HistoryException.InvalidRange -> HistoryError.InvalidRange
+        is HistoryException.InvalidUtcOffset -> HistoryError.InvalidUtcOffset
     }
 
     private fun SourceKind.toUniffi(): UniffiSourceKind = when (this) {

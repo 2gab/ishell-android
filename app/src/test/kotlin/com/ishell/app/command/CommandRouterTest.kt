@@ -206,6 +206,21 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `history clear only asks for confirmation`() {
+        var requested = 0
+        val historyRouter = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onRequestClearHistory = { requested++ })
+        val echo = historyRouter.dispatch(":history clear")
+        assertEquals(1, requested)
+        assertEquals(": history clear", echo.commandText)
+        assertFalse(echo.isError)
+        assertTrue(historyRouter.dispatch(":history").isError)
+        assertTrue(historyRouter.dispatch(":history wipe").isError)
+        assertEquals(1, requested)
+        assertEquals(echo, historyRouter.clearHistory())
+        assertEquals(2, requested)
+    }
+
+    @Test
     fun `c switches to mode C and echoes its letter`() {
         var switched: Int? = null
         val modeRouter = CommandRouter(actions = actions, switchMode = { switched = it; true }, onQuit = {})

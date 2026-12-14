@@ -42,6 +42,10 @@ data class QueueMediaItem(
     val trackNo: Int?,
     val discNo: Int?,
     val year: Int?,
+    /** The core recording behind this entry — what a play is recorded against (docs/design.md §6.8). */
+    val recordingId: String? = null,
+    /** The library's duration, the play tracker's fallback until the player knows the real one. */
+    val durationMs: Long? = null,
 )
 
 /**
@@ -238,6 +242,8 @@ class QueueController(
                     trackNo = track.trackNo,
                     discNo = track.discNo,
                     year = track.year,
+                    recordingId = track.id,
+                    durationMs = track.durationMs,
                 ),
             )
             _worktreeState.value = after
@@ -588,6 +594,8 @@ class QueueController(
                 trackNo = track.trackNo,
                 discNo = track.discNo,
                 year = track.year,
+                recordingId = recordingId,
+                durationMs = track.durationMs,
             )
         }
 

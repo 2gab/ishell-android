@@ -57,6 +57,21 @@ class ConfigCommandsTest {
     }
 
     @Test
+    fun `history is on by default, set history=off stops it and restoring defaults turns it back on`() {
+        assertTrue(config.history)
+        val echo = commands.set("history", "off")
+        assertFalse(echo.isError)
+        assertEquals(": set history=off", echo.commandText)
+        assertFalse(config.history)
+        assertEquals(": history=off", commands.query("history").commandText)
+        assertTrue("maybe is not a toggle value", commands.set("history", "maybe").isError)
+        // `:set all&` is `IshellConfig()`: history goes back to on (and nothing about the
+        // recorded history itself lives in config.toml, so it can't be touched by a reset).
+        assertTrue(IshellConfig().history)
+        assertEquals(ConfigOptions.HISTORY, ConfigOptions.history.section)
+    }
+
+    @Test
     fun `invalid values are E474 errors and change nothing`() {
         listOf(
             "density" to "roomy",

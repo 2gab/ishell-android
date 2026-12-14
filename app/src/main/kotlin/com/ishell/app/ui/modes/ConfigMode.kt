@@ -95,6 +95,7 @@ fun ConfigMode(
     onStep: (option: ConfigOption.Ranged, up: Boolean) -> Unit,
     onToggle: (option: ConfigOption.Toggle, on: Boolean) -> Unit,
     onRequestReset: () -> Unit,
+    onRequestClearHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
@@ -134,6 +135,11 @@ fun ConfigMode(
                 item { ToggleRow(ConfigOptions.autosave, config, onToggle) }
                 item { StepperRow(ConfigOptions.autosaveInterval, config, onStep) }
 
+                // Listening history (docs/design.md §6.8): `off` stops recording, deletes nothing.
+                item { SectionHeader("history") }
+                item { ToggleRow(ConfigOptions.history, config, onToggle) }
+                item { DangerRow("✕ apagar histórico", onClickLabel = "apagar histórico", onClick = onRequestClearHistory) }
+
                 item { SectionHeader("sobre") }
                 item {
                     BasicText(
@@ -142,24 +148,30 @@ fun ConfigMode(
                         style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 }
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = IshellDensity.MIN_TOUCH_DP.dp)
-                            .clickable(onClickLabel = "restaurar padrões", role = Role.Button, onClick = onRequestReset)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicText(
-                            text = "✕ restaurar padrões",
-                            style = TextStyle(color = tokens.err, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-                        )
-                    }
-                }
+                item { DangerRow("✕ restaurar padrões", onClickLabel = "restaurar padrões", onClick = onRequestReset) }
             }
             ScrollIndicator(listState = listState)
         }
+    }
+}
+
+/** A destructive action row in `err` (`✕ restaurar padrões`, `✕ apagar histórico`); the tap only opens its two-tap confirmation. */
+@Composable
+private fun DangerRow(text: String, onClickLabel: String, onClick: () -> Unit) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = IshellDensity.MIN_TOUCH_DP.dp)
+            .clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = text,
+            style = TextStyle(color = tokens.err, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+        )
     }
 }
 
@@ -493,6 +505,54 @@ fun ConfigResetPicker(onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Mo
         BasicText(
             text = buildAnnotatedString {
                 append("playlists, histórico e biblioteca ")
+                withStyle(SpanStyle(color = tokens.ok)) { append("não") }
+                append(" são apagados")
+            },
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+        )
+        RofiPickerEntryList(entries = entries)
+    }
+}
+
+/**
+ * Delete-history confirmation, the same two-tap [RofiPicker] as
+ * [ConfigResetPicker], shared by `✕ apagar histórico` and `:history clear`.
+ * It opens already armed; the second tap deletes every play on this device.
+ */
+@Composable
+fun ConfigHistoryClearPicker(onConfirm: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    val entries = listOf(
+        RofiPickerEntry(filterText = "apagar", backgroundOverride = tokens.err.copy(alpha = 0.15f), onActivate = onConfirm) {
+            BasicText(
+                text = "✕ toque de novo para apagar",
+                modifier = Modifier.weight(1f),
+                style = TextStyle(color = tokens.err, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+            )
+        },
+        RofiPickerEntry(filterText = "cancelar", backgroundOverride = Color.Transparent, onActivate = onDismiss) {
+            BasicText(
+                text = "cancelar",
+                modifier = Modifier.weight(1f),
+                style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+            )
+        },
+    )
+    RofiPicker(
+        title = "apagar histórico",
+        onDismiss = onDismiss,
+        equivalentCommand = ":history clear · todos os plays deste aparelho",
+        chips = listOf(
+            RofiPickerChip("↵", "apagar", danger = true, onClick = onConfirm),
+            RofiPickerChip("esc", "cancelar", onClick = onDismiss),
+        ),
+        modifier = modifier,
+    ) {
+        BasicText(
+            text = buildAnnotatedString {
+                append("playlists, biblioteca e config ")
                 withStyle(SpanStyle(color = tokens.ok)) { append("não") }
                 append(" são apagados")
             },

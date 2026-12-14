@@ -80,6 +80,9 @@ sealed interface Command {
      */
     data class LyricsOffset(val ms: Long, val relative: Boolean) : Command
 
+    /** `:history clear` — erase the listening history, after the same two-tap confirmation as mode `C`'s `✕ apagar histórico`. */
+    data object ClearHistory : Command
+
     /** `:dup <nome-novo>` — duplicates the checked-out (or named) playlist at its current head, without switching to the copy (docs/design.md §6.3). */
     data class DuplicatePlaylist(val newName: String) : Command
 }
@@ -162,6 +165,7 @@ object CommandParser {
             "mv" -> parseMoveDirection(rest)
             "add-to" -> rest.ifBlank { null }?.let { Command.AddTo(it) }
             "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
+            "history" -> if (rest == "clear") Command.ClearHistory else null
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
             "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
             else -> null

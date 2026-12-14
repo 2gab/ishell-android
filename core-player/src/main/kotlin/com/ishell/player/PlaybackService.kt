@@ -4,8 +4,11 @@ package com.ishell.player
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -19,12 +22,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import com.ishell.player.history.PlayClock
+import com.ishell.player.history.PlayEndReason
+import com.ishell.player.history.PlayHistorySink
+import com.ishell.player.history.PlayTracker
+import com.ishell.player.history.TrackedItem
 
 /**
  * [MediaSessionService] wrapping an [ExoPlayer]: promotes itself to a
  * `mediaPlayback` foreground service with a `MediaStyle` notification while
  * playing (handled by the base class — see docs/android.md §8), and taps
  * decoded PCM for [VisualizerDisplay] via a [VisualizerPipeline].
+ *
+ * Also runs the listening-history [PlayTracker] (docs/design.md §6.8): here,
+ * not in the UI, so plays are tracked with the app in the background. Its
+ * output goes to the [PlayHistorySink] the `Application` provides.
  */
 @UnstableApi // Required by the custom buildAudioSink()/TeeAudioProcessor wiring below.
 class PlaybackService : MediaSessionService() {
@@ -34,6 +49,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var visualizerPipeline: VisualizerPipeline
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
+    private lateinit var playTracker: PlayTracker
 
     override fun onCreate() {
         super.onCreate()
@@ -80,10 +96,53 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        val historyProvider = application as? PlayHistorySink.Provider
+        playTracker = PlayTracker(
+            clock = object : PlayClock {
+                override fun wallMs(): Long = System.currentTimeMillis()
+                override fun elapsedMs(): Long = SystemClock.elapsedRealtime()
+            },
+            sink = historyProvider?.playHistorySink ?: PlayHistorySink.None,
+            contextPlaylistId = { (application as? PlayContextProvider)?.checkedOutPlaylistId },
+        )
+
         player.addListener(
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     visualizerPipeline.setPlaying(isPlaying)
+                    playTracker.onPlayingChanged(isPlaying)
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    val next = mediaItem?.toTrackedItem()
+                    val reasonForPrevious = when (reason) {
+                        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> PlayEndReason.Completed
+                        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> PlayEndReason.Skipped
+                        else -> {
+                            // PLAYLIST_CHANGED: the queue was replaced or edited. The same entry still
+                            // current (QueueController's rebuild keeps it, position included) is the
+                            // same session; another entry is the user picking something else; none
+                            // left is the queue cleared.
+                            if (next != null && next.itemKey == currentItemKey) return
+                            if (next == null) PlayEndReason.Stopped else PlayEndReason.Skipped
+                        }
+                    }
+                    currentItemKey = next?.itemKey
+                    playTracker.onItemChanged(next, reasonForPrevious)
+                    player.duration.takeIf { it != C.TIME_UNSET }?.let(playTracker::onDurationKnown)
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_READY -> player.duration.takeIf { it != C.TIME_UNSET }?.let(playTracker::onDurationKnown)
+                        // End of the queue with repeat off: the last track finished on its own.
+                        Player.STATE_ENDED -> playTracker.end(PlayEndReason.Completed)
+                        Player.STATE_IDLE -> playTracker.end(if (player.playerError != null) PlayEndReason.Error else PlayEndReason.Stopped)
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    playTracker.end(PlayEndReason.Error)
                 }
 
                 // Embedded lyrics (docs/design.md §6.6) ride on the selected audio format's
@@ -102,13 +161,29 @@ class PlaybackService : MediaSessionService() {
                 }
             },
         )
+        currentItemKey = player.currentMediaItem?.mediaId
+
+        // Crash/kill insurance: the open session's state is written out every
+        // CHECKPOINT_INTERVAL_MS, so an app killed mid-track still records it (as
+        // `stopped`) on the next start. Cheap: one small file, and nothing at all
+        // when no session is open.
+        serviceScope.launch {
+            while (isActive) {
+                delay(CHECKPOINT_INTERVAL_MS)
+                playTracker.checkpoint()
+            }
+        }
 
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
+    /** The queue entry currently loaded, to tell a rebuilt queue (same entry) from a new pick — see onMediaItemTransition. */
+    private var currentItemKey: String? = null
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
 
     override fun onDestroy() {
+        playTracker.end(PlayEndReason.Stopped)
         visualizerPipeline.shutdown()
         mediaSession.release()
         player.release()
@@ -134,4 +209,32 @@ class PlaybackService : MediaSessionService() {
         if (sampleRate <= 0) return 0L
         return framesPerBuffer * 1000L / sampleRate
     }
+
+    companion object {
+        /** How often the open play session is checkpointed (docs/design.md §6.8). */
+        const val CHECKPOINT_INTERVAL_MS = 30_000L
+    }
+}
+
+/**
+ * The `Application` side of the playback context: which playlist is checked
+ * out right now (`context_playlist_id` of a play), or `null`.
+ */
+interface PlayContextProvider {
+    val checkedOutPlaylistId: String?
+}
+
+/** Media item extras the app sets so the tracker knows what it's playing — see [toTrackedItem]. */
+object PlayItemExtras {
+    const val RECORDING_ID = "com.ishell.recording_id"
+    const val DURATION_MS = "com.ishell.duration_ms"
+}
+
+private fun MediaItem.toTrackedItem(): TrackedItem {
+    val extras = mediaMetadata.extras
+    return TrackedItem(
+        itemKey = mediaId,
+        recordingId = extras?.getString(PlayItemExtras.RECORDING_ID)?.takeIf { it.isNotBlank() },
+        fallbackDurationMs = extras?.getLong(PlayItemExtras.DURATION_MS, 0L)?.takeIf { it > 0 },
+    )
 }

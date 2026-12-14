@@ -95,6 +95,7 @@ sealed class ConfigOption(val key: String, val section: String) {
 object ConfigOptions {
     const val LOOK = "look"
     const val PLAYLIST = "playlist"
+    const val HISTORY = "history"
 
     val theme = ConfigOption.Choice(
         "theme", LOOK, IshellConfig.Theme.entries, { it.token }, { it.theme }, { c, v -> c.copy(theme = v) },
@@ -119,13 +120,15 @@ object ConfigOptions {
         "autosave_interval", PLAYLIST, IshellConfig.AUTOSAVE_INTERVAL, "s", { it.autosaveIntervalS }, { c, v -> c.copy(autosaveIntervalS = v) },
     )
 
+    val history = ConfigOption.Toggle("history", HISTORY, { it.history }, { c, v -> c.copy(history = v) })
+
     /**
      * Keys renamed since they first shipped: old name → option. [ConfigCodec]
      * reads the old name when the new one is absent, and drops it on save.
      */
     val renamed: Map<Pair<String, String>, ConfigOption> = mapOf((PLAYLIST to "intervalo") to autosaveInterval)
 
-    val all: List<ConfigOption> = listOf(theme, density, viz, cover, wallpaper, lyricsStyle, font, panes, autosave, autosaveInterval)
+    val all: List<ConfigOption> = listOf(theme, density, viz, cover, wallpaper, lyricsStyle, font, panes, autosave, autosaveInterval, history)
 
     fun byKey(key: String): ConfigOption? = all.firstOrNull { it.key == key }
 }

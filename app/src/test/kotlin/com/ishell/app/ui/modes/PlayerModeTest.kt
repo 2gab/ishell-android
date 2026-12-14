@@ -39,3 +39,19 @@ class PlayerModeTest {
         assertEquals(0, steppedVolumeIndex(currentIndex = 0, maxIndex = 15, delta = -1))
     }
 }
+
+class TrackRowTest {
+
+    @Test
+    fun `track row appends the play count as in 02b-player-volume`() {
+        assertEquals("1 / 14 · plays 14", trackRow(1, 14, 14))
+        assertEquals("3 · plays 0", trackRow(3, null, 0))
+        assertEquals("plays 2", trackRow(null, null, 2))
+    }
+
+    @Test
+    fun `without a known count the row is unchanged`() {
+        assertEquals("1 / 14", trackRow(1, 14))
+        assertEquals("—", trackRow(null, 14))
+    }
+}

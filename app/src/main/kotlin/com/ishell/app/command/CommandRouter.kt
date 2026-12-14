@@ -115,6 +115,8 @@ class CommandRouter(
      * the current track has no synced lyrics to shift.
      */
     private val onLyricsOffset: (ms: Long, relative: Boolean) -> Long? = { _, _ -> null },
+    /** `:history clear` — opens the delete-history confirmation; nothing is deleted until it's confirmed. */
+    private val onRequestClearHistory: () -> Unit = {},
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -171,6 +173,7 @@ class CommandRouter(
     fun setOption(key: String, value: String): Echo = dispatch("set $key=$value")
     fun queryOption(key: String): Echo = dispatch("set $key?")
     fun resetConfig(): Echo = dispatch("set all&")
+    fun clearHistory(): Echo = dispatch("history clear")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
@@ -308,6 +311,10 @@ class CommandRouter(
                     announcement = if (result == 0L) "offset da letra zerado" else "offset da letra ${formatSignedMs(result)} milissegundos",
                 )
             }
+        }
+        Command.ClearHistory -> {
+            onRequestClearHistory()
+            Echo(": history clear", "confirme para apagar o histórico")
         }
         is Command.DuplicatePlaylist -> {
             onDuplicatePlaylist(command.newName)

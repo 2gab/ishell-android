@@ -76,6 +76,7 @@ import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.ConfigChoicePicker
 import com.ishell.app.ui.modes.ConfigMode
+import com.ishell.app.ui.modes.ConfigHistoryClearPicker
 import com.ishell.app.ui.modes.ConfigResetPicker
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
@@ -217,6 +218,7 @@ fun IshellApp(
         // from any mode, not only from mode C's own button.
         var configChoiceKey by rememberSaveable { mutableStateOf<String?>(null) }
         var configResetOpen by rememberSaveable { mutableStateOf(false) }
+        var historyClearOpen by rememberSaveable { mutableStateOf(false) }
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
         }
@@ -292,6 +294,7 @@ fun IshellApp(
                 onLyricsOffset = { ms, relative ->
                     if (relative) lyricsViewModel.adjustOffset(ms) else lyricsViewModel.setOffset(ms)
                 },
+                onRequestClearHistory = { historyClearOpen = true },
             )
         }
 
@@ -452,6 +455,8 @@ fun IshellApp(
                                 onToggle = { option, on -> triadState.applyEcho(router.setOption(option.key, if (on) "on" else "off")) },
                                 // Same as typing `:set all&`: echoes it and opens the confirmation.
                                 onRequestReset = { triadState.applyEcho(router.resetConfig()) },
+                                // Same as typing `:history clear`: echoes it and opens the confirmation.
+                                onRequestClearHistory = { triadState.applyEcho(router.clearHistory()) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                             else -> IshellHomeMode(
@@ -604,6 +609,27 @@ fun IshellApp(
                                 triadState.applyEcho(Echo(": set all&", "padrões restaurados", isOk = true))
                             },
                             onDismiss = { configResetOpen = false },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    if (historyClearOpen) {
+                        ConfigHistoryClearPicker(
+                            onConfirm = {
+                                historyClearOpen = false
+                                scope.launch {
+                                    // Only the listening history: playlists, library and config.toml stay.
+                                    val deleted = (context.applicationContext as IshellApplication).playHistory.clearAll()
+                                    triadState.applyEcho(
+                                        if (deleted != null) {
+                                            Echo(": history clear", "histórico apagado, $deleted plays", isOk = true)
+                                        } else {
+                                            Echo(": history clear · falhou", "não foi possível apagar o histórico", isError = true)
+                                        },
+                                    )
+                                }
+                            },
+                            onDismiss = { historyClearOpen = false },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
