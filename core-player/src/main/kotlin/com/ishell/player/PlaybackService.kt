@@ -7,6 +7,7 @@ import android.media.AudioManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -83,6 +84,21 @@ class PlaybackService : MediaSessionService() {
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     visualizerPipeline.setPlaying(isPlaying)
+                }
+
+                // Embedded lyrics (docs/design.md §6.6) ride on the selected audio format's
+                // static metadata, which a MediaController doesn't carry -- handed to the app
+                // in-process instead, keyed by the item they belong to.
+                override fun onTracksChanged(tracks: Tracks) {
+                    val mediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
+                    if (mediaId == null) {
+                        NowPlayingLyricsTags.publish(null)
+                        return
+                    }
+                    val format = tracks.groups
+                        .filter { it.type == C.TRACK_TYPE_AUDIO }
+                        .firstNotNullOfOrNull { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+                    if (format != null) NowPlayingLyricsTags.publish(NowPlayingLyricsTags.extract(mediaId, format.metadata))
                 }
             },
         )

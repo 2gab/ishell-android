@@ -422,4 +422,47 @@ class CommandRouterTest {
         assertEquals(router.dispatch(":dup road-trip-copy").commandText, router.duplicatePlaylist("road-trip-copy").commandText)
         assertEquals("road-trip-copy", newName)
     }
+
+    private fun lyricsRouter(result: (Long, Boolean) -> Long?): CommandRouter = CommandRouter(
+        actions = actions,
+        switchMode = { number -> currentMode = number; true },
+        onQuit = {},
+        onLyricsOffset = result,
+    )
+
+    @Test
+    fun `lyrics and 6 open the lyrics mode with the same echo`() {
+        val router = lyricsRouter { _, _ -> null }
+        assertEquals(": 6", router.dispatch(":lyrics").commandText)
+        assertEquals(6, currentMode)
+        assertEquals(": 6", router.dispatch(":6").commandText)
+        assertTrue(router.dispatch(":lyrics").announcement.contains("lyrics"))
+    }
+
+    @Test
+    fun `lyrics offset echoes the step and the resulting value`() {
+        var offset = 20L
+        val router = lyricsRouter { ms, relative -> (if (relative) offset + ms else ms).also { offset = it } }
+        val echo = router.dispatch(":lyrics offset +100")
+        assertEquals(": lyrics offset +100 → +120 ms", echo.commandText)
+        assertFalse(echo.isError)
+        assertEquals(": lyrics offset -100 → +20 ms", router.lyricsOffset(-100).commandText)
+        assertEquals(": lyrics offset 0", router.resetLyricsOffset().commandText)
+        assertEquals(0L, offset)
+    }
+
+    @Test
+    fun `lyrics offset without synced lyrics warns instead of pretending`() {
+        val echo = lyricsRouter { _, _ -> null }.dispatch(":lyrics offset +100")
+        assertTrue(echo.isWarn)
+        assertTrue(echo.commandText.contains("sem letra sincronizada"))
+    }
+
+    @Test
+    fun `seekExact seeks to the exact ms and echoes the line's time`() {
+        val echo = router.seekExact(71_880, shownMs = 72_000)
+        assertEquals(71_880L, actions.seekedToMs)
+        assertEquals(": seek 1:12", echo.commandText)
+        assertEquals(router.dispatch(":seek 1:12").commandText, echo.commandText)
+    }
 }

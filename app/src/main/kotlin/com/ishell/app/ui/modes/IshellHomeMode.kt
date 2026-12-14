@@ -18,7 +18,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.text.style.TextOverflow
 import com.ishell.app.PlayerUiState
+import com.ishell.app.lyrics.Lyrics
+import com.ishell.app.lyrics.LyricsState
+import com.ishell.app.lyrics.LyricsStyle
+import com.ishell.app.lyrics.LyricsTimeline
+import com.ishell.app.ui.components.LYRICS_LINE_INDENT
+import com.ishell.app.ui.components.currentLyricsLine
+import com.ishell.app.ui.components.lyricsLineColor
+import com.ishell.app.ui.components.rememberAnimationsDisabled
+import com.ishell.app.ui.components.rememberCursorBlink
+import com.ishell.app.ui.components.rememberLyricsClock
 import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
@@ -40,8 +52,8 @@ private val CAVA_MIN_HEIGHT = 120.dp
 /**
  * Mode `1` — `ishell` home (docs/design.md §6.1), state 1.0: no identity
  * header (that's the 1.5 `profile` state). Panes, top to bottom: now
- * playing, [cava | up next]. The lyrics/monitor panes from the mockup are
- * out of scope until those modes exist.
+ * playing, [cava | up next], lyrics (`01b-status-paused.png`; it shares
+ * its row with `monitor` once mode 7 exists).
  *
  * Panes are sized to their *content*, not stretched to fill the mode area
  * (visual review item 3): `cava` gets a fixed quarter of the available
@@ -60,6 +72,9 @@ fun IshellHomeMode(
     modifier: Modifier = Modifier,
     vizStyle: VizStyle = VizStyle.Bars,
     onZoomViz: () -> Unit = {},
+    lyrics: LyricsState = LyricsState(),
+    lyricsStyle: LyricsStyle = LyricsStyle.Cursor,
+    onOpenLyrics: () -> Unit = {},
 ) {
     val density = IshellTheme.density
     BoxWithConstraints(modifier = modifier) {
@@ -105,6 +120,71 @@ fun IshellHomeMode(
                     UpNextList(uiState)
                 }
             }
+
+            Pane(
+                label = "lyrics",
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLyrics),
+                contentDescription = "lyrics, letra da faixa, toque para abrir o modo lyrics",
+                onOpenMode = onOpenLyrics,
+                openModeDescription = "abrir modo lyrics",
+            ) {
+                LyricsPreview(uiState, lyrics, lyricsStyle)
+            }
+        }
+    }
+}
+
+/** Lines shown by the home's `lyrics` pane: one sung, the current one, two next (01b). */
+private const val LYRICS_PREVIEW_LINES = 4
+
+/**
+ * The home's `lyrics` pane content (docs/design.md §6.1/§6.6): the sung
+ * line in faint, the current one in the chosen `lyrics_style`, the next
+ * ones in fg then dim; `sem letra` in faint when there is nothing to show.
+ * Plain lyrics show their first lines, dim (no time to follow).
+ */
+@Composable
+private fun LyricsPreview(uiState: PlayerUiState, state: LyricsState, requestedStyle: LyricsStyle) {
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    val textStyle = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp())
+    Column(modifier = Modifier.fillMaxWidth()) {
+        when (val lyrics = state.loaded?.lyrics) {
+            is Lyrics.Synced -> {
+                val animationsOff = rememberAnimationsDisabled()
+                val style = LyricsTimeline.effectiveStyle(requestedStyle, lyrics)
+                val clock by rememberLyricsClock(uiState.positionMs, uiState.isPlaying, smooth = style == LyricsStyle.Typewriter && !animationsOff)
+                val blink by rememberCursorBlink(enabled = !animationsOff && style == LyricsStyle.Cursor)
+                val current = LyricsTimeline.currentLineIndex(lyrics.lines, clock, state.totalOffsetMs)
+                val first = (current - 1).coerceAtLeast(0).coerceAtMost((lyrics.lines.size - LYRICS_PREVIEW_LINES).coerceAtLeast(0))
+                for (index in first until minOf(first + LYRICS_PREVIEW_LINES, lyrics.lines.size)) {
+                    val line = lyrics.lines[index]
+                    if (index == current) {
+                        val filled = if (style == LyricsStyle.Typewriter) {
+                            LyricsTimeline.filledChars(line, lyrics.lines.getOrNull(index + 1)?.timeMs, clock, state.totalOffsetMs, stepped = animationsOff)
+                        } else {
+                            null
+                        }
+                        BasicText(
+                            text = currentLyricsLine(line.text, style, filled, blink, tokens),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = textStyle,
+                        )
+                    } else {
+                        BasicText(
+                            text = LYRICS_LINE_INDENT + line.text.ifBlank { "·" },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = textStyle.copy(color = lyricsLineColor(index, current, tokens, nextInFg = 1)),
+                        )
+                    }
+                }
+            }
+            is Lyrics.Plain -> lyrics.lines.filter { it.isNotBlank() }.take(LYRICS_PREVIEW_LINES).forEach { line ->
+                BasicText(line, maxLines = 1, overflow = TextOverflow.Ellipsis, style = textStyle.copy(color = tokens.dim))
+            }
+            null -> BasicText(if (state.loading) "" else "sem letra", style = textStyle.copy(color = tokens.faint))
         }
     }
 }

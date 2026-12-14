@@ -203,4 +203,25 @@ class CommandParserTest {
         assertEquals(ParseResult.Ok(Command.DuplicatePlaylist("road-trip-copy")), CommandParser.parse(":dup road-trip-copy"))
         assertTrue(CommandParser.parse(":dup") is ParseResult.Unknown)
     }
+
+    @Test
+    fun `lyrics opens mode 6 like the number does`() {
+        assertEquals(ParseResult.Ok(Command.SwitchMode(6)), CommandParser.parse(":lyrics"))
+        assertEquals(ParseResult.Ok(Command.SwitchMode(6)), CommandParser.parse(":6"))
+    }
+
+    @Test
+    fun `lyrics offset parses signed values as relative and bare ones as absolute`() {
+        assertEquals(ParseResult.Ok(Command.LyricsOffset(100, relative = true)), CommandParser.parse(":lyrics offset +100"))
+        assertEquals(ParseResult.Ok(Command.LyricsOffset(-250, relative = true)), CommandParser.parse(":lyrics offset -250"))
+        assertEquals(ParseResult.Ok(Command.LyricsOffset(0, relative = false)), CommandParser.parse(":lyrics offset 0"))
+        assertEquals(ParseResult.Ok(Command.LyricsOffset(300, relative = false)), CommandParser.parse(":lyrics offset 300ms"))
+    }
+
+    @Test
+    fun `malformed lyrics commands are unknown`() {
+        assertTrue(CommandParser.parse(":lyrics offset") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":lyrics offset +abc") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":lyrics karaoke") is ParseResult.Unknown)
+    }
 }
