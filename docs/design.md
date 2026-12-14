@@ -587,16 +587,80 @@ L/R + `rms`) e `waveform` (30s) lado a lado; `output` (cadeia
 
 ### 6.8 `stats`
 
-Mockup: [`08-stats.png`](design/08-stats.png). Resolve o segundo gap de
-`docs/roadmap.md`. Seletor de período (`week`/
-`month`/`2026` selecionado/`all`). Mapa de calor semanal (~26 semanas,
-estilo contribution graph, intensidade em gradiente `deep → accent`) com
-rótulos de mês. Totais (`time`, `streak`+melhor sequência, `plays`,
-`new` faixas). Top artistas (barra horizontal proporcional). Distribuição
-por hora do dia (`0h`–`23h`).
+Mockup: [`08-stats.png`](design/08-stats.png) (vale a linha de status
+atual, seção 4, não a do PNG). Resolve o segundo gap de
+`docs/roadmap.md`. Abre com o `8` da linha de status (que fica entre o `6`
+e o `c` e entra no swipe ← →), `:8` ou `:stats`. Ao entrar, o eco resume
+o dia: `: 31 plays today · 2h14 · streak 6d`.
 
-**Histórico de escuta** (base do `stats`, já gravado; a tela ainda não
-existe). Local e privado: fica no banco do `ishell-core` no aparelho, nada
+De cima para baixo, como no mockup:
+
+- **Período**: `week` (últimos 7 dias locais, hoje incluído), `month`
+  (últimos 30), `<ano>` (o ano civil atual; o rótulo é o próprio ano e
+  vira sozinho na virada) e `all` (todo o histórico). O ativo tem borda
+  `accent` de 2dp sobre um leve tom de `accent`; o padrão é o ano. Tocar
+  ecoa `: stats month` etc. O período muda `totals`, `top` e `by hour` —
+  não o mapa de calor — e fica guardado na sessão (rotação e morte do
+  processo), não no `config.toml`.
+- **`listening · last 26 weeks`** (borda `accent`): 7 linhas (dias) × 26
+  colunas (semanas; 52 em paisagem), a coluna da direita é a semana atual,
+  o primeiro dia da semana segue o locale do aparelho e os dias futuros
+  da semana atual ficam vazios. Não muda com o período. A cor vem do
+  tempo ouvido no dia (`listening_ms`, tempo bruto): `surface` sem nada,
+  e 4 níveis relativos ao maior dia da janela visível (cada um, um quarto
+  dele) — `deepDark`, `deep`, a mistura `deep`/`accent` e `accent`. Os
+  meses aparecem embaixo, um sim um não contando do atual para trás (`jun
+  aug oct dec`), no dia 1º de cada um. Tocar num dia ecoa
+  `: 12 dez · 1h40 · 23 plays`.
+- **`totals`**: `time` (tempo bruto do período: `412h`; abaixo de 1h,
+  `42m`), `plays` (só os que contam), `streak` (`6d · best 41`, sempre
+  da história inteira, independe do período) e `new` (`1104 tracks`:
+  gravações cujo primeiro play contado caiu no período).
+- **`top artists`**: 5 linhas, barra relativa à primeira, a primeira em
+  `accent` e as outras em `deep` sobre trilho `surface`; a contagem em
+  `dim`. Tocar no título alterna `artists → albums → tracks` (só o texto
+  do título muda) e ecoa `: stats top albums`. Tocar numa linha abre o
+  artista ou o álbum na library (uma faixa abre o álbum dela com a faixa
+  focada) e ecoa `: 4`. Plays de arquivos que saíram da biblioteca
+  aparecem pelos tags gravados no play, mas não abrem nada: ecoam
+  `: arquivo não está mais na biblioteca` em `warn`.
+- **`by hour`**: 24 barras de plays contados por hora local de início
+  (`0h 6h 12h 18h 23h` embaixo), em `deep`, com as horas do nível mais
+  alto (acima de ¾ da maior) em `accent`; hora sem play é um traço `surface`.
+  Tocar numa barra ecoa `: 22h · 41 plays · 2h10`.
+
+**Paisagem**: o padrão dos outros modos — os períodos e o mapa de 52
+semanas em cima, com a largura toda, e embaixo duas colunas, `totals` +
+`top` | `by hour` (este estica até a altura da coluna ao lado). Num
+celular deitado o conjunto passa da altura da tela e a área rola.
+
+**Estados**: sem histórico, os painéis aparecem vazios no mesmo layout
+e o eco diz `: toque play — o histórico começa aqui`. Com `history = off`
+mostra o que já existe e o eco avisa, em `warn`,
+`: histórico desligado · :set history on`. O fundo é o de qualquer modo
+(`wallpaper` do config); com `none`, liso.
+
+**Dados**: as consultas do core (`summary`, `new_recordings`,
+`listening_streak`, `plays_by_day`, `plays_by_hour`, `top_*`) rodam fora
+da main thread, só com o modo na tela: ao entrar, ao trocar de período e
+quando um play é gravado com o modo aberto. Uma troca rápida de período
+cancela a carga anterior. O offset UTC do aparelho é lido uma vez por
+carga e vai para todas as consultas dela (intervalos, mapa, horas,
+sequência, hoje), para todas concordarem sobre onde um dia começa.
+
+**Comandos** (toque e comando digitado ecoam o mesmo texto):
+
+| Comando | Efeito |
+|---|---|
+| `:8`, `:stats` | abre o modo `8` |
+| `:stats week` / `month` / `year` / `all` | abre o modo `8` nesse período |
+| `:stats top artists` / `albums` / `tracks` | abre o modo `8` com esse `top` |
+
+Erros em `err`: `E474: Invalid argument: stats fortnight` (período ou
+`top` desconhecido, argumento a mais) e `E471: Argument required: stats
+top`.
+
+**Histórico de escuta** (base do `stats`). Local e privado: fica no banco do `ishell-core` no aparelho, nada
 sai dele. O core guarda cada evento bruto e decide na leitura se ele
 conta:
 
@@ -628,10 +692,11 @@ conta:
   `stopped` com o `played_ms` e a hora do checkpoint, e o arquivo é
   apagado. Com `history = off` não há checkpoint, e um pendente é
   descartado.
-- **Onde aparece hoje**: preview da library (`plays 9 · last 2d`;
-  `plays 0 · nunca` sem play contado — seção 6.4) e painel `track` do
-  player (`1 / 14 · plays 14` — seção 6.2). As duas contam só plays
-  que contam e se atualizam ao terminar um play, sem reabrir a tela.
+- **Onde aparece**: o próprio modo `8` (acima), o preview da library
+  (`plays 9 · last 2d`; `plays 0 · nunca` sem play contado — seção 6.4)
+  e o painel `track` do player (`1 / 14 · plays 14` — seção 6.2). Todos
+  contam só plays que contam e se atualizam ao terminar um play, sem
+  reabrir a tela.
 
 ### 6.9 `config` (`C`, scratchpad)
 
