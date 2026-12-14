@@ -110,6 +110,13 @@ class CommandParserTest {
     }
 
     @Test
+    fun `history clear is its own command, anything else after history is unknown`() {
+        assertEquals(ParseResult.Ok(Command.ClearHistory), CommandParser.parse(":history clear"))
+        assertTrue(CommandParser.parse(":history") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":history clear all") is ParseResult.Unknown)
+    }
+
+    @Test
     fun `malformed set is unknown`() {
         assertTrue(CommandParser.parse(":set") is ParseResult.Unknown)
         assertTrue(CommandParser.parse(":set =14") is ParseResult.Unknown)
