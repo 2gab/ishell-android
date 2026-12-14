@@ -25,11 +25,13 @@ import java.nio.ByteBuffer
  * (docs/design.md §7) and publishes bars to [VisualizerDisplay], at a fixed
  * ~30fps.
  *
- * The poll loop only runs while [setPlaying] is `true` **and** something is
+ * The poll loop only runs while [setPlaying] is `true`, something is
  * actually observing [VisualizerDisplay.bars] ([VisualizerDisplay.hasObservers])
- * — e.g. not with the screen off — so no FFT work happens when nobody can
- * see it (ADR 0005). The sink itself short-circuits on the same
- * `hasObservers` check, so PCM isn't even decoded while nobody is watching.
+ * — e.g. not with the screen off — **and** `viz` isn't `off`
+ * ([VisualizerDisplay.enabled]), so no FFT work happens when nobody can see
+ * it (ADR 0005); [VisualizerGate] owns that decision. The sink itself
+ * short-circuits on [VisualizerDisplay.isCapturing], so PCM isn't even
+ * decoded then, and stopping drops the buffered PCM window.
  *
  * ## Latency compensation (docs/design.md §7)
  *
@@ -84,13 +86,20 @@ class VisualizerPipeline(
     private var loopJob: Job? = null
     private val coordinatorJob: Job
 
+    private val gate = VisualizerGate(
+        object : VisualizerCapture {
+            override fun start() = startLoop()
+            override fun stop() = stopLoop()
+        },
+    )
+
     init {
         Log.i(TAG, "output latency estimate: ${outputLatencyMs}ms (AudioManager.PROPERTY_OUTPUT_LATENCY)")
         coordinatorJob = scope.launch {
-            combine(isPlaying, VisualizerDisplay.subscriberCount) { playing, subscribers ->
-                playing && subscribers > 0
-            }.distinctUntilChanged().collect { shouldRun ->
-                if (shouldRun) startLoop() else stopLoop()
+            combine(isPlaying, VisualizerDisplay.subscriberCount, VisualizerDisplay.enabled) { playing, subscribers, enabled ->
+                Triple(playing, subscribers, enabled)
+            }.distinctUntilChanged().collect { (playing, subscribers, enabled) ->
+                gate.update(playing = playing, subscribers = subscribers, enabled = enabled)
             }
         }
     }
@@ -106,7 +115,7 @@ class VisualizerPipeline(
             override fun handleBuffer(buffer: ByteBuffer) {
                 // Skip decoding entirely while nobody is watching the visualizer -- this
                 // runs on an internal ExoPlayer thread, so it must stay cheap either way.
-                if (!VisualizerDisplay.hasObservers) return
+                if (!VisualizerDisplay.isCapturing) return
                 val mono = PcmDecoder.extractMonoSamples(buffer, sinkEncoding, sinkChannelCount)
                 if (mono.isNotEmpty()) ring.write(mono)
             }
@@ -150,6 +159,7 @@ class VisualizerPipeline(
         loopJob?.cancel()
         loopJob = null
         pendingDisplay.clear()
+        ring.clear()
         VisualizerDisplay.clear()
     }
 

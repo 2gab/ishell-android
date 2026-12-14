@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * `collectAsStateWithLifecycle` in `VisualizerCanvas`; plain `collectAsState`
  * would keep a subscriber active even with the screen off, defeating this).
  *
+ * [enabled] is mode `C`'s `viz = off`: it stops the pipeline even if some
+ * pane still subscribes (see [VisualizerGate]).
+ *
  * [requestedBarCount] is the other direction: the UI reports how many bars
  * its pane's current width can actually show (docs/design.md §7 — band count
  * follows the pane, not a fixed constant), and [VisualizerPipeline] reads it
@@ -34,6 +37,18 @@ object VisualizerDisplay {
 
     val subscriberCount: StateFlow<Int> = _bars.subscriptionCount
     val hasObservers: Boolean get() = subscriberCount.value > 0
+
+    private val _enabled = MutableStateFlow(true)
+
+    /** `false` while mode `C`'s `viz` is `off`: no capture, no FFT, whatever the UI observes. */
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    /** Whether PCM is worth decoding right now: enabled and someone is looking. */
+    val isCapturing: Boolean get() = _enabled.value && hasObservers
+
+    fun setEnabled(enabled: Boolean) {
+        _enabled.value = enabled
+    }
 
     fun publish(values: FloatArray) {
         _bars.value = values
