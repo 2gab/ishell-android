@@ -129,7 +129,11 @@ mockups):
    swipe, tap, long-press — ex. `: next ← swipe on cover`, `: lyrics
    offset +100 → +120 ms · tap a line: seek`); ativada por um swipe ↑ ou
    por tocar na própria linha, vira um campo de entrada `:` para digitar
-   comandos (ex. `: set viz=mirror`). A tríade continua sendo
+   comandos (ex. `: set viz=mirror`), já com foco e teclado. Qualquer
+   gesto ou toque fora dela que produza um eco (um picker confirmado, um
+   botão) fecha a entrada aberta e mostra o eco, como sair da linha de
+   comando do vim; ecos de trabalho em segundo plano (scan, reprodução)
+   não fecham uma entrada em uso e aparecem quando ela fecha. A tríade continua sendo
    status/comando/eco como três **papéis**, só que comando e eco
    compartilham a mesma linha em vez de ocupar uma cada.
 
