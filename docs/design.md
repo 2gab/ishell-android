@@ -606,12 +606,13 @@ De cima para baixo, como no mockup:
   colunas (semanas; 52 em paisagem), a coluna da direita é a semana atual,
   o primeiro dia da semana segue o locale do aparelho e os dias futuros
   da semana atual ficam vazios. Não muda com o período. A cor vem do
-  tempo ouvido no dia (`listening_ms`, tempo bruto): `surface` sem nada,
-  e 4 níveis relativos ao maior dia da janela visível (cada um, um quarto
-  dele) — `deepDark`, `deep`, a mistura `deep`/`accent` e `accent`. Os
+  tempo ouvido no dia (`listening_ms`, tempo bruto), com as cores do
+  mockup: `surface` sem nada, e 3 níveis relativos ao maior dia da janela
+  visível (cada um, um terço dele) — `deepDark`, `deep` e `accent`. Os
   meses aparecem embaixo, um sim um não contando do atual para trás (`jun
-  aug oct dec`), no dia 1º de cada um. Tocar num dia ecoa
-  `: 12 dez · 1h40 · 23 plays`.
+  ago out dez` em pt-BR), no dia 1º de cada um. Tocar num dia ecoa
+  `: 12 dez · 1h40 · 23 plays`. Os nomes dos meses, no eixo e no eco,
+  seguem o locale do aparelho (abreviados, minúsculos, sem ponto).
 - **`totals`**: `time` (tempo bruto do período: `412h`; abaixo de 1h,
   `42m`), `plays` (só os que contam), `streak` (`6d · best 41`, sempre
   da história inteira, independe do período) e `new` (`1104 tracks`:
@@ -626,7 +627,7 @@ De cima para baixo, como no mockup:
   `: arquivo não está mais na biblioteca` em `warn`.
 - **`by hour`**: 24 barras de plays contados por hora local de início
   (`0h 6h 12h 18h 23h` embaixo), em `deep`, com as horas do nível mais
-  alto (acima de ¾ da maior) em `accent`; hora sem play é um traço `surface`.
+  alto (acima de ⅔ da maior) em `accent`; hora sem play é um traço `surface`.
   Tocar numa barra ecoa `: 22h · 41 plays · 2h10`.
 
 **Paisagem**: o padrão dos outros modos — os períodos e o mapa de 52
@@ -637,7 +638,7 @@ celular deitado o conjunto passa da altura da tela e a área rola.
 **Estados**: sem histórico, os painéis aparecem vazios no mesmo layout
 e o eco diz `: toque play — o histórico começa aqui`. Com `history = off`
 mostra o que já existe e o eco avisa, em `warn`,
-`: histórico desligado · :set history on`. O fundo é o de qualquer modo
+`: histórico desligado · :set history=on`. O fundo é o de qualquer modo
 (`wallpaper` do config); com `none`, liso.
 
 **Dados**: as consultas do core (`summary`, `new_recordings`,
