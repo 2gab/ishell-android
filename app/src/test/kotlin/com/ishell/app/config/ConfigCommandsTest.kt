@@ -33,7 +33,7 @@ class ConfigCommandsTest {
             Triple("panes", "95%", ": set panes=95"),
             Triple("autosave", "off", ": set autosave=off"),
             Triple("autosave", "true", ": set autosave=on"),
-            Triple("intervalo", "60s", ": set intervalo=60"),
+            Triple("autosave_interval", "60s", ": set autosave_interval=60"),
         )
         cases.forEach { (key, value, expected) ->
             val echo = commands.set(key, value)
@@ -64,8 +64,8 @@ class ConfigCommandsTest {
             "panes" to "82",
             "panes" to "55",
             "autosave" to "maybe",
-            "intervalo" to "130",
-            "intervalo" to "15",
+            "autosave_interval" to "130",
+            "autosave_interval" to "15",
             "theme" to "dracula",
             "viz" to "sparkles",
         ).forEach { (key, value) ->

@@ -3,6 +3,7 @@
 package com.ishell.app.config
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,7 +42,7 @@ class ConfigCodecTest {
 
             [playlist]
             autosave = true
-            intervalo = 30
+            autosave_interval = 30
 
             """.trimIndent(),
             TomlWriter.write(ConfigCodec.encode(IshellConfig())),
@@ -91,7 +92,7 @@ class ConfigCodecTest {
 
                 [playlist]
                 autosave = "yes"
-                intervalo = 45
+                autosave_interval = 45
                 """.trimIndent(),
             ),
         )
@@ -127,5 +128,47 @@ class ConfigCodecTest {
         val base = TomlParser.parse("[look]\nfont = 12\n")
         assertTrue(ConfigCodec.decode(base).warnings.isEmpty())
         assertEquals(TomlValue.Integer(1), ConfigCodec.encode(IshellConfig(), base)[TomlDocument.ROOT, "schema_version"])
+    }
+
+    // --- `intervalo` → `autosave_interval` ---------------------------------
+
+    @Test
+    fun `legacy intervalo is read as autosave_interval and flagged for rewrite`() {
+        val decoded = ConfigCodec.decode(TomlParser.parse("[playlist]\nautosave = false\nintervalo = 60\n"))
+        assertEquals(IshellConfig(autosave = false, autosaveIntervalS = 60), decoded.config)
+        assertTrue(decoded.migrated)
+        assertTrue(decoded.warnings.isEmpty())
+    }
+
+    @Test
+    fun `encode writes autosave_interval and drops intervalo, keeping the other keys`() {
+        val base = TomlParser.parse("[playlist]\nintervalo = 60\nfuture = \"x\"\n")
+        val encoded = ConfigCodec.encode(ConfigCodec.decode(base).config, base)
+        assertEquals(TomlValue.Integer(60), encoded["playlist", "autosave_interval"])
+        assertEquals(null, encoded["playlist", "intervalo"])
+        assertEquals(TomlValue.Str("x"), encoded["playlist", "future"])
+        assertFalse(TomlWriter.write(encoded).contains("intervalo"))
+        assertFalse("the rewritten file needs no further migration", ConfigCodec.decode(encoded).migrated)
+    }
+
+    @Test
+    fun `when both names are present the new one wins`() {
+        val decoded = ConfigCodec.decode(TomlParser.parse("[playlist]\nintervalo = 60\nautosave_interval = 90\n"))
+        assertEquals(90, decoded.config.autosaveIntervalS)
+        assertTrue(decoded.migrated)
+    }
+
+    @Test
+    fun `an invalid legacy intervalo falls back to the default with a warning, and is still dropped`() {
+        val base = TomlParser.parse("[playlist]\nintervalo = 45\n")
+        val decoded = ConfigCodec.decode(base)
+        assertEquals(30, decoded.config.autosaveIntervalS)
+        assertEquals(listOf("playlist.intervalo inválido, usando 30"), decoded.warnings)
+        assertEquals(null, ConfigCodec.encode(decoded.config, base)["playlist", "intervalo"])
+    }
+
+    @Test
+    fun `a file with only the new name is not flagged`() {
+        assertFalse(ConfigCodec.decode(TomlParser.parse("[playlist]\nautosave_interval = 60\n")).migrated)
     }
 }

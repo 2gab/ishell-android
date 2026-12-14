@@ -64,7 +64,7 @@ data class IshellConfig(
         /** `panes`: 60–100%, in steps of 5. */
         val PANES = StepRange(min = 60, max = 100, step = 5, default = 80)
 
-        /** `intervalo` (autosave): 10–120s, in steps of 10. */
+        /** `autosave_interval`: 10–120s, in steps of 10. */
         val AUTOSAVE_INTERVAL = StepRange(min = 10, max = 120, step = 10, default = 30)
     }
 }

@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
 
 private const val FORCE_WINDOW_MS = 5_000L
 
-/** Default for how long a dirty worktree sits untouched before autosave groups it into one commit (docs/design.md §6.3 item 5) — config key `[playlist] intervalo`. */
+/** Default for how long a dirty worktree sits untouched before autosave groups it into one commit (docs/design.md §6.3 item 5) — config key `[playlist] autosave_interval`. */
 private const val DEFAULT_AUTOSAVE_DEBOUNCE_MS = 30_000L
 
 /**
@@ -107,7 +107,7 @@ class QueueController(
     private val logWarn: (String) -> Unit = {},
     /** The autosave preference (docs/design.md §6.3 item 5) — [PlaylistSettings.autosaveEnabled] in production, a plain lambda here so it's fakeable in a JVM unit test. */
     private val autosaveEnabled: () -> Boolean = { true },
-    /** The autosave debounce — [PlaylistSettings.autosaveDelayMs] in production; read each time a timer starts, so a new `intervalo` applies from the next edit on. */
+    /** The autosave debounce — [PlaylistSettings.autosaveDelayMs] in production; read each time a timer starts, so a new `autosave_interval` applies from the next edit on. */
     private val autosaveDelayMs: () -> Long = { DEFAULT_AUTOSAVE_DEBOUNCE_MS },
     /** Hosts the autosave debounce timer (see [scheduleAutosave]) — pass the owning `ViewModel`'s `viewModelScope` in production so the timer dies with it; a test passes its own `TestScope` to drive the delay with virtual time. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),

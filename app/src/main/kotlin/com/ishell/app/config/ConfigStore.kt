@@ -116,6 +116,9 @@ class ConfigStore private constructor(
          *
          * - Missing file: defaults (passed through [firstRun], for migrating
          *   older settings), written out right away.
+         * - A key renamed since ([ConfigOptions.renamed], e.g. `intervalo` →
+         *   `autosave_interval`): its value is read and the file rewritten at
+         *   once with the new name only.
          * - Unreadable/corrupt file: copied aside to `config.toml.corrupt`,
          *   defaults used, a warning in [loadWarnings]; the file is only
          *   overwritten on the first change. Never throws.
@@ -150,7 +153,11 @@ class ConfigStore private constructor(
                 )
             }
             val decoded = ConfigCodec.decode(document)
-            return ConfigStore(file, scope, ioDispatcher, writeFile, decoded.config, document, SaveState.Saved, decoded.warnings, writeOnOpen = false)
+            // A renamed key is migrated on disk right away, not only on the next change.
+            return ConfigStore(
+                file, scope, ioDispatcher, writeFile, decoded.config, document, SaveState.Saved, decoded.warnings,
+                writeOnOpen = decoded.migrated,
+            )
         }
 
         /** Temp file in the same directory + `fsync` + atomic rename over [target]. */

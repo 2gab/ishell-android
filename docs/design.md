@@ -334,7 +334,7 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   mostra `no changes vs itself`.
 - **Salvamento automático por padrão**: com uma playlist ativa e o worktree
   sujo, o commit acontece sozinho, agrupando as mudanças — dispara após o
-  `intervalo` do modo `C` (30s por padrão) sem novas edições, ao sair do modo `3`, ao trocar de playlist (antes do
+  `autosave_interval` do modo `C` (30s por padrão) sem novas edições, ao sair do modo `3`, ao trocar de playlist (antes do
   checkout) e quando o app vai para segundo plano; mensagem no formato
   automático do próprio core (`+N -M`). Uma rajada de edições gera um único
   commit; uma mudança que não deixa saldo (ex. adicionar e remover a mesma
@@ -448,7 +448,7 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
 | `[playlist]` | `autosave` | `on` / `off` | `on` |
-| `[playlist]` | `intervalo` | 10–120s (passo 10), espera do autosave | 30s |
+| `[playlist]` | `autosave_interval` | 10–120s (passo 10), espera do autosave | 30s |
 
 `theme` e `viz` aparecem na lista com o valor atual, mas nesta etapa tocar
 neles só ecoa `: theme=ishell · na C2` (e o mesmo para `viz`). `[sobre]`
@@ -470,7 +470,7 @@ mostra a versão do app e o hash curto do `ishell-core` embutido
   embutida, as duas mostram o mesmo placeholder.
 - `wallpaper`: atrás da área dos modos, nunca atrás da tríade.
 - `panes`: alfa do token `panel`; o resto do tema não muda.
-- `autosave`/`intervalo`: seção 6.3. O intervalo é lido a cada novo timer,
+- `autosave`/`autosave_interval`: seção 6.3. O intervalo é lido a cada novo timer,
   então uma mudança vale a partir da próxima edição.
 
 **Salvar na hora** (sem `:w`): toda mudança é aplicada na hora e gravada em
@@ -484,7 +484,7 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | Comando | Efeito |
 |---|---|
 | `:c`, `:config` | abre o modo `C` |
-| `:set chave=valor` | muda e grava; `panes`/`intervalo` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
+| `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
 | `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
 | `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |
 
@@ -514,7 +514,10 @@ mostra um aviso em `warn` na área de eco, guarda uma cópia em
 cabeçalho mostra `padrões` em `warn` até lá); nunca trava. Um valor
 inválido numa chave conhecida vira o padrão daquela chave, com aviso. Na
 primeira execução com `config.toml`, o `autosave` antigo (SharedPreferences)
-é migrado.
+é migrado. A chave `[playlist] intervalo`, nome usado antes de
+`autosave_interval`, é migrada ao abrir: o valor é lido, o arquivo é
+regravado na hora com `autosave_interval` e a chave antiga sai (se as duas
+existirem, vale `autosave_interval`).
 
 ## 7. Visualizador
 

@@ -53,8 +53,8 @@ import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 
-/** Keys are padded to this many columns so every `=` lines up (the font is monospaced), like a hand-aligned config.toml. */
-private const val KEY_COLUMNS = 11
+/** Keys are padded to this many columns so every `=` lines up (the font is monospaced), like a hand-aligned config.toml: the longest key plus one space. */
+private val KEY_COLUMNS = (ConfigOptions.all.map { it.key } + listOf("theme", "viz")).maxOf { it.length } + 1
 
 /**
  * Mode `C` (config, docs/design.md §6.9, mockup `c1-config.png`): the

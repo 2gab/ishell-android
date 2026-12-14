@@ -11,7 +11,8 @@ package com.ishell.app.config
 object ConfigCodec {
     const val SCHEMA_KEY = "schema_version"
 
-    data class Decoded(val config: IshellConfig, val warnings: List<String>)
+    /** [migrated]: the document used a renamed key ([ConfigOptions.renamed]), so it should be rewritten. */
+    data class Decoded(val config: IshellConfig, val warnings: List<String>, val migrated: Boolean = false)
 
     fun decode(document: TomlDocument): Decoded {
         val warnings = mutableListOf<String>()
@@ -27,6 +28,19 @@ object ConfigCodec {
         }
 
         var config = IshellConfig()
+        var migrated = false
+        ConfigOptions.renamed.forEach { (old, option) ->
+            val legacy = document[old.first, old.second] ?: return@forEach
+            migrated = true
+            // The current name wins when a file somehow has both.
+            if (document[option.section, option.key] != null) return@forEach
+            val applied = option.fromToml(config, legacy)
+            if (applied != null) {
+                config = applied
+            } else {
+                warnings += "${old.first}.${old.second} inválido, usando ${option.token(IshellConfig())}"
+            }
+        }
         ConfigOptions.all.forEach { option ->
             val value = document[option.section, option.key] ?: return@forEach
             val applied = option.fromToml(config, value)
@@ -36,7 +50,7 @@ object ConfigCodec {
                 warnings += "${option.section}.${option.key} inválido, usando ${option.token(IshellConfig())}"
             }
         }
-        return Decoded(config, warnings)
+        return Decoded(config, warnings, migrated)
     }
 
     /**
@@ -53,6 +67,7 @@ object ConfigCodec {
             document.addTable(table)
             base.table(table).forEach { (key, value) ->
                 if (table == TomlDocument.ROOT && key == SCHEMA_KEY) return@forEach
+                if ((table to key) in ConfigOptions.renamed) return@forEach
                 document[table, key] = value
             }
         }

@@ -139,4 +139,30 @@ class ConfigStoreTest {
         assertEquals("new", file.readText())
         assertFalse(File(temp.root, ConfigStore.FILE_NAME + ".tmp").exists())
     }
+
+    @Test
+    fun `opening a file with the legacy intervalo key rewrites it as autosave_interval at once`() = runTest {
+        file.writeText("schema_version = 1\n[playlist]\nautosave = true\nintervalo = 90\n[statusline]\nclock = true\n")
+
+        val store = open()
+        assertEquals(90, store.current.autosaveIntervalS)
+        runCurrent()
+
+        val text = file.readText()
+        assertFalse(text, text.contains("intervalo"))
+        val saved = TomlParser.parse(text)
+        assertEquals(TomlValue.Integer(90), saved["playlist", "autosave_interval"])
+        assertEquals(TomlValue.Bool(true), saved["statusline", "clock"])
+        assertEquals(SaveState.Saved, store.saveState.value)
+        assertTrue(store.loadWarnings.isEmpty())
+    }
+
+    @Test
+    fun `a file without legacy keys is not rewritten on open`() = runTest {
+        val original = "[playlist]\nautosave_interval = 90\n"
+        file.writeText(original)
+        open()
+        runCurrent()
+        assertEquals(original, file.readText())
+    }
 }
