@@ -12,6 +12,11 @@ delas é esta nota, conforme `CLAUDE.md`.
   `08-stats.png`, `09-config.png`: mockups de referência de cada modo,
   gerados num canvas de design — fonte da verdade visual para
   [`../design.md`](../design.md).
+- `c1-config.png`, `c2-config-theme.png`, `c3-config-viz.png`,
+  `c4-config-reset.png`: modo `C` (config) — tela, picker de tema, picker
+  do visualizador e confirmação de restaurar padrões. Usam fonte
+  substituta e a linha de status antiga; valem layout e cores
+  ([`../design.md`](../design.md), seção 6.9).
 - `brand/ishell_icon_1024.png`: logo com fundo (token `bg`).
 - `brand/ishell_mark_1024.png`: só a marca, fundo transparente.
 

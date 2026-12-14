@@ -120,10 +120,11 @@ seção 6](android.md#modos-unidade-de-organização-da-ui)):
 
 A linha de status só mostra os modos que existem na versão instalada — por
 isso [`07-monitor.png`](design/07-monitor.png) e
-[`08-stats.png`](design/08-stats.png) terminam em `8`. **`C` é
-scratchpad: só aparece na linha de status enquanto está aberto** — por
-isso só [`09-config.png`](design/09-config.png) o mostra; fechar o
-scratchpad tira `C` da lista, sem deixar uma posição fixa vazia. Um modo
+[`08-stats.png`](design/08-stats.png) terminam em `8`. **`C` vem sempre
+depois do último modo, como um `c` minúsculo** no mesmo estilo dos números
+(`dim`, mesmo espaçamento); aberto, vira `C CONFIG` como qualquer modo
+ativo (etapa C1, [`c1-config.png`](design/c1-config.png) — substitui a
+regra anterior de só aparecer enquanto aberto). Tocar no `c` roda `:c`. Um modo
 com novidade ganha um ponto de urgência em `warn` anexado ao número, visto
 em [`04-library.png`](design/04-library.png) e
 [`05-podcast.png`](design/05-podcast.png) como `5•` — o mesmo papel do
@@ -151,7 +152,9 @@ anúncio do TalkBack ("modo player") são idênticos aos do comando digitado.
   selecionado no modo atual.
 - **Arraste horizontal sobre a linha de status**: `←` vai ao próximo modo,
   `→` ao anterior, circulando só entre os modos implementados (do último
-  volta ao primeiro e vice-versa). Conta como arraste a partir de 56dp de
+  volta ao primeiro e vice-versa). O `c` fica fora desse ciclo: o arraste
+  nunca leva ao modo `C`, e a partir dele `←` vai ao `1` e `→` ao último
+  modo. Conta como arraste a partir de 56dp de
   distância, ou de 24dp num gesto rápido (≥800dp/s); abaixo disso é tratado
   como toque, para não trocar de modo por tremor do dedo.
 - **Onde NÃO vale**: o arraste só é reconhecido dentro da linha de status.
@@ -330,16 +333,15 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   road-trip`, `playlist created`). Selecionar a própria playlist atual
   mostra `no changes vs itself`.
 - **Salvamento automático por padrão**: com uma playlist ativa e o worktree
-  sujo, o commit acontece sozinho, agrupando as mudanças — dispara 30s após a
-  última edição, ao sair do modo `3`, ao trocar de playlist (antes do
+  sujo, o commit acontece sozinho, agrupando as mudanças — dispara após o
+  `intervalo` do modo `C` (30s por padrão) sem novas edições, ao sair do modo `3`, ao trocar de playlist (antes do
   checkout) e quando o app vai para segundo plano; mensagem no formato
   automático do próprio core (`+N -M`). Uma rajada de edições gera um único
   commit; uma mudança que não deixa saldo (ex. adicionar e remover a mesma
   faixa antes do commit) não gera commit algum. Tocar da library com a fila
   suja também commita primeiro e só então desvincula a playlist — sem o eco
   `E37`. `:w` manual e o bloqueio `E37`/`E32` continuam existindo como modo
-  opcional (`autosave=false`), lido de um local que o futuro modo `C`
-  (config, seção 6.9) deverá expor como opção editável.
+  opcional (`autosave = off` no modo `C`, seção 6.9).
 
 ### 6.4 `library`
 
@@ -415,19 +417,104 @@ por hora do dia (`0h`–`23h`).
 
 ### 6.9 `config` (`C`, scratchpad)
 
-Mockup: [`09-config.png`](design/09-config.png). Cabeçalho com caminho do arquivo (`~/.config/ishell/config.toml`) e atalho
-de edição raw (`[+]`). Painel `theme`: lista de temas, cada um renderizado
-como uma faixa de 8 swatches (os tokens centrais da seção 2); tema atual
-marcado com `●`; linha `+ import alacritty / kitty / base16 / wal`. Painel
-`look`: grupos de opção single-select — `layout` (`rice`/`tiles`),
-`wallpaper` (`mountains`/`image`/`none`), `density` (`comfortable`/
-`compact`), `viz` (`bars`/`blocks`/`mirror`/`wave` — ver seção 6.2 para
-`blocks`), `cover` (`pixel`/`ansi`/`full` — `full` é a capa real sem
-filtro, "pixel"/"ansi" são os filtros deliberados descritos em
-[`docs/android.md`, seção 6](android.md#6-design-traduzindo-a-estética-terminalricing-para-compose));
-linha de resumo de fonte/tamanho/opacidade de painel. Atalhos para
-sub-telas não detalhadas no mockup: `statusline`, `gestures`, `modes`,
-`playback`, `storage`.
+Mockups: [`c1-config.png`](design/c1-config.png) (tela),
+[`c4-config-reset.png`](design/c4-config-reset.png) (restaurar padrões);
+[`c2-config-theme.png`](design/c2-config-theme.png) e
+[`c3-config-viz.png`](design/c3-config-viz.png) são da etapa C2. Os PNGs
+usam fonte substituta e a linha de status antiga; vale o layout e as
+cores, e a linha de status como descrita na seção 4. O
+[`09-config.png`](design/09-config.png) original (painéis `theme`/`look`,
+`layout`, `ansi`, `image`, sub-telas) continua como direção de longo prazo,
+não como escopo da 1.0.
+
+Abre com `:c`, `:config` ou o `c` da linha de status. É uma lista no estilo
+de um `config.toml`: cabeçalho com o caminho do arquivo e o estado de
+gravação, e as seções `[look]`, `[playlist]` e `[sobre]` num painel com
+borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
+
+- **escolha** (`valor ›`): a linha inteira é tocável e abre um
+  `RofiPicker` com as opções, a atual marcada com `●` (sem campo de
+  filtro, então sem teclado);
+- **número**: `Stepper` `[−] valor [+]`, o lado no limite em `faint`;
+- **booleano**: `on`/`off` inline, o lado ativo em `accent`.
+
+| Seção | Chave | Valores | Padrão |
+|---|---|---|---|
+| `[look]` | `theme` | só `ishell` por enquanto (troca na C2) | `ishell` |
+| `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
+| `[look]` | `viz` | o estilo atual do visualizador (picker na C2) | `bars` |
+| `[look]` | `cover` | `pixel` / `full` | `pixel` |
+| `[look]` | `wallpaper` | `none` / `mountains` | `none` |
+| `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
+| `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
+| `[playlist]` | `autosave` | `on` / `off` | `on` |
+| `[playlist]` | `intervalo` | 10–120s (passo 10), espera do autosave | 30s |
+
+`theme` e `viz` aparecem na lista com o valor atual, mas nesta etapa tocar
+neles só ecoa `: theme=ishell · na C2` (e o mesmo para `viz`). `[sobre]`
+mostra a versão do app e o hash curto do `ishell-core` embutido
+(`BuildConfig`), e o botão `✕ restaurar padrões` em `err`.
+
+**O que cada chave faz no app inteiro:**
+
+- `density = compact`: linhas de lista com 36dp (44dp em `comfortable`) e
+  metade dos espaços entre/dentro dos painéis. Botões, `Stepper`, o `on`/`off`,
+  as linhas do `RofiPicker` e os números da linha de status mantêm área de
+  toque ≥44dp nas duas densidades; a tríade não encolhe.
+- `font`: todo texto do app escala proporcionalmente a partir dele (o que
+  foi desenhado em 12sp com `font = 13` vira ~15,7sp com `font = 17`).
+  Continua em sp, então a escala de fonte do sistema se soma a isso.
+- `cover`: todos os lugares que mostram capa (home, player, library,
+  preview da fila, cabeçalho do `+ adicionar a…`). `pixel` é o filtro de
+  16×16; `full` é a arte sem filtro, recortada ao centro. Sem arte
+  embutida, as duas mostram o mesmo placeholder.
+- `wallpaper`: atrás da área dos modos, nunca atrás da tríade.
+- `panes`: alfa do token `panel`; o resto do tema não muda.
+- `autosave`/`intervalo`: seção 6.3. O intervalo é lido a cada novo timer,
+  então uma mudança vale a partir da próxima edição.
+
+**Salvar na hora** (sem `:w`): toda mudança é aplicada na hora e gravada em
+seguida; o cabeçalho mostra `salvo` em `ok`, ou `erro ao salvar` em `err`
+se a escrita falhar (a mudança continua valendo até fechar o app, e a
+próxima mudança tenta gravar de novo). Cada mudança ecoa o comando
+equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
+
+**Comandos** (o toque e o comando digitado ecoam o mesmo texto):
+
+| Comando | Efeito |
+|---|---|
+| `:c`, `:config` | abre o modo `C` |
+| `:set chave=valor` | muda e grava; `panes`/`intervalo` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
+| `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
+| `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |
+
+Erros em `err` na área de eco, no estilo do vim: `E518: Unknown option:
+chave` e `E474: Invalid argument: chave=valor` (valor fora da lista, fora
+do intervalo ou fora do passo, ex. `panes=82`).
+
+**Restaurar padrões** ([`c4-config-reset.png`](design/c4-config-reset.png)):
+dois toques. O primeiro (o botão, ou `:set all&`) abre a confirmação já
+armada, com `playlists, histórico e biblioteca não são apagados`; o segundo
+(`✕ toque de novo para restaurar` ou `↵ restaurar`) restaura. Volta ao
+padrão só o que está no `config.toml` — playlists, histórico de commits e
+biblioteca vivem no banco do `ishell-core` e não são tocados; chaves que o
+app não conhece também são mantidas no arquivo.
+
+**Onde e como o config é salvo**: `config.toml` em `filesDir` do app
+(`/data/data/com.ishell.app/files/config.toml`, mostrado como
+`files/config.toml`), fora de armazenamento externo. Subconjunto simples de
+TOML (seções, `chave = "texto"`/inteiro/`true`/`false`, comentários `#`),
+sem dependência externa. `schema_version = 1` na raiz. A escrita é atômica
+(arquivo temporário no mesmo diretório, `fsync`, `rename` por cima). Chaves
+e seções desconhecidas são preservadas em toda gravação (comentários não).
+Um `schema_version` maior que o do app é lido no que dá, com aviso, e nunca
+rebaixado. Arquivo ilegível ou corrompido: o app abre com os padrões,
+mostra um aviso em `warn` na área de eco, guarda uma cópia em
+`config.toml.corrupt` e só sobrescreve o arquivo na primeira mudança (o
+cabeçalho mostra `padrões` em `warn` até lá); nunca trava. Um valor
+inválido numa chave conhecida vira o padrão daquela chave, com aviso. Na
+primeira execução com `config.toml`, o `autosave` antigo (SharedPreferences)
+é migrado.
 
 ## 7. Visualizador
 
@@ -451,7 +538,9 @@ Estilo `cava`:
 ## 8. Densidade e acessibilidade
 
 - **Densidade**: `comfortable` padrão (texto 13sp, linhas ≥44dp), `compact`
-  opcional ([ADR 0005](adr/0005-defaults.md)).
+  opcional (linhas de lista 36dp, espaços pela metade) — ambos escolhidos no
+  modo `C` (seção 6.9), assim como o tamanho base da fonte
+  ([ADR 0005](adr/0005-defaults.md)).
 - **Alvos de toque**: ≥48dp sempre, mesmo quando a linha visual em modo
   `compact` é menor que isso — a área de toque extrapola a altura visível
   da linha.
