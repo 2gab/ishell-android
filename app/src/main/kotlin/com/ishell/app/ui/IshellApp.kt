@@ -143,17 +143,17 @@ fun IshellApp(
         LaunchedEffect(configStore) {
             if (!configWarningShown) {
                 configStore.loadWarnings.firstOrNull()?.let { warning ->
-                    triadState.applyEcho(Echo(warning, warning, isWarn = true))
+                    triadState.postEcho(Echo(warning, warning, isWarn = true))
                 }
                 configWarningShown = true
             }
         }
         LaunchedEffect(libraryViewModel) {
-            libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
+            libraryViewModel.scanEcho.collect { echo -> triadState.postEcho(echo) }
         }
         LaunchedEffect(playerViewModel) {
             playerViewModel.playbackEcho.collect { echo ->
-                triadState.applyEcho(echo)
+                triadState.postEcho(echo)
                 // Every playbackEcho follows a QueueController mutation (docs/design.md §6.3) --
                 // :branch/:co/:rename/:delete/:w all change playlists()/log(), which
                 // PlaylistViewModel otherwise only reads once at startup.
@@ -161,7 +161,7 @@ fun IshellApp(
             }
         }
         LaunchedEffect(playlistViewModel) {
-            playlistViewModel.playlistEcho.collect { echo -> triadState.applyEcho(echo) }
+            playlistViewModel.playlistEcho.collect { echo -> triadState.postEcho(echo) }
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
