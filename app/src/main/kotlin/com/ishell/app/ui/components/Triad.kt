@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.R
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
@@ -58,6 +57,7 @@ import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.truncateTitle
 import com.ishell.app.ui.theme.IshellFontFamily
+import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellTheme
 
 /** Default resting eco before anything has happened yet (docs/design.md §6.1, matches 01-ishell.png). */
@@ -155,7 +155,7 @@ private fun StatusLine(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = density.minLineHeightDp.dp)
+            .heightIn(min = IshellDensity.MIN_TOUCH_DP.dp)
             .onGloballyPositioned { lineLeftInRoot = it.positionInRoot().x }
             // Tap: the touched number's target is widened to >=44dp (the line itself is the
             // 44dp height in `comfortable`); overlaps resolve to the nearest number.
@@ -188,10 +188,13 @@ private fun StatusLine(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ModeRegistry.implemented.forEachIndexed { index, mode ->
+            // Implemented modes, then scratchpads (`c`, docs/design.md §6.9) in the same style
+            // and spacing; StatusLineNav's swipe still cycles through the implemented ones only.
+            ModeRegistry.statusLine.forEachIndexed { index, mode ->
                 if (index > 0) Spacer(Modifier.width(6.dp))
                 ModePill(
                     number = mode.number,
+                    token = mode.token,
                     label = mode.label,
                     isCurrent = mode.number == currentMode,
                     onSelect = { onSelectMode(mode.number) },
@@ -228,29 +231,29 @@ private fun StatusLine(
                 if (!isPlaying) {
                     BasicText(
                         text = " ‖",
-                        style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 }
                 trackTitle?.let {
                     BasicText(
                         text = " ${truncateTitle(it, 12)}",
-                        style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 }
             }
             BasicText(
                 text = " ${formatMs(positionMs)} $volumePercent%",
-                style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
     }
 }
 
 @Composable
-private fun ModePill(number: Int, label: String, isCurrent: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
+private fun ModePill(number: Int, token: String, label: String, isCurrent: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    val text = if (isCurrent) "$number ${label.uppercase()}" else "$number"
+    val text = if (isCurrent) "${token.uppercase()} ${label.uppercase()}" else token
     val background = if (isCurrent) tokens.accent else Color.Transparent
     val foreground = if (isCurrent) tokens.panelOpaque else tokens.dim
 
@@ -259,7 +262,7 @@ private fun ModePill(number: Int, label: String, isCurrent: Boolean, onSelect: (
             // Taps are hit-tested by the whole status line (wider target than the pill);
             // this is only the accessibility node, e.g. "modo 2, player".
             .clearAndSetSemantics {
-                contentDescription = "modo $number, $label"
+                contentDescription = "modo $token, $label"
                 role = Role.Button
                 selected = isCurrent
                 onClick { onSelect(); true }
@@ -283,7 +286,7 @@ private fun ModePill(number: Int, label: String, isCurrent: Boolean, onSelect: (
         }
         BasicText(
             text = text,
-            style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
@@ -296,7 +299,7 @@ private fun CommandEchoLine(triadState: TriadState, router: CommandRouter) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = density.minLineHeightDp.dp)
+            .heightIn(min = IshellDensity.MIN_TOUCH_DP.dp)
             .pointerInput(triadState) {
                 detectVerticalDragGestures { change, dragAmount ->
                     if (dragAmount < -8f && !triadState.isEditing) {
@@ -310,14 +313,14 @@ private fun CommandEchoLine(triadState: TriadState, router: CommandRouter) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (triadState.isEditing) {
-            BasicText(":", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            BasicText(":", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
             BasicTextField(
                 value = triadState.inputText,
                 onValueChange = { triadState.inputText = it },
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .semantics { contentDescription = "entrada de comando" },
-                textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 singleLine = true,
                 cursorBrush = SolidColor(tokens.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -338,7 +341,7 @@ private fun CommandEchoLine(triadState: TriadState, router: CommandRouter) {
                         else -> tokens.dim
                     },
                     fontFamily = IshellFontFamily,
-                    fontSize = density.bodyTextSp.sp,
+                    fontSize = density.textSp(),
                 ),
             )
         }

@@ -3,6 +3,8 @@
 package com.ishell.app
 
 import android.app.Application
+import com.ishell.app.config.ConfigStore
+import com.ishell.app.queue.PlaylistSettings
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -33,6 +35,19 @@ class IshellApplication : Application() {
     /** Shares the library's own connection (docs/design.md §6.3) — see `core-ffi::playlist`'s module doc. */
     private val playlistStoreDeferred: Deferred<IshellCore.PlaylistStore> by lazy {
         applicationScope.async(Dispatchers.IO) { library().openPlaylistStore() }
+    }
+
+    /**
+     * `config.toml` (mode `C`, docs/design.md §6.9) in [getFilesDir] — app-wide
+     * rather than in a ViewModel, since autosave (PlayerViewModel) and the
+     * theme (IshellApp) both read it and it must outlive any one screen.
+     */
+    val configStore: ConfigStore by lazy {
+        ConfigStore.open(
+            file = File(filesDir, ConfigStore.FILE_NAME),
+            scope = applicationScope,
+            firstRun = { defaults -> PlaylistSettings.migrateLegacy(this, defaults) },
+        )
     }
 
     override fun onCreate() {

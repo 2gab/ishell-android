@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerUiState
 import com.ishell.app.formatCodecSummary
@@ -124,13 +123,14 @@ fun PlayerMode(
     vizStyle: VizStyle = VizStyle.Bars,
     modifier: Modifier = Modifier,
 ) {
+    val density = IshellTheme.density
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth > maxHeight
         // Extra top clearance for the same reason IshellHomeMode has it: a
         // pane's label straddles its own top border by -9dp, so the first
         // pane in the mode needs more than a plain 8dp gutter above it or
         // the label pokes into the status bar inset (visual review item 4).
-        val outerPadding = Modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)
+        val outerPadding = Modifier.padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp))
 
         if (isWide) {
             Row(
@@ -170,7 +170,7 @@ fun PlayerMode(
 
             Column(
                 modifier = Modifier.fillMaxSize().then(outerPadding),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(density.space(16.dp)),
             ) {
                 CoverPane(
                     uiState = uiState,
@@ -282,7 +282,7 @@ private fun CoverPane(
                     style = TextStyle(
                         color = IshellTheme.tokens.faint,
                         fontFamily = IshellFontFamily,
-                        fontSize = (IshellTheme.density.bodyTextSp - 2).sp,
+                        fontSize = IshellTheme.density.textSp(-2),
                     ),
                 )
             }
@@ -372,7 +372,7 @@ private fun PlayerDetails(
     // could no longer afford once the volume `Stepper` made "mode" a real two-row pane.
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(density.space(8.dp)),
     ) {
         Pane(
             label = "track",
@@ -382,7 +382,7 @@ private fun PlayerDetails(
             Column {
                 BasicText(
                     text = uiState.currentTitle ?: "no track loaded",
-                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 5).sp),
+                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(5)),
                 )
                 MetaRow("artist", uiState.currentArtist ?: "—")
                 // No "plays" count here (unlike the mockup's "track 1/14 · plays 14"):
@@ -446,7 +446,7 @@ private fun PlayerDetails(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                     BasicText(
                         text = uiState.nextTitle ?: "—",
-                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 }
             }
@@ -539,7 +539,7 @@ private fun ClickableLabel(text: String, onClick: () -> Unit, contentDescription
     ) {
         BasicText(
             text = text,
-            style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
@@ -552,11 +552,11 @@ private fun MetaRow(label: String, value: String) {
         BasicText(
             text = label,
             modifier = Modifier.padding(end = 8.dp),
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
         BasicText(
             text = value,
-            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
@@ -566,8 +566,8 @@ private fun MetaRow(label: String, value: String) {
 private fun DualMetaRow(labelA: String, valueA: String, labelB: String, valueB: String) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    val labelStyle = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp)
-    val valueStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp)
+    val labelStyle = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp())
+    val valueStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp())
     Row(modifier = Modifier.padding(top = 2.dp)) {
         BasicText(text = labelA, modifier = Modifier.padding(end = 8.dp), style = labelStyle)
         BasicText(text = valueA, modifier = Modifier.padding(end = 16.dp), style = valueStyle)
@@ -598,7 +598,7 @@ private fun InteractiveProgressBar(positionMs: Long, durationMs: Long, onSeek: (
     }
 
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        BasicText(formatMs(positionMs), style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText(formatMs(positionMs), style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         Box(
             modifier = Modifier
                 .padding(horizontal = 8.dp)
@@ -625,7 +625,7 @@ private fun InteractiveProgressBar(positionMs: Long, durationMs: Long, onSeek: (
                 )
             }
         }
-        BasicText(formatMs(durationMs), style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText(formatMs(durationMs), style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
 }
 
@@ -645,7 +645,7 @@ private fun TransportButton(label: String, enabled: Boolean, onClick: () -> Unit
             style = TextStyle(
                 color = if (enabled) tokens.fg else tokens.dim,
                 fontFamily = IshellFontFamily,
-                fontSize = (density.bodyTextSp + 1).sp,
+                fontSize = density.textSp(1),
             ),
         )
     }

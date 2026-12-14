@@ -9,9 +9,11 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.ishell.app.R
+import com.ishell.app.config.IshellConfig
 
 private val LocalIshellTokens = staticCompositionLocalOf { IshellTokens.Ishell }
 private val LocalIshellDensity = staticCompositionLocalOf { IshellDensity.Comfortable }
+private val LocalCoverStyle = staticCompositionLocalOf { IshellConfig.Cover.Pixel }
 
 /** JetBrains Mono (OFL), packaged in res/font — see assets/licenses/jetbrains-mono/. */
 val IshellFontFamily = FontFamily(
@@ -32,17 +34,34 @@ object IshellTheme {
 
     val density: IshellDensity
         @Composable get() = LocalIshellDensity.current
+
+    /** `cover` (mode `C`): how every [com.ishell.app.ui.components.TrackCover] draws real artwork. */
+    val cover: IshellConfig.Cover
+        @Composable get() = LocalCoverStyle.current
+}
+
+/** [IshellTheme] driven by mode `C`'s settings: `panes` opacity, `density`, `font` and `cover`. */
+@Composable
+fun IshellTheme(config: IshellConfig, content: @Composable () -> Unit) {
+    IshellTheme(
+        tokens = IshellTokens.Ishell.withPaneOpacity(config.panesPercent),
+        density = IshellDensity(compact = config.density == IshellConfig.Density.Compact, fontSp = config.fontSp),
+        cover = config.cover,
+        content = content,
+    )
 }
 
 @Composable
 fun IshellTheme(
     tokens: IshellTokens = IshellTokens.Ishell,
     density: IshellDensity = IshellDensity.Comfortable,
+    cover: IshellConfig.Cover = IshellConfig.Cover.Pixel,
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(
         LocalIshellTokens provides tokens,
         LocalIshellDensity provides density,
+        LocalCoverStyle provides cover,
         content = content,
     )
 }

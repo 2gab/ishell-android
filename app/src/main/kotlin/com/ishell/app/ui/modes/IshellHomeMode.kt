@@ -12,14 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.components.PlayingIndicator
@@ -63,6 +61,7 @@ fun IshellHomeMode(
     vizStyle: VizStyle = VizStyle.Bars,
     onZoomViz: () -> Unit = {},
 ) {
+    val density = IshellTheme.density
     BoxWithConstraints(modifier = modifier) {
         val cavaHeight = (maxHeight * 0.25f).coerceAtLeast(CAVA_MIN_HEIGHT)
 
@@ -74,8 +73,8 @@ fun IshellHomeMode(
                 // border by -9dp (see Pane's KDoc) -- without it, the first
                 // pane's label would poke up into the status bar inset
                 // (visual review item 4).
-                .padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
+            verticalArrangement = Arrangement.spacedBy(density.space(16.dp)),
         ) {
             NowPlayingPane(
                 uiState = uiState,
@@ -149,7 +148,7 @@ private fun NowPlayingPane(
                 Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
                     BasicText(
                         text = uiState.currentTitle ?: "no track loaded",
-                        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 3).sp),
+                        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(3)),
                     )
                     if (hasTrack) {
                         MetaRow("artist", uiState.currentArtist ?: "—")
@@ -163,7 +162,7 @@ private fun NowPlayingPane(
                             modifier = Modifier
                                 .padding(top = 8.dp)
                                 .clickable { onOpenLibrary() },
-                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                         )
                     }
                 }
@@ -174,19 +173,23 @@ private fun NowPlayingPane(
     }
 }
 
+/** "artist " — the longest label plus one space. */
+private const val META_LABEL_COLUMNS = 7
+
 @Composable
 private fun MetaRow(label: String, value: String) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     Row(modifier = Modifier.padding(top = 2.dp)) {
+        // Padded in columns (the font is monospaced), not a fixed dp width, so the
+        // value column follows mode C's `font` instead of wrapping "artist" at 17sp.
         BasicText(
-            text = label,
-            modifier = Modifier.width(56.dp),
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            text = label.padEnd(META_LABEL_COLUMNS),
+            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
         BasicText(
             text = value,
-            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
@@ -205,16 +208,16 @@ private fun UpNextList(uiState: PlayerUiState) {
                 if (isCurrent) {
                     val playbackState = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused
                     PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
-                    BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 } else {
-                    BasicText("  ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    BasicText("  ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 }
                 BasicText(
                     text = title,
                     style = TextStyle(
                         color = if (isCurrent) tokens.accent else tokens.fg,
                         fontFamily = IshellFontFamily,
-                        fontSize = density.bodyTextSp.sp,
+                        fontSize = density.textSp(),
                     ),
                 )
             }
@@ -228,7 +231,7 @@ private fun UpNextList(uiState: PlayerUiState) {
             BasicText(
                 text = footer,
                 modifier = Modifier.padding(top = 4.dp),
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         }
     }

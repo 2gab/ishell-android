@@ -45,7 +45,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 
@@ -61,9 +60,16 @@ data class RofiPickerContext(
  * One footer chip (docs/design.md §5.1 review item 2): a bordered box with a
  * boxed [key] glyph (`"↵"`, `"esc"`) plus [word] next to it — `primary` (the
  * confirm/`↵` action) renders in `accent`, everything else (`esc`/cancel) in
- * `dim`.
+ * `dim`; `danger` (a destructive confirm, like mode `C`'s `↵ restaurar`)
+ * renders in `err` instead.
  */
-data class RofiPickerChip(val key: String, val word: String, val primary: Boolean = false, val onClick: () -> Unit)
+data class RofiPickerChip(
+    val key: String,
+    val word: String,
+    val primary: Boolean = false,
+    val danger: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * One row of a [RofiPickerEntryList]: [filterText] is what the picker's own
@@ -150,7 +156,7 @@ fun RofiPicker(
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
                     modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                    style = TextStyle(color = tokens.panelOpaque, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    style = TextStyle(color = tokens.panelOpaque, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 )
                 Box(
                     modifier = Modifier
@@ -182,7 +188,7 @@ fun RofiPicker(
                         BasicText(
                             text = "= $it",
                             modifier = Modifier.padding(top = if (chips.isNotEmpty()) 6.dp else 0.dp),
-                            style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                            style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
                         )
                     }
                 }
@@ -195,7 +201,11 @@ fun RofiPicker(
 private fun RofiPickerChipView(chip: RofiPickerChip) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    val color = if (chip.primary) tokens.accent else tokens.dim
+    val color = when {
+        chip.danger -> tokens.err
+        chip.primary -> tokens.accent
+        else -> tokens.dim
+    }
     Row(
         modifier = Modifier
             .border(1.dp, color)
@@ -207,11 +217,11 @@ private fun RofiPickerChipView(chip: RofiPickerChip) {
         BasicText(
             text = chip.key,
             modifier = Modifier.border(1.dp, color).padding(horizontal = 4.dp, vertical = 1.dp),
-            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
         )
         BasicText(
             text = " ${chip.word}",
-            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
@@ -227,7 +237,7 @@ private fun RofiPickerContextHeader(context: RofiPickerContext) {
                 text = context.title,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,
-                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
             context.detail?.let {
                 BasicText(
@@ -235,7 +245,7 @@ private fun RofiPickerContextHeader(context: RofiPickerContext) {
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 2.dp),
-                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
                 )
             }
         }
@@ -278,7 +288,7 @@ fun RofiPickerTextField(
     var fieldValue by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        BasicText("› ", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText("› ", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         Box(modifier = Modifier.weight(1f)) {
             // 4dp clearance from the "› " prefix (same gap Triad.kt's own command field uses) --
             // without it the cursor at position 0 sits flush against the prefix glyph, reading as
@@ -287,7 +297,7 @@ fun RofiPickerTextField(
                 BasicText(
                     placeholder,
                     modifier = Modifier.padding(start = 4.dp),
-                    style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 )
             }
             BasicTextField(
@@ -300,7 +310,7 @@ fun RofiPickerTextField(
                     .padding(start = 4.dp)
                     .focusRequester(focusRequester)
                     .semantics { this.contentDescription = contentDescription },
-                textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 singleLine = true,
                 cursorBrush = SolidColor(tokens.accent),
                 keyboardOptions = KeyboardOptions(imeAction = if (onSubmit != null) ImeAction.Done else ImeAction.Default),
@@ -338,13 +348,13 @@ fun RofiPickerRow(
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
             modifier = Modifier.weight(1f),
-            style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
         trailing?.let {
             BasicText(
                 text = it,
                 modifier = Modifier.padding(start = 8.dp),
-                style = TextStyle(color = if (selected) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = if (selected) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
     }
@@ -367,7 +377,7 @@ fun RofiPickerEntryList(entries: List<RofiPickerEntry>, modifier: Modifier = Mod
     val density = IshellTheme.density
     Column(modifier = modifier) {
         if (entries.isEmpty()) {
-            BasicText("nada encontrado", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            BasicText("nada encontrado", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         } else {
             entries.forEachIndexed { index, entry ->
                 val selected = index == 0

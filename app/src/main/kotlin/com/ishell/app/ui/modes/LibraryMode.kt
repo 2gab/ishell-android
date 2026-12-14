@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.library.LibraryLevel
 import com.ishell.app.library.LibraryUiState
 import com.ishell.app.library.ScanState
@@ -92,7 +91,7 @@ private fun PermissionEmptyState(onRequestPermission: () -> Unit, modifier: Modi
         Column {
             BasicText(
                 text = "sem permissão para ler sua música",
-                style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
             BasicText(
                 text = "[ conceder permissão ]",
@@ -100,7 +99,7 @@ private fun PermissionEmptyState(onRequestPermission: () -> Unit, modifier: Modi
                     .padding(top = 12.dp)
                     .combinedClickable(onClick = onRequestPermission)
                     .semantics { contentDescription = "conceder permissão de áudio" },
-                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
     }
@@ -112,7 +111,7 @@ private fun ScanningEmptyState(scanState: ScanState.Scanning, modifier: Modifier
     val density = IshellTheme.density
     val text = if (scanState.total > 0) "scan ${scanState.scanned}/${scanState.total}" else "scan em andamento"
     Pane(label = "library", modifier = modifier.padding(16.dp), contentDescription = "library, $text") {
-        BasicText(text, style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText(text, style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
 }
 
@@ -126,11 +125,11 @@ private fun EmptyLibraryState(modifier: Modifier = Modifier) {
         contentDescription = "library vazia, use add-folder para adicionar uma pasta",
     ) {
         Column {
-            BasicText("library vazia", style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            BasicText("library vazia", style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()))
             BasicText(
                 text = "dica: : add-folder",
                 modifier = Modifier.padding(top = 8.dp),
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
     }
@@ -162,7 +161,7 @@ private fun BrowseLayout(
                     }
                 }
             }
-            .padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp),
+            .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
     ) {
         Breadcrumb(uiState.level)
 
@@ -194,7 +193,7 @@ private fun BrowseLayout(
         BasicText(
             text = "swipe → up a level · tap: open · hold: queue",
             modifier = Modifier.padding(top = 6.dp),
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
         )
     }
 }
@@ -268,9 +267,9 @@ private fun Breadcrumb(level: LibraryLevel) {
         is LibraryLevel.Tracks -> "~/music/" to "${level.artist}/${level.album ?: "unknown album"}"
     }
     Row(modifier = Modifier.semantics { contentDescription = "caminho $prefix$rest" }) {
-        BasicText(prefix, style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText(prefix, style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         if (rest.isNotEmpty()) {
-            BasicText(rest, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            BasicText(rest, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         }
     }
 }
@@ -403,30 +402,30 @@ private fun BrowseRow(
                 isCurrent -> {
                     val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
                     PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
-                    BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 }
                 hasPlayingDescendant -> {
                     BasicText(
                         "• ",
-                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 }
                 else -> {
-                    BasicText("  ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    BasicText("  ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 }
             }
             BasicText(
                 text = text,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,
-                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
         trailing?.let {
             BasicText(
                 text = it,
                 modifier = Modifier.padding(start = 8.dp),
-                style = TextStyle(color = if (selected) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = if (selected) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
     }
@@ -446,7 +445,7 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, 
         if (track == null) {
             BasicText(
                 text = "selecione uma faixa",
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         } else {
             val cover by produceState<ByteArray?>(initialValue = null, track.uri) { value = loadCover(track.uri) }
@@ -455,7 +454,7 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, 
                 BasicText(
                     text = track.title,
                     modifier = Modifier.padding(top = 12.dp),
-                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 )
                 PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
                 AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 8.dp))
@@ -478,14 +477,14 @@ private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, onOpenAddTo: () -
         if (track == null) {
             BasicText(
                 text = "selecione uma faixa",
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         } else {
             val cover by produceState<ByteArray?>(initialValue = null, track.uri) { value = loadCover(track.uri) }
             Row {
                 TrackCover(coverArt = cover, seed = track.id.hashCode(), modifier = Modifier.size(64.dp))
                 Column(modifier = Modifier.padding(start = 12.dp)) {
-                    BasicText(track.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    BasicText(track.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
                     PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
                     AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 4.dp))
                 }
@@ -505,7 +504,7 @@ private fun AddToChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .heightIn(min = 44.dp)
             .combinedClickable(onClick = onClick)
             .semantics { contentDescription = "adicionar a" },
-        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
     )
 }
 
@@ -522,7 +521,7 @@ private fun PreviewDetailLine(track: IshellCore.TrackRow, modifier: Modifier = M
         BasicText(
             text = timeAndCodec,
             modifier = modifier,
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
         )
     }
 }

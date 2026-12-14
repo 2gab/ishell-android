@@ -141,4 +141,34 @@ class StatusLineNavTest {
         assertFalse(echo.isError)
         assertEquals(router.dispatch(":2"), echo)
     }
+
+    @Test
+    fun `mode C is on the status line after the last mode but outside the swipe cycle`() {
+        assertEquals(listOf("1", "2", "3", "4", "c"), ModeRegistry.statusLine.map { it.token })
+        assertEquals(4, StatusLineNav.nextMode(3))
+        assertEquals("swipe from 4 wraps to 1, never into C", 1, StatusLineNav.nextMode(4))
+        assertEquals(4, StatusLineNav.previousMode(1))
+    }
+
+    @Test
+    fun `swiping from mode C goes back into the 1-4 cycle at its ends`() {
+        assertEquals(1, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = -200f, velocityX = 0f, density = 1f))
+        assertEquals(4, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = 200f, velocityX = 0f, density = 1f))
+    }
+
+    @Test
+    fun `tapping the c echoes the colon c command`() {
+        var switched: Int? = null
+        val router = CommandRouter(
+            actions = NoopActions(),
+            switchMode = { number -> ModeRegistry.exists(number).also { if (it) switched = number } },
+            onQuit = {},
+        )
+        val targets = listOf(StatusLineNav.Target(4, 90f, 100f), StatusLineNav.Target(ModeRegistry.CONFIG, 110f, 120f))
+        val tapped = StatusLineNav.modeAt(116f, targets, 44f)!!
+        val echo = router.switchToMode(tapped)
+        assertEquals(ModeRegistry.CONFIG, switched)
+        assertEquals(": c", echo.commandText)
+        assertEquals(router.dispatch(":c"), echo)
+    }
 }

@@ -1,9 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Short hash of the ishell-core checkout this APK links against, for mode C's `[sobre]`
+// line. Same resolution as core-ffi/build.gradle.kts: `ishell.core.dir` in
+// local.properties, else the pinned third_party/ishell-core submodule.
+val coreDirForVersion: File = Properties()
+    .apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+    .getProperty("ishell.core.dir")
+    ?.let { file(it) }
+    ?: rootProject.file("third_party/ishell-core")
+
+val coreCommit: String = runCatching {
+    providers.exec {
+        commandLine("git", "-C", coreDirForVersion.absolutePath, "rev-parse", "--short=7", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.isNotEmpty() } ?: "unknown"
 
 android {
     namespace = "com.ishell.app"
@@ -21,6 +39,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0-spike"
+        buildConfigField("String", "CORE_COMMIT", "\"$coreCommit\"")
     }
 
     buildTypes {
@@ -50,6 +69,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

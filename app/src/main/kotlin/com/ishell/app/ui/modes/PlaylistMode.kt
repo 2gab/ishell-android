@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.command.MoveDirection
 import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.PlaylistSelection
@@ -174,14 +173,14 @@ fun PlaylistMode(
     var overlay by remember { mutableStateOf<PlaylistOverlay?>(null) }
 
     Box(modifier = modifier) {
-        Column(modifier = Modifier.padding(top = 16.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+        Column(modifier = Modifier.padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp))) {
             Header(worktree, uiState.readOnlyCommitLabel)
 
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                 val isWide = maxWidth > maxHeight
                 if (isWide) {
                     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(density.space(8.dp))) {
                             QueuePane(
                                 displayRows = displayRows,
                                 itemCount = worktree.items.size,
@@ -201,7 +200,7 @@ fun PlaylistMode(
                             )
                             ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
                         }
-                        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(density.space(8.dp))) {
                             PlaylistsPane(
                                 playlists = uiState.playlists,
                                 checkedOutId = worktree.checkedOut?.id,
@@ -221,7 +220,7 @@ fun PlaylistMode(
                         }
                     }
                 } else {
-                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(density.space(8.dp))) {
                         QueuePane(
                             displayRows = displayRows,
                             itemCount = worktree.items.size,
@@ -265,7 +264,7 @@ fun PlaylistMode(
             BasicText(
                 text = "drag: reorder · swipe ←: remove · tap: select · hold: checkout",
                 modifier = Modifier.padding(top = 6.dp),
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         }
 
@@ -309,21 +308,21 @@ private fun PlaylistOverlayContent(
                     BasicText(
                         text = "▶ abrir (checkout)",
                         modifier = Modifier.weight(1f),
-                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 },
                 RofiPickerEntry(filterText = "renomear rename", onActivate = { onChange(PlaylistOverlay.RenamePrompt(playlist, playlist.name)) }) { selected ->
                     BasicText(
                         text = "✎ renomear",
                         modifier = Modifier.weight(1f),
-                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 },
                 RofiPickerEntry(filterText = "duplicar duplicate", onActivate = { onChange(PlaylistOverlay.DuplicatePrompt(playlist, "${playlist.name}-copy")) }) { selected ->
                     BasicText(
                         text = "⎘ duplicar",
                         modifier = Modifier.weight(1f),
-                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 },
                 RofiPickerEntry(
@@ -344,11 +343,11 @@ private fun PlaylistOverlayContent(
                         style = TextStyle(
                             color = if (selected && !overlay.confirmingDelete) tokens.selectionText else tokens.err,
                             fontFamily = IshellFontFamily,
-                            fontSize = density.bodyTextSp.sp,
+                            fontSize = density.textSp(),
                         ),
                     )
                     if (!overlay.confirmingDelete) {
-                        BasicText("pede confirmação", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                        BasicText("pede confirmação", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)))
                     }
                 },
             )
@@ -418,14 +417,14 @@ private fun PlaylistOverlayContent(
                     BasicText(
                         text = "criar a partir da fila",
                         modifier = Modifier.weight(1f),
-                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 },
                 RofiPickerEntry(filterText = "criar vazia", onActivate = { onChange(PlaylistOverlay.NewPlaylistEnterName(fromQueue = false, name = "")) }) { selected ->
                     BasicText(
                         text = "criar vazia",
                         modifier = Modifier.weight(1f),
-                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                     )
                 },
             )
@@ -496,8 +495,8 @@ private fun Header(worktree: IshellCore.Worktree, readOnlyCommitLabel: String?) 
         else -> tokens.accent
     }
     Row(modifier = Modifier.semantics { contentDescription = "playlist atual: $label" }) {
-        BasicText("[1] ", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
-        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText("[1] ", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
+        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
 }
 
@@ -533,7 +532,7 @@ private fun QueuePane(
                 BasicText(
                     text = it,
                     modifier = Modifier.align(Alignment.End).padding(bottom = 2.dp),
-                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                    style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
                 )
             }
             // Drag-reorder math addresses only real rows -- a ghost row isn't part of the
@@ -633,7 +632,7 @@ private fun ActionChip(label: String, enabled: Boolean, onClick: () -> Unit, con
             .semantics { this.contentDescription = contentDescription },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
 }
 
@@ -653,7 +652,7 @@ private fun GhostQueueRow(item: IshellCore.ItemRow) {
             text = "− ${item.title}",
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
-            style = TextStyle(color = tokens.err, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = tokens.err, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
@@ -735,26 +734,26 @@ private fun QueueRow(
             if (isCurrent) {
                 val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
                 PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp))
-                BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
             } else {
                 val marker = if (added) "+" else " "
                 BasicText(
                     text = "$marker ",
-                    style = TextStyle(color = if (added) tokens.ok else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                    style = TextStyle(color = if (added) tokens.ok else tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 )
             }
             BasicText(
                 text = item.title,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 1,
-                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
         if (!item.available) {
             BasicText(
                 text = "indisponível",
                 modifier = Modifier.padding(start = 8.dp),
-                style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         }
     }
@@ -787,7 +786,7 @@ private fun PlaylistsPane(
                     .combinedClickable(onClick = onOpenNewPlaylist)
                     .padding(horizontal = 6.dp)
                     .semantics { contentDescription = "nova playlist" },
-                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         },
     ) {
@@ -815,12 +814,12 @@ private fun PlaylistsPane(
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f),
-                                style = TextStyle(color = if (isCheckedOut && playlist.id != selectedId) tokens.accent else foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                                style = TextStyle(color = if (isCheckedOut && playlist.id != selectedId) tokens.accent else foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                             )
                             BasicText(
                                 text = "${playlist.trackCount}",
                                 modifier = Modifier.padding(start = 8.dp),
-                                style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                                style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                             )
                             Box(
                                 modifier = Modifier
@@ -833,7 +832,7 @@ private fun PlaylistsPane(
                             ) {
                                 BasicText(
                                     text = "...",
-                                    style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                                    style = TextStyle(color = if (playlist.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                                 )
                             }
                         }
@@ -859,7 +858,7 @@ private fun CommitsPane(
     val listState = rememberLazyListState()
     Pane(label = "[4] commits", modifier = modifier, contentDescription = "histórico de commits") {
         if (commits.isEmpty()) {
-            BasicText("sem commits", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            BasicText("sem commits", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -878,19 +877,19 @@ private fun CommitsPane(
                         ) {
                             BasicText(
                                 text = commit.short,
-                                style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.accent2, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                                style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.accent2, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                             )
                             BasicText(
                                 text = " ${commit.message}",
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f).padding(start = 4.dp),
-                                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                                style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                             )
                             BasicText(
                                 text = formatRelativeTime(now, commit.createdAtUnixMs),
                                 modifier = Modifier.padding(start = 8.dp),
-                                style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                                style = TextStyle(color = if (commit.id == selectedId) foreground else tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
                             )
                         }
                     }
@@ -907,7 +906,7 @@ private fun ContextualPane(contextPanel: ContextPanel, loadCover: suspend (Strin
     val density = IshellTheme.density
     when (contextPanel) {
         ContextPanel.None -> Pane(label = "preview", modifier = modifier, contentDescription = "nada selecionado") {
-            BasicText("selecione um item", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+            BasicText("selecione um item", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         }
         is ContextPanel.Preview -> Pane(label = "preview", modifier = modifier, contentDescription = "preview, ${contextPanel.item.title}") {
             // Same cover component/pattern as the library's own preview (LibraryMode's
@@ -921,30 +920,30 @@ private fun ContextualPane(contextPanel: ContextPanel, loadCover: suspend (Strin
             Row {
                 TrackCover(coverArt = cover, seed = contextPanel.item.itemId.hashCode(), modifier = Modifier.size(64.dp))
                 Column(modifier = Modifier.padding(start = 12.dp)) {
-                    BasicText(contextPanel.item.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                    BasicText(contextPanel.item.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
                     val detail = buildString {
                         contextPanel.item.artist?.let { append(it) }
                         contextPanel.item.album?.let { if (isNotEmpty()) append(" · "); append(it) }
                         contextPanel.item.durationMs?.let { if (isNotEmpty()) append(" · "); append(formatMs(it)) }
                     }
                     if (detail.isNotEmpty()) {
-                        BasicText(detail, modifier = Modifier.padding(top = 2.dp), style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                        BasicText(detail, modifier = Modifier.padding(top = 2.dp), style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)))
                     }
                     if (!contextPanel.item.available) {
-                        BasicText("indisponível", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                        BasicText("indisponível", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)))
                     }
                     if (contextPanel.uncommitted) {
-                        BasicText("não commitado", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                        BasicText("não commitado", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)))
                     }
                 }
             }
         }
         is ContextPanel.DiffView -> Pane(label = "diff", modifier = modifier, contentDescription = contextPanel.title) {
             Column {
-                BasicText(contextPanel.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp))
+                BasicText(contextPanel.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 val diff = contextPanel.diff
                 if (diff.lines.isEmpty() && diff.unchanged == 0) {
-                    BasicText("no changes vs itself", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp))
+                    BasicText("no changes vs itself", modifier = Modifier.padding(top = 4.dp), style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)))
                 } else {
                     diff.lines.forEach { line ->
                         val (prefix, color) = when (line.kind) {
@@ -957,13 +956,13 @@ private fun ContextualPane(contextPanel: ContextPanel, loadCover: suspend (Strin
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 1,
                             modifier = Modifier.padding(top = 2.dp),
-                            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                         )
                     }
                     BasicText(
                         text = "${diff.unchanged} unchanged",
                         modifier = Modifier.padding(top = 4.dp),
-                        style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                        style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
                     )
                 }
             }

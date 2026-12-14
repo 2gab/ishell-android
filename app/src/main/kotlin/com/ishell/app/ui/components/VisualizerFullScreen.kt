@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.formatMs
@@ -87,11 +86,11 @@ fun VisualizerFullScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         BasicText(
                             text = "viz · ${vizStyle.token} · auto gain",
-                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                         )
                         BasicText(
                             text = "30 Hz – 16 kHz · log",
-                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                         )
                     }
                     VisualizerCanvas(
@@ -110,7 +109,7 @@ fun VisualizerFullScreen(
             BasicText(
                 text = "rotate for landscape · ← → skip · ↕ sensitivity",
                 modifier = Modifier.fillMaxWidth(),
-                style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp - 1).sp),
+                style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         }
     }
@@ -124,11 +123,11 @@ private fun VizHeader(uiState: PlayerUiState, onDismiss: () -> Unit) {
         Column {
             BasicText(
                 text = uiState.currentTitle ?: "no track loaded",
-                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = (density.bodyTextSp + 3).sp),
+                style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(3)),
             )
             BasicText(
                 text = "${uiState.currentArtist ?: "—"} · ${formatMs(uiState.positionMs)} / ${formatMs(uiState.durationMs)}",
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
         }
         Box(
@@ -182,7 +181,7 @@ private fun StyleButton(
             style = TextStyle(
                 color = if (selected) tokens.accent else tokens.fg,
                 fontFamily = IshellFontFamily,
-                fontSize = density.bodyTextSp.sp,
+                fontSize = density.textSp(),
             ),
         )
     }

@@ -31,13 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
+import com.ishell.app.BuildConfig
+import com.ishell.app.IshellApplication
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.command.MoveDirection
+import com.ishell.app.config.ConfigCommands
+import com.ishell.app.config.ConfigOption
+import com.ishell.app.config.ConfigOptions
+import com.ishell.app.config.ConfigStore
+import com.ishell.app.config.IshellConfig
 import com.ishell.app.library.LibraryCoverCache
 import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.modes.CheckoutTarget
@@ -60,6 +66,9 @@ import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.rememberTriadState
+import com.ishell.app.ui.modes.ConfigChoicePicker
+import com.ishell.app.ui.modes.ConfigMode
+import com.ishell.app.ui.modes.ConfigResetPicker
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.PlayerMode
@@ -85,8 +94,12 @@ fun IshellApp(
     libraryViewModel: LibraryViewModel = viewModel(),
     playlistViewModel: PlaylistViewModel = viewModel(),
 ) {
-    IshellTheme {
+    val context = LocalContext.current
+    val configStore = remember(context) { (context.applicationContext as IshellApplication).configStore }
+    val config by configStore.config.collectAsState()
+    IshellTheme(config) {
         val mode by modeViewModel.currentMode.collectAsState()
+        val saveState by configStore.saveState.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
         val vizStyle by visualizerViewModel.style.collectAsState()
         val libraryUiState by libraryViewModel.uiState.collectAsState()
@@ -96,7 +109,6 @@ fun IshellApp(
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val triadState = rememberTriadState()
         val scope = rememberCoroutineScope()
-        val context = LocalContext.current
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
         } else {
@@ -111,6 +123,17 @@ fun IshellApp(
             ActivityResultContracts.OpenDocumentTree(),
         ) { uri -> uri?.let { libraryViewModel.addFolder(it) } }
 
+        // A corrupt config.toml (or bad values in it) is reported once per launch, not on
+        // every rotation -- defaults are already in effect either way (ConfigStore.open).
+        var configWarningShown by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(configStore) {
+            if (!configWarningShown) {
+                configStore.loadWarnings.firstOrNull()?.let { warning ->
+                    triadState.applyEcho(Echo(warning, warning, isWarn = true))
+                }
+                configWarningShown = true
+            }
+        }
         LaunchedEffect(libraryViewModel) {
             libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
         }
@@ -160,6 +183,22 @@ fun IshellApp(
         // not from this context -- it exists only to render the picker's header.
         var addToContext by remember { mutableStateOf<AddToContext?>(null) }
         var newPlaylistFromAddTo by remember { mutableStateOf<AddToContext?>(null) }
+
+        // Mode C's overlays (docs/design.md §6.9): the picker for one choice key, and the
+        // restore-defaults confirmation -- hoisted here because `:set all&` opens the latter
+        // from any mode, not only from mode C's own button.
+        var configChoiceKey by rememberSaveable { mutableStateOf<String?>(null) }
+        var configResetOpen by rememberSaveable { mutableStateOf(false) }
+        val configCommands = remember(configStore, visualizerViewModel) {
+            ConfigCommands(
+                current = { configStore.current },
+                update = configStore::update,
+                readOnly = mapOf(
+                    "theme" to { "ishell" },
+                    "viz" to { visualizerViewModel.style.value.token },
+                ),
+            )
+        }
 
         fun resolveAddToRecordingId(): String? = when (mode) {
             3 -> playlistViewModel.requireSelectedQueueItemRecordingId()
@@ -226,6 +265,9 @@ fun IshellApp(
                         scope.launch { playerViewModel.duplicatePlaylist(checkedOut.id, checkedOut.name, newName) }
                     }
                 },
+                onSetOption = configCommands::set,
+                onQueryOption = configCommands::query,
+                onRequestReset = { configResetOpen = true },
             )
         }
 
@@ -254,7 +296,13 @@ fun IshellApp(
                 // end above the tríade, not bleed behind it or the gesture bar.
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     // docs/design.md §11, ADR 0005: `none` is the default wallpaper, not `mountains`.
-                    Wallpaper(WallpaperStyle.None, Modifier.fillMaxSize())
+                    Wallpaper(
+                        style = when (config.wallpaper) {
+                            IshellConfig.Wallpaper.None -> WallpaperStyle.None
+                            IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
                     if (vizFullscreen) {
                         VisualizerFullScreen(
@@ -346,6 +394,28 @@ fun IshellApp(
                                 loadCover = { uri -> LibraryCoverCache.load(context, uri) },
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            ModeRegistry.CONFIG -> ConfigMode(
+                                config = config,
+                                saveState = saveState,
+                                filePath = "${context.filesDir.name}/${ConfigStore.FILE_NAME}",
+                                themeName = "ishell",
+                                vizName = vizStyle.token,
+                                aboutLine = "ishell ${BuildConfig.VERSION_NAME} · core ${BuildConfig.CORE_COMMIT}",
+                                onOpenChoice = { option -> configChoiceKey = option.key },
+                                onReadOnlyTap = { key ->
+                                    val value = if (key == "viz") vizStyle.token else "ishell"
+                                    triadState.applyEcho(Echo(": $key=$value · na C2", "$key $value; mudar fica para a etapa C2"))
+                                },
+                                // Every tap goes through `:set`, so the echo is the equivalent command.
+                                onStep = { option, up ->
+                                    val next = if (up) option.increment(configStore.current) else option.decrement(configStore.current)
+                                    triadState.applyEcho(router.setOption(option.key, option.token(next)))
+                                },
+                                onToggle = { option, on -> triadState.applyEcho(router.setOption(option.key, if (on) "on" else "off")) },
+                                // Same as typing `:set all&`: echoes it and opens the confirmation.
+                                onRequestReset = { triadState.applyEcho(router.resetConfig()) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             else -> IshellHomeMode(
                                 uiState = uiState,
                                 onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
@@ -378,7 +448,7 @@ fun IshellApp(
                                     BasicText(
                                         text = "fila (tocar depois)",
                                         modifier = Modifier.weight(1f),
-                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp()),
                                     )
                                 },
                             )
@@ -398,11 +468,11 @@ fun IshellApp(
                                         BasicText(
                                             text = if (isActive) "* ${playlist.name}" else playlist.name,
                                             modifier = Modifier.weight(1f),
-                                            style = TextStyle(color = labelColor, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                            style = TextStyle(color = labelColor, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp()),
                                         )
                                         BasicText(
                                             text = "${playlist.trackCount}",
-                                            style = TextStyle(color = if (selected) tokens.selectionText else tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                            style = TextStyle(color = if (selected) tokens.selectionText else tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp()),
                                         )
                                     },
                                 )
@@ -412,7 +482,7 @@ fun IshellApp(
                                     BasicText(
                                         text = "+ nova playlist…",
                                         modifier = Modifier.weight(1f),
-                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.bodyTextSp.sp),
+                                        style = TextStyle(color = if (selected) tokens.selectionText else tokens.accent, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp()),
                                     )
                                 },
                             )
@@ -437,6 +507,34 @@ fun IshellApp(
                             RofiPickerTextField(value = filterQuery, onValueChange = { filterQuery = it }, contentDescription = "filtro de destino")
                             RofiPickerEntryList(entries = filtered, modifier = Modifier.padding(top = 4.dp))
                         }
+                    }
+
+                    val choiceOption = configChoiceKey?.let { ConfigOptions.byKey(it) } as? ConfigOption.Choice<*>
+                    if (choiceOption != null) {
+                        ConfigChoicePicker(
+                            option = choiceOption,
+                            config = config,
+                            onPick = { token ->
+                                triadState.applyEcho(router.setOption(choiceOption.key, token))
+                                configChoiceKey = null
+                            },
+                            onDismiss = { configChoiceKey = null },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    if (configResetOpen) {
+                        ConfigResetPicker(
+                            onConfirm = {
+                                // Only config.toml's known keys: playlists, history and the
+                                // library live in the core's database and are never touched.
+                                configStore.reset()
+                                configResetOpen = false
+                                triadState.applyEcho(Echo(": set all&", "padrões restaurados", isOk = true))
+                            },
+                            onDismiss = { configResetOpen = false },
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
 
                     val pendingNewPlaylist = newPlaylistFromAddTo

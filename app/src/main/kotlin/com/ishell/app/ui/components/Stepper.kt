@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,7 +65,7 @@ fun Stepper(
         )
         BasicText(
             text = value,
-            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
         StepperButton(
             label = "+",
@@ -103,7 +102,7 @@ private fun StepperButton(label: String, enabled: Boolean, contentDescription: S
         BasicText(
             text = label,
             modifier = Modifier.border(1.dp, color).padding(horizontal = 10.dp, vertical = 4.dp),
-            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.bodyTextSp.sp),
+            style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
     }
 }
