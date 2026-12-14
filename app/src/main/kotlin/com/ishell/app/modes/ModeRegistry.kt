@@ -24,10 +24,14 @@ object ModeRegistry {
         ModeInfo(number = 3, label = "playlist"),
         ModeInfo(number = 4, label = "library"),
         ModeInfo(number = LYRICS, label = "lyrics"),
+        ModeInfo(number = STATS, label = "stats"),
     )
 
     /** Mode `6` (docs/design.md §6.6); also reached by `:lyrics`. */
     const val LYRICS = 6
+
+    /** Mode `8` (docs/design.md §6.8); also reached by `:stats`. */
+    const val STATS = 8
 
     /** The mode ishell boots into and the one `:q`/back always return to (docs/design.md §4). */
     const val HOME = 1

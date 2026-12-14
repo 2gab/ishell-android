@@ -4,6 +4,8 @@ package com.ishell.app.command
 
 import com.ishell.app.config.ConfigCommands
 import com.ishell.app.modes.ModeRegistry
+import com.ishell.app.stats.StatsPeriod
+import com.ishell.app.stats.StatsTopKind
 import com.ishell.player.VizStyle
 
 /**
@@ -117,6 +119,11 @@ class CommandRouter(
     private val onLyricsOffset: (ms: Long, relative: Boolean) -> Long? = { _, _ -> null },
     /** `:history clear` — opens the delete-history confirmation; nothing is deleted until it's confirmed. */
     private val onRequestClearHistory: () -> Unit = {},
+    /**
+     * `:stats [period | top kind]` (docs/design.md §6.8): applies whichever
+     * argument was given, before the router switches to mode `8`.
+     */
+    private val onStats: (period: StatsPeriod?, topKind: StatsTopKind?) -> Unit = { _, _ -> },
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -174,6 +181,8 @@ class CommandRouter(
     fun queryOption(key: String): Echo = dispatch("set $key?")
     fun resetConfig(): Echo = dispatch("set all&")
     fun clearHistory(): Echo = dispatch("history clear")
+    fun statsPeriod(period: StatsPeriod): Echo = dispatch("stats ${period.token}")
+    fun statsTop(kind: StatsTopKind): Echo = dispatch("stats top ${kind.token}")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
@@ -320,6 +329,23 @@ class CommandRouter(
             onDuplicatePlaylist(command.newName)
             Echo(": dup ${command.newName}", "duplicando para ${command.newName}")
         }
+        is Command.Stats -> {
+            onStats(command.period, command.topKind)
+            if (!switchMode(ModeRegistry.STATS)) {
+                unknownCommandEcho(trimmedInput)
+            } else {
+                when {
+                    command.period != null -> Echo(": stats ${command.period.token}", "stats, período ${command.period.token}")
+                    command.topKind != null -> Echo(": stats top ${command.topKind.token}", "stats, top ${command.topKind.token}")
+                    else -> Echo(": stats", "modo stats")
+                }
+            }
+        }
+        is Command.BadArgument -> Echo(
+            commandText = "${command.error}: ${command.argument}",
+            announcement = "argumento inválido: ${command.argument}",
+            isError = true,
+        )
     }
 
     private fun unknownCommandEcho(raw: String): Echo = Echo(
