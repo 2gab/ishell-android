@@ -3,18 +3,15 @@
 package com.ishell.app.stats
 
 import java.time.LocalDate
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 
 /** Text formats of mode `8` (docs/design.md §6.8), pure so they're unit-tested. */
 object StatsFormat {
 
     private const val MINUTE_MS = 60_000L
     private const val HOUR_MS = 60 * MINUTE_MS
-
-    /** Portuguese month abbreviations, for the echo (`12 dez`). */
-    private val MONTHS_PT = listOf("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
-
-    /** English month abbreviations, for the heatmap's axis, as on the board (`jun … dec`). */
-    private val MONTHS_EN = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
     /** `totals`' time: whole hours (`412h`); under an hour, minutes (`42m`). */
     fun totalTime(ms: Long): String {
@@ -38,16 +35,20 @@ object StatsFormat {
     fun todayEcho(plays: Int, listeningMs: Long, streak: Int): String =
         ": $plays ${playsWord(plays)} today · ${clockTime(listeningMs)} · streak ${streak}d"
 
-    /** `: 12 dez · 1h40 · 23 plays` — a tapped heatmap day. */
-    fun dayEcho(day: LocalDate, listeningMs: Long, plays: Int): String =
-        ": ${day.dayOfMonth} ${MONTHS_PT[day.monthValue - 1]} · ${clockTime(listeningMs)} · $plays ${playsWord(plays)}"
+    /** `: 12 dez · 1h40 · 23 plays` — a tapped heatmap day, its month in the device's [locale]. */
+    fun dayEcho(day: LocalDate, listeningMs: Long, plays: Int, locale: Locale = Locale.getDefault()): String =
+        ": ${day.dayOfMonth} ${monthLabel(day.monthValue, locale)} · ${clockTime(listeningMs)} · $plays ${playsWord(plays)}"
 
     /** `: 22h · 41 plays · 2h10` — a tapped hour bar. */
     fun hourEcho(hour: Int, plays: Int, listeningMs: Long): String =
         ": ${hour}h · $plays ${playsWord(plays)} · ${clockTime(listeningMs)}"
 
-    /** The heatmap's month label. */
-    fun monthLabel(month: Int): String = MONTHS_EN[month - 1]
+    /**
+     * A month's short name in [locale], lowercase and without the abbreviation
+     * dot (`dez`, `dec`): the heatmap's axis and the day echo both use it.
+     */
+    fun monthLabel(month: Int, locale: Locale = Locale.getDefault()): String =
+        Month.of(month).getDisplayName(TextStyle.SHORT, locale).removeSuffix(".").lowercase(locale)
 
     private fun playsWord(count: Int) = if (count == 1) "play" else "plays"
 }

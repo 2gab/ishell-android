@@ -3,6 +3,7 @@
 package com.ishell.app.stats
 
 import java.time.LocalDate
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -44,14 +45,19 @@ class StatsFormatTest {
     fun `the three echoes`() {
         assertEquals(": 31 plays today · 2h14 · streak 6d", StatsFormat.todayEcho(31, 2 * hour + 14 * minute, 6))
         assertEquals(": 1 play today · 4m · streak 1d", StatsFormat.todayEcho(1, 4 * minute, 1))
-        assertEquals(": 12 dez · 1h40 · 23 plays", StatsFormat.dayEcho(LocalDate.of(2026, 12, 12), hour + 40 * minute, 23))
-        assertEquals(": 3 fev · 0m · 0 plays", StatsFormat.dayEcho(LocalDate.of(2026, 2, 3), 0, 0))
+        assertEquals(": 12 dez · 1h40 · 23 plays", StatsFormat.dayEcho(LocalDate.of(2026, 12, 12), hour + 40 * minute, 23, ptBr))
+        assertEquals(": 3 fev · 0m · 0 plays", StatsFormat.dayEcho(LocalDate.of(2026, 2, 3), 0, 0, ptBr))
+        assertEquals(": 12 dec · 1h40 · 23 plays", StatsFormat.dayEcho(LocalDate.of(2026, 12, 12), hour + 40 * minute, 23, Locale.US))
         assertEquals(": 22h · 41 plays · 2h10", StatsFormat.hourEcho(22, 41, 2 * hour + 10 * minute))
         assertEquals(": 0h · 0 plays · 0m", StatsFormat.hourEcho(0, 0, 0))
     }
 
     @Test
-    fun `heatmap month labels are the board's`() {
-        assertEquals(listOf("jun", "aug", "oct", "dec"), listOf(6, 8, 10, 12).map(StatsFormat::monthLabel))
+    fun `month names follow the locale, lowercase and without the dot`() {
+        assertEquals(listOf("jun", "ago", "out", "dez"), listOf(6, 8, 10, 12).map { StatsFormat.monthLabel(it, ptBr) })
+        assertEquals(listOf("jun", "aug", "oct", "dec"), listOf(6, 8, 10, 12).map { StatsFormat.monthLabel(it, Locale.US) })
+        assertEquals("fev", StatsFormat.monthLabel(2, ptBr))
     }
+
+    private val ptBr = Locale.forLanguageTag("pt-BR")
 }
