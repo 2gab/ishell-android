@@ -176,6 +176,52 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `set and set-question go to the config handlers with key and value`() {
+        val calls = mutableListOf<String>()
+        val configRouter = CommandRouter(
+            actions = actions,
+            switchMode = { true },
+            onQuit = {},
+            onSetOption = { key, value -> calls += "set $key=$value"; Echo(": set $key=$value", "ok") },
+            onQueryOption = { key -> calls += "query $key"; Echo(": $key=13", "ok") },
+        )
+        assertEquals(": set font=14", configRouter.dispatch(":set font=14").commandText)
+        assertEquals(": font=13", configRouter.dispatch(":set font?").commandText)
+        assertEquals(configRouter.dispatch(":set autosave=off"), configRouter.setOption("autosave", "off"))
+        assertEquals(listOf("set font=14", "query font", "set autosave=off", "set autosave=off"), calls)
+    }
+
+    @Test
+    fun `without config handlers every option is unknown`() {
+        val echo = router.dispatch(":set font=14")
+        assertTrue(echo.isError)
+        assertEquals("E518: Unknown option: font", echo.commandText)
+    }
+
+    @Test
+    fun `set all ampersand only asks for confirmation`() {
+        var requested = 0
+        val resetRouter = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onRequestReset = { requested++ })
+        val echo = resetRouter.dispatch(":set all&")
+        assertEquals(1, requested)
+        assertEquals(": set all&", echo.commandText)
+        assertFalse(echo.isError)
+        assertEquals(echo, resetRouter.resetConfig())
+    }
+
+    @Test
+    fun `c switches to mode C and echoes its letter`() {
+        var switched: Int? = null
+        val modeRouter = CommandRouter(actions = actions, switchMode = { switched = it; true }, onQuit = {})
+        val echo = modeRouter.dispatch(":c")
+        assertEquals(com.ishell.app.modes.ModeRegistry.CONFIG, switched)
+        assertEquals(": c", echo.commandText)
+        assertEquals("modo config", echo.announcement)
+        assertEquals(echo, modeRouter.switchToMode(com.ishell.app.modes.ModeRegistry.CONFIG))
+        assertEquals(echo, modeRouter.dispatch(":config"))
+    }
+
+    @Test
     fun `gesture convenience methods echo the same command a typed input would`() {
         val typed = router.dispatch(":next")
         val gesture = router.next()

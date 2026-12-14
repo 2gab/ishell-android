@@ -3,6 +3,7 @@
 package com.ishell.app.queue
 
 import com.ishell.app.command.MoveDirection
+import com.ishell.app.config.IshellConfig
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -347,6 +348,49 @@ class QueueControllerTest {
         runCurrent()
         assertEquals("the burst collapses into exactly one commit, not one per edit", 1, store.calls.count { it == "commit" })
         assertEquals(5, player.items.size)
+    }
+
+    @Test
+    fun `autosave waits the interval read from the config, re-read on every new timer`() = runTest {
+        var config = IshellConfig(autosaveIntervalS = 10)
+        val settings = PlaylistSettings { config }
+        val store = checkedOutDirty(emptyList())
+        val controller = QueueController(
+            store, ::fakeTrack, FakePlayer(), scope = this,
+            autosaveEnabled = settings::autosaveEnabled,
+            autosaveDelayMs = settings::autosaveDelayMs,
+        )
+
+        controller.queueAdd(fakeTrack("a"))
+        advanceTimeBy(9_999)
+        runCurrent()
+        assertEquals(0, store.calls.count { it == "commit" })
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals("committed after 10s, not the 30s default", 1, store.calls.count { it == "commit" })
+
+        config = config.copy(autosaveIntervalS = 120)
+        controller.queueAdd(fakeTrack("b"))
+        advanceTimeBy(119_000)
+        runCurrent()
+        assertEquals("the new 120s interval applies to the next timer", 1, store.calls.count { it == "commit" })
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(2, store.calls.count { it == "commit" })
+    }
+
+    @Test
+    fun `autosave off in the config schedules nothing`() = runTest {
+        val settings = PlaylistSettings { IshellConfig(autosave = false) }
+        val store = checkedOutDirty(emptyList())
+        val controller = QueueController(
+            store, ::fakeTrack, FakePlayer(), scope = this,
+            autosaveEnabled = settings::autosaveEnabled,
+            autosaveDelayMs = settings::autosaveDelayMs,
+        )
+        controller.queueAdd(fakeTrack("a"))
+        advanceUntilIdle()
+        assertEquals(0, store.calls.count { it == "commit" })
     }
 
     @Test

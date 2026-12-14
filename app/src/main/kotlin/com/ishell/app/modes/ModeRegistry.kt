@@ -15,7 +15,8 @@ package com.ishell.app.modes
  * extended mode-by-mode) once `modes.toml` ships.
  */
 object ModeRegistry {
-    data class ModeInfo(val number: Int, val label: String)
+    /** [token] is what the status line and `:` use for the mode — the number itself, or a letter for a scratchpad. */
+    data class ModeInfo(val number: Int, val label: String, val token: String = number.toString())
 
     val implemented: List<ModeInfo> = listOf(
         ModeInfo(number = 1, label = "ishell"),
@@ -27,7 +28,23 @@ object ModeRegistry {
     /** The mode ishell boots into and the one `:q`/back always return to (docs/design.md §4). */
     const val HOME = 1
 
-    fun exists(number: Int): Boolean = implemented.any { it.number == number }
+    /**
+     * Internal id of mode `C` (config, docs/design.md §6.9). Not a real mode
+     * number: `:c`/`:config` and the status line's `c` open it, `:100`
+     * doesn't parse to it, and it's outside the swipe cycle ([implemented]).
+     */
+    const val CONFIG = 100
 
-    fun labelOf(number: Int): String? = implemented.firstOrNull { it.number == number }?.label
+    /** Modes reached only by their letter, listed after [implemented] on the status line. */
+    val scratchpads: List<ModeInfo> = listOf(ModeInfo(number = CONFIG, label = "config", token = "c"))
+
+    /** Everything the status line shows, in order. */
+    val statusLine: List<ModeInfo> get() = implemented + scratchpads
+
+    fun exists(number: Int): Boolean = statusLine.any { it.number == number }
+
+    fun labelOf(number: Int): String? = statusLine.firstOrNull { it.number == number }?.label
+
+    /** `"2"` for mode 2, `"c"` for config — what `:` takes and the echo shows. */
+    fun tokenOf(number: Int): String = statusLine.firstOrNull { it.number == number }?.token ?: number.toString()
 }

@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.config
+
+import com.ishell.app.config.IshellConfig.StepRange
+
+/**
+ * One `config.toml` key: where it lives (`[section] key`), how `:set`
+ * spells and parses its value, and how it is stored in TOML. The single
+ * table both [ConfigCodec] (file) and [ConfigCommands] (`:set`) read, so a
+ * key can never be valid in one and unknown in the other.
+ */
+sealed class ConfigOption(val key: String, val section: String) {
+    /** The value as `:set` writes it (`compact`, `14`, `off`) — also what mode `C` shows, minus [display]'s unit. */
+    abstract fun token(config: IshellConfig): String
+
+    /** The value as mode `C` shows it next to `=`; same as [token] unless the key has a unit (`80%`, `30s`). */
+    open fun display(config: IshellConfig): String = token(config)
+
+    /** Applies a `:set key=raw` value, or `null` if [raw] isn't valid for this key. */
+    abstract fun parse(config: IshellConfig, raw: String): IshellConfig?
+
+    abstract fun toToml(config: IshellConfig): TomlValue
+
+    /** Applies a value read from `config.toml`, or `null` if it has the wrong type or is out of range. */
+    abstract fun fromToml(config: IshellConfig, value: TomlValue): IshellConfig?
+
+    /** One of a fixed list of words, picked in a [com.ishell.app.ui.components.RofiPicker]. */
+    class Choice<E>(
+        key: String,
+        section: String,
+        val values: List<E>,
+        val tokenOf: (E) -> String,
+        val get: (IshellConfig) -> E,
+        val set: (IshellConfig, E) -> IshellConfig,
+    ) : ConfigOption(key, section) {
+        val tokens: List<String> get() = values.map(tokenOf)
+        override fun token(config: IshellConfig): String = tokenOf(get(config))
+        override fun parse(config: IshellConfig, raw: String): IshellConfig? =
+            values.firstOrNull { tokenOf(it) == raw.trim().lowercase() }?.let { set(config, it) }
+        override fun toToml(config: IshellConfig): TomlValue = TomlValue.Str(token(config))
+        override fun fromToml(config: IshellConfig, value: TomlValue): IshellConfig? =
+            (value as? TomlValue.Str)?.let { parse(config, it.value) }
+    }
+
+    /** An integer walked by a [com.ishell.app.ui.components.Stepper]; `:set` accepts only values on [range]'s grid. */
+    class Ranged(
+        key: String,
+        section: String,
+        val range: StepRange,
+        /** Unit shown after the value in mode `C` (`%`, `s`) and optionally accepted after it by `:set`. */
+        val unit: String,
+        val get: (IshellConfig) -> Int,
+        val set: (IshellConfig, Int) -> IshellConfig,
+    ) : ConfigOption(key, section) {
+        override fun token(config: IshellConfig): String = get(config).toString()
+        override fun display(config: IshellConfig): String = "${get(config)}$unit"
+        override fun parse(config: IshellConfig, raw: String): IshellConfig? {
+            val number = raw.trim().let { if (unit.isNotEmpty()) it.removeSuffix(unit) else it }.toIntOrNull()
+            return number?.takeIf(range::accepts)?.let { set(config, it) }
+        }
+        override fun toToml(config: IshellConfig): TomlValue = TomlValue.Integer(get(config).toLong())
+        override fun fromToml(config: IshellConfig, value: TomlValue): IshellConfig? =
+            (value as? TomlValue.Integer)?.value?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+                ?.takeIf(range::accepts)?.let { set(config, it) }
+
+        fun canDecrement(config: IshellConfig): Boolean = range.canDecrement(get(config))
+        fun canIncrement(config: IshellConfig): Boolean = range.canIncrement(get(config))
+        fun decrement(config: IshellConfig): IshellConfig = set(config, range.decrement(get(config)))
+        fun increment(config: IshellConfig): IshellConfig = set(config, range.increment(get(config)))
+    }
+
+    /** `on`/`off` inline; stored as a TOML boolean. */
+    class Toggle(
+        key: String,
+        section: String,
+        val get: (IshellConfig) -> Boolean,
+        val set: (IshellConfig, Boolean) -> IshellConfig,
+    ) : ConfigOption(key, section) {
+        override fun token(config: IshellConfig): String = if (get(config)) "on" else "off"
+        override fun parse(config: IshellConfig, raw: String): IshellConfig? = when (raw.trim().lowercase()) {
+            "on", "true" -> set(config, true)
+            "off", "false" -> set(config, false)
+            else -> null
+        }
+        override fun toToml(config: IshellConfig): TomlValue = TomlValue.Bool(get(config))
+        override fun fromToml(config: IshellConfig, value: TomlValue): IshellConfig? =
+            (value as? TomlValue.Bool)?.let { set(config, it.value) }
+    }
+}
+
+/** Every key mode `C` and `:set` know, in the order mode `C` lists them. */
+object ConfigOptions {
+    const val LOOK = "look"
+    const val PLAYLIST = "playlist"
+
+    val density = ConfigOption.Choice(
+        "density", LOOK, IshellConfig.Density.entries, { it.token }, { it.density }, { c, v -> c.copy(density = v) },
+    )
+    val cover = ConfigOption.Choice(
+        "cover", LOOK, IshellConfig.Cover.entries, { it.token }, { it.cover }, { c, v -> c.copy(cover = v) },
+    )
+    val wallpaper = ConfigOption.Choice(
+        "wallpaper", LOOK, IshellConfig.Wallpaper.entries, { it.token }, { it.wallpaper }, { c, v -> c.copy(wallpaper = v) },
+    )
+    val font = ConfigOption.Ranged("font", LOOK, IshellConfig.FONT, "", { it.fontSp }, { c, v -> c.copy(fontSp = v) })
+    val panes = ConfigOption.Ranged("panes", LOOK, IshellConfig.PANES, "%", { it.panesPercent }, { c, v -> c.copy(panesPercent = v) })
+    val autosave = ConfigOption.Toggle("autosave", PLAYLIST, { it.autosave }, { c, v -> c.copy(autosave = v) })
+    val autosaveInterval = ConfigOption.Ranged(
+        "intervalo", PLAYLIST, IshellConfig.AUTOSAVE_INTERVAL, "s", { it.autosaveIntervalS }, { c, v -> c.copy(autosaveIntervalS = v) },
+    )
+
+    val all: List<ConfigOption> = listOf(density, cover, wallpaper, font, panes, autosave, autosaveInterval)
+
+    fun byKey(key: String): ConfigOption? = all.firstOrNull { it.key == key }
+}

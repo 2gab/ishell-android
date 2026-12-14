@@ -2,6 +2,7 @@
 
 package com.ishell.app.command
 
+import com.ishell.app.modes.ModeRegistry
 import com.ishell.player.VizStyle
 
 /** One `:` command (docs/design.md §3), already parsed. */
@@ -63,6 +64,15 @@ sealed interface Command {
     /** `:add-to <target>` — adds the item in context (selected queue row, or library preview) to `queue` or a playlist by name (docs/design.md §5.1/§6.3/§6.4). */
     data class AddTo(val target: String) : Command
 
+    /** `:set key=valor` for a `config.toml` key (docs/design.md §6.9); validated by `ConfigCommands`, not here. */
+    data class SetOption(val key: String, val value: String) : Command
+
+    /** `:set key?` (or bare `:set key`) — shows the value in the echo area. */
+    data class QueryOption(val key: String) : Command
+
+    /** `:set all&` — restore every config key to its default, after the same confirmation as mode `C`'s button. */
+    data object ResetConfig : Command
+
     /** `:dup <nome-novo>` — duplicates the checked-out (or named) playlist at its current head, without switching to the copy (docs/design.md §6.3). */
     data class DuplicatePlaylist(val newName: String) : Command
 }
@@ -104,7 +114,8 @@ object CommandParser {
     fun parse(input: String): ParseResult {
         val trimmed = input.removePrefix(":").trim()
 
-        trimmed.toIntOrNull()?.let { return ParseResult.Ok(Command.SwitchMode(it)) }
+        // Mode C's internal id is only reachable by its letter, never as `:100`.
+        trimmed.toIntOrNull()?.takeIf { it != ModeRegistry.CONFIG }?.let { return ParseResult.Ok(Command.SwitchMode(it)) }
 
         val spaceIndex = trimmed.indexOf(' ')
         val rawWord = if (spaceIndex == -1) trimmed else trimmed.substring(0, spaceIndex)
@@ -121,6 +132,7 @@ object CommandParser {
             "next" -> Command.Next
             "prev" -> Command.Previous
             "q" -> Command.Quit
+            "c", "config" -> Command.SwitchMode(ModeRegistry.CONFIG)
             "repeat" -> Command.CycleRepeat
             "shuffle" -> Command.ToggleShuffle
             "seek" -> parseSeek(rest)
@@ -163,11 +175,25 @@ object CommandParser {
         else -> null
     }
 
+    /**
+     * `:set` in its vim forms (docs/design.md §6.9): `key=valor`, `key?` (or
+     * a bare `key`) to show it, and `all&` to restore defaults. Only `viz`
+     * is resolved here (into the pre-existing [Command.SetViz]); every other
+     * key is validated later by `ConfigCommands`, which owns the key list.
+     */
     private fun parseSet(rest: String): Command? {
-        val (key, value) = rest.split("=", limit = 2).let {
-            if (it.size == 2) it[0] to it[1] else return null
+        val argument = rest.trim()
+        if (argument.isEmpty()) return null
+        if (argument == "all&") return Command.ResetConfig
+        val equals = argument.indexOf('=')
+        if (equals < 0) {
+            val key = argument.removeSuffix("?").trim()
+            return if (key.isEmpty() || key.any { it.isWhitespace() }) null else Command.QueryOption(key)
         }
-        if (key != "viz") return null
-        return VizStyle.fromToken(value)?.let { Command.SetViz(it) }
+        val key = argument.substring(0, equals).trim()
+        val value = argument.substring(equals + 1).trim()
+        if (key.isEmpty() || key.any { it.isWhitespace() }) return null
+        if (key == "viz") VizStyle.fromToken(value)?.let { return Command.SetViz(it) }
+        return Command.SetOption(key, value)
     }
 }

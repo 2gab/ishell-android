@@ -21,8 +21,8 @@ import kotlinx.coroutines.sync.withLock
 
 private const val FORCE_WINDOW_MS = 5_000L
 
-/** How long a dirty worktree sits untouched before autosave groups it into one commit (docs/design.md §6.3 item 5). */
-private const val AUTOSAVE_DEBOUNCE_MS = 30_000L
+/** Default for how long a dirty worktree sits untouched before autosave groups it into one commit (docs/design.md §6.3 item 5) — config key `[playlist] intervalo`. */
+private const val DEFAULT_AUTOSAVE_DEBOUNCE_MS = 30_000L
 
 /**
  * A `:rm`'d item kept visible in the queue pane as a ghost row (docs/design.md
@@ -107,6 +107,8 @@ class QueueController(
     private val logWarn: (String) -> Unit = {},
     /** The autosave preference (docs/design.md §6.3 item 5) — [PlaylistSettings.autosaveEnabled] in production, a plain lambda here so it's fakeable in a JVM unit test. */
     private val autosaveEnabled: () -> Boolean = { true },
+    /** The autosave debounce — [PlaylistSettings.autosaveDelayMs] in production; read each time a timer starts, so a new `intervalo` applies from the next edit on. */
+    private val autosaveDelayMs: () -> Long = { DEFAULT_AUTOSAVE_DEBOUNCE_MS },
     /** Hosts the autosave debounce timer (see [scheduleAutosave]) — pass the owning `ViewModel`'s `viewModelScope` in production so the timer dies with it; a test passes its own `TestScope` to drive the delay with virtual time. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
@@ -483,7 +485,7 @@ class QueueController(
     }
 
     /**
-     * Restarts the 30s "no new changes" autosave debounce (docs/design.md
+     * Restarts the "no new changes" autosave debounce ([autosaveDelayMs], 30s by default) (docs/design.md
      * §6.3 item 5) on [worktree] — cancels any still-pending timer first, so
      * a burst of edits (e.g. 5 quick `:queue add`s) collapses into whatever
      * the *last* one schedules, rather than firing once per edit. No-ops
@@ -494,8 +496,9 @@ class QueueController(
         autosaveJob?.cancel()
         autosaveJob = null
         if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) return
+        val delayMs = autosaveDelayMs()
         autosaveJob = scope.launch {
-            delay(AUTOSAVE_DEBOUNCE_MS)
+            delay(delayMs)
             // Clear the reference to *this* job before calling autosaveCommitIfDirty -- its
             // first step is cancelAutosaveTimer(), and cancelling the job that's currently
             // running it would self-cancel, aborting before the commit ever runs.

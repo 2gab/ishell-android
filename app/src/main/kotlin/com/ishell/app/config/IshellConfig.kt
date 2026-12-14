@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.config
+
+/**
+ * The app's single source of truth for user settings (docs/design.md §6.9,
+ * mode `C`). Every field has its default here, and only here: `:set all&`
+ * is literally `IshellConfig()`.
+ *
+ * Persisted as `config.toml` by [ConfigStore]; exposed to the UI as a
+ * `StateFlow<IshellConfig>`. Theme and visualizer style are not in this
+ * class yet — they become config keys in etapa C2.
+ */
+data class IshellConfig(
+    val density: Density = Density.Comfortable,
+    val cover: Cover = Cover.Pixel,
+    val wallpaper: Wallpaper = Wallpaper.None,
+    /** Base text size in sp; every other text size scales proportionally from it. */
+    val fontSp: Int = FONT.default,
+    /** Opacity of the panes' background, in percent. */
+    val panesPercent: Int = PANES.default,
+    val autosave: Boolean = true,
+    /** How long a dirty playlist sits untouched before autosave commits it, in seconds. */
+    val autosaveIntervalS: Int = AUTOSAVE_INTERVAL.default,
+) {
+    enum class Density(val token: String) { Comfortable("comfortable"), Compact("compact") }
+
+    enum class Cover(val token: String) { Pixel("pixel"), Full("full") }
+
+    enum class Wallpaper(val token: String) { None("none"), Mountains("mountains") }
+
+    /**
+     * An inclusive integer range walked in fixed steps, the model behind
+     * every [com.ishell.app.ui.components.Stepper] in mode `C`. Pure so the
+     * limits are unit-testable without Compose.
+     */
+    data class StepRange(val min: Int, val max: Int, val step: Int, val default: Int) {
+        init {
+            require(min <= default && default <= max) { "default $default outside $min..$max" }
+            require(step > 0 && (max - min) % step == 0) { "step $step does not divide $min..$max" }
+        }
+
+        fun canDecrement(value: Int): Boolean = value > min
+        fun canIncrement(value: Int): Boolean = value < max
+
+        /** One step down, clamped at [min]; an off-grid value snaps to the grid point below it. */
+        fun decrement(value: Int): Int = (snapDown(value - 1)).coerceIn(min, max)
+
+        /** One step up, clamped at [max]; an off-grid value snaps to the grid point above it. */
+        fun increment(value: Int): Int = (snapDown(value) + step).coerceIn(min, max)
+
+        /** Whether [value] is a value this range can hold (inside and on the step grid). */
+        fun accepts(value: Int): Boolean = value in min..max && (value - min) % step == 0
+
+        private fun snapDown(value: Int): Int = min + Math.floorDiv(value - min, step) * step
+    }
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+
+        /** `font`: 11–17sp. The default (13) is the size every screen had before this setting existed. */
+        val FONT = StepRange(min = 11, max = 17, step = 1, default = 13)
+
+        /** `panes`: 60–100%, in steps of 5. */
+        val PANES = StepRange(min = 60, max = 100, step = 5, default = 80)
+
+        /** `intervalo` (autosave): 10–120s, in steps of 10. */
+        val AUTOSAVE_INTERVAL = StepRange(min = 10, max = 120, step = 10, default = 30)
+    }
+}

@@ -239,13 +239,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             }
 
             val app = context as IshellApplication
+            val playlistSettings = PlaylistSettings { app.configStore.current }
             val controllerAdapter = MediaControllerQueuePlayer { controller }
             val queue = QueueController(
                 store = app.playlistStore(),
                 resolveTrack = { id -> app.library().track(id) },
                 queuePlayer = controllerAdapter,
                 logWarn = { message -> android.util.Log.w("PlayerViewModel", message) },
-                autosaveEnabled = { PlaylistSettings.autosaveEnabled(context) },
+                autosaveEnabled = playlistSettings::autosaveEnabled,
+                autosaveDelayMs = playlistSettings::autosaveDelayMs,
                 // Shares this ViewModel's own scope so the debounce timer dies with it, rather
                 // than owning an independent one QueueController would need to cancel itself.
                 scope = viewModelScope,

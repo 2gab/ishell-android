@@ -2,6 +2,7 @@
 
 package com.ishell.app.command
 
+import com.ishell.app.config.ConfigCommands
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.player.VizStyle
 
@@ -104,6 +105,12 @@ class CommandRouter(
     private val onAddTo: (target: String) -> Unit = {},
     /** The playlist `⋯` menu's `duplicar` (docs/design.md §6.3) on the *checked-out* playlist; the menu itself (any playlist row) calls `QueueController.duplicatePlaylist` directly instead, since it already has that row's id. */
     private val onDuplicatePlaylist: (newName: String) -> Unit = {},
+    /** `:set key=valor` for a config key (docs/design.md §6.9) — `ConfigCommands.set` in the app. */
+    private val onSetOption: (key: String, value: String) -> Echo = { key, _ -> ConfigCommands.unknownOption(key) },
+    /** `:set key?` — `ConfigCommands.query` in the app. */
+    private val onQueryOption: (key: String) -> Echo = { key -> ConfigCommands.unknownOption(key) },
+    /** `:set all&` — opens the restore-defaults confirmation; nothing is reset until it's confirmed. */
+    private val onRequestReset: () -> Unit = {},
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -118,7 +125,7 @@ class CommandRouter(
     fun next(): Echo = dispatch("next")
     fun previous(): Echo = dispatch("prev")
     fun togglePlayPause(): Echo = dispatch("toggle")
-    fun switchToMode(number: Int): Echo = dispatch(number.toString())
+    fun switchToMode(number: Int): Echo = dispatch(ModeRegistry.tokenOf(number))
     fun quit(): Echo = dispatch("q")
     fun seek(ms: Long): Echo = dispatch("seek ${formatSeekArg(ms)}")
     fun setVolume(percent: Int): Echo = dispatch("vol $percent")
@@ -141,12 +148,15 @@ class CommandRouter(
     fun moveSelected(direction: MoveDirection): Echo = dispatch("mv ${direction.token()}")
     fun addTo(target: String): Echo = dispatch("add-to $target")
     fun duplicatePlaylist(newName: String): Echo = dispatch("dup $newName")
+    fun setOption(key: String, value: String): Echo = dispatch("set $key=$value")
+    fun queryOption(key: String): Echo = dispatch("set $key?")
+    fun resetConfig(): Echo = dispatch("set all&")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
             if (switchMode(command.number)) {
                 val label = ModeRegistry.labelOf(command.number) ?: command.number.toString()
-                Echo(commandText = ": ${command.number}", announcement = "modo $label")
+                Echo(commandText = ": ${ModeRegistry.tokenOf(command.number)}", announcement = "modo $label")
             } else {
                 unknownCommandEcho(trimmedInput)
             }
@@ -253,6 +263,12 @@ class CommandRouter(
         is Command.AddTo -> {
             onAddTo(command.target)
             Echo(": add-to ${command.target}", "adicionando a ${command.target}")
+        }
+        is Command.SetOption -> onSetOption(command.key, command.value)
+        is Command.QueryOption -> onQueryOption(command.key)
+        Command.ResetConfig -> {
+            onRequestReset()
+            Echo(": set all&", "confirme para restaurar os padrões")
         }
         is Command.DuplicatePlaylist -> {
             onDuplicatePlaylist(command.newName)

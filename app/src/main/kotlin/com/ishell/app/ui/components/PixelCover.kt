@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.ishell.app.config.IshellConfig
 import com.ishell.app.ui.theme.IshellTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,11 +28,17 @@ import kotlin.random.Random
 /** Side of the downscaled grid the "pixel" filter (docs/android.md §6) reduces any cover to. */
 private const val PIXEL_GRID = 16
 
+/** Longest side a `full` cover is decoded at — plenty for the largest cover slot, without holding a 3000px bitmap. */
+private const val FULL_COVER_MAX_PX = 512
+
 /**
- * Track cover (docs/design.md §6.2): embedded artwork through the "pixel"
- * filter when [coverArt] decodes to something, the procedural placeholder
- * otherwise. Never extracts a color palette from the art to feed the theme
- * (§6.2 — explicitly out of scope, decorative only).
+ * Track cover (docs/design.md §6.2): embedded artwork when [coverArt]
+ * decodes to something, the procedural placeholder otherwise. How the art
+ * is drawn follows mode `C`'s `cover` key ([IshellTheme.cover]): `pixel`
+ * (the default) runs it through the "pixel" filter, `full` shows it as is,
+ * center-cropped to the slot. Every screen that shows a cover goes through
+ * here, so the setting applies everywhere at once. Never extracts a color
+ * palette from the art to feed the theme (§6.2 — decorative only).
  */
 @Composable
 fun TrackCover(coverArt: ByteArray?, seed: Int, modifier: Modifier = Modifier) {
@@ -38,20 +47,54 @@ fun TrackCover(coverArt: ByteArray?, seed: Int, modifier: Modifier = Modifier) {
         return
     }
 
+    val style = IshellTheme.cover
     // Decoding + downscaling off the main thread: embedded art can be a few
     // hundred KB to a couple MB, too much to decode during composition.
-    val pixelated by produceState<ImageBitmap?>(initialValue = null, coverArt) {
-        value = withContext(Dispatchers.Default) { coverArt.toPixelatedBitmap() }
+    val decoded by produceState<ImageBitmap?>(initialValue = null, coverArt, style) {
+        value = withContext(Dispatchers.Default) {
+            when (style) {
+                IshellConfig.Cover.Pixel -> coverArt.toPixelatedBitmap()
+                IshellConfig.Cover.Full -> coverArt.toFullBitmap()
+            }
+        }
     }
 
-    val bitmap = pixelated
+    val bitmap = decoded
     if (bitmap == null) {
         PixelCover(seed = seed, modifier = modifier)
     } else {
         Canvas(modifier = modifier.fillMaxSize()) {
-            drawPixelated(bitmap)
+            when (style) {
+                IshellConfig.Cover.Pixel -> drawPixelated(bitmap)
+                IshellConfig.Cover.Full -> drawCenterCropped(bitmap)
+            }
         }
     }
+}
+
+/** Decodes at most [FULL_COVER_MAX_PX] on the longest side (power-of-two subsampling, then an exact scale). */
+private fun ByteArray.toFullBitmap(): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(this, 0, size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= FULL_COVER_MAX_PX) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(this, 0, size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    return decoded.asImageBitmap()
+}
+
+/** Fills this [DrawScope] with [bitmap], scaled smoothly and cropped around its center (no letterboxing). */
+private fun DrawScope.drawCenterCropped(bitmap: ImageBitmap) {
+    val scale = maxOf(size.width / bitmap.width, size.height / bitmap.height)
+    val srcWidth = (size.width / scale).toInt().coerceIn(1, bitmap.width)
+    val srcHeight = (size.height / scale).toInt().coerceIn(1, bitmap.height)
+    drawImage(
+        image = bitmap,
+        srcOffset = IntOffset((bitmap.width - srcWidth) / 2, (bitmap.height - srcHeight) / 2),
+        srcSize = IntSize(srcWidth, srcHeight),
+        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+        filterQuality = FilterQuality.Medium,
+    )
 }
 
 /**
@@ -71,7 +114,7 @@ private fun ByteArray.toPixelatedBitmap(): ImageBitmap? {
 private fun DrawScope.drawPixelated(bitmap: ImageBitmap) {
     drawImage(
         image = bitmap,
-        dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
         filterQuality = FilterQuality.None,
     )
 }

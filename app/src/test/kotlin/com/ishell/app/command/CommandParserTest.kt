@@ -2,6 +2,7 @@
 
 package com.ishell.app.command
 
+import com.ishell.app.modes.ModeRegistry
 import com.ishell.player.VizStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,9 +79,38 @@ class CommandParserTest {
     }
 
     @Test
-    fun `set viz with an unknown style or key is unknown`() {
-        assertTrue(CommandParser.parse(":set viz=sparkles") is ParseResult.Unknown)
-        assertTrue(CommandParser.parse(":set theme=dark") is ParseResult.Unknown)
+    fun `set with any other key or an invalid viz is a generic SetOption, validated later by ConfigCommands`() {
+        assertEquals(ParseResult.Ok(Command.SetOption("viz", "sparkles")), CommandParser.parse(":set viz=sparkles"))
+        assertEquals(ParseResult.Ok(Command.SetOption("theme", "dark")), CommandParser.parse(":set theme=dark"))
+        assertEquals(ParseResult.Ok(Command.SetOption("font", "14")), CommandParser.parse(":set font=14"))
+        assertEquals(ParseResult.Ok(Command.SetOption("density", "compact")), CommandParser.parse(":set density = compact"))
+    }
+
+    @Test
+    fun `set key question mark and bare set key are queries`() {
+        assertEquals(ParseResult.Ok(Command.QueryOption("font")), CommandParser.parse(":set font?"))
+        assertEquals(ParseResult.Ok(Command.QueryOption("font")), CommandParser.parse(":set font"))
+        assertEquals(ParseResult.Ok(Command.QueryOption("viz")), CommandParser.parse(":set viz?"))
+    }
+
+    @Test
+    fun `set all ampersand is the reset command`() {
+        assertEquals(ParseResult.Ok(Command.ResetConfig), CommandParser.parse(":set all&"))
+    }
+
+    @Test
+    fun `malformed set is unknown`() {
+        assertTrue(CommandParser.parse(":set") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":set =14") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":set ?") is ParseResult.Unknown)
+        assertTrue(CommandParser.parse(":set two words?") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `c and config open mode C, its internal number does not`() {
+        assertEquals(ParseResult.Ok(Command.SwitchMode(ModeRegistry.CONFIG)), CommandParser.parse(":c"))
+        assertEquals(ParseResult.Ok(Command.SwitchMode(ModeRegistry.CONFIG)), CommandParser.parse(":config"))
+        assertTrue(CommandParser.parse(":${ModeRegistry.CONFIG}") is ParseResult.Unknown)
     }
 
     @Test

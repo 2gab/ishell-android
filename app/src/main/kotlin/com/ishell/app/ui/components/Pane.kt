@@ -17,12 +17,12 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 
@@ -67,7 +67,18 @@ fun Pane(
         // placed, not the scroll viewport's own clip region (visual review
         // item 4 caught this concretely: "track"'s label clipped by the status
         // bar in PlayerMode's landscape layout).
-        Box(modifier = Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp, bottom = 8.dp)) {
+        // Top clearance follows the label's own size (`font`, mode C) so a 17sp label still
+        // never overlaps the content; `compact` trims the slack around it and the bottom gap.
+        val labelSp = density.textSp(-2)
+        val labelHeight = with(LocalDensity.current) { labelSp.toDp() } * 1.35f
+        Box(
+            modifier = Modifier.padding(
+                top = labelHeight + density.space(6.dp),
+                start = 8.dp,
+                end = 8.dp,
+                bottom = density.space(8.dp),
+            ),
+        ) {
             content()
         }
 
@@ -81,7 +92,7 @@ fun Pane(
             style = TextStyle(
                 color = tokens.dim,
                 fontFamily = IshellFontFamily,
-                fontSize = (density.bodyTextSp - 2).sp,
+                fontSize = density.textSp(-2),
             ),
         )
 
