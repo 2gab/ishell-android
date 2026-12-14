@@ -168,12 +168,11 @@ private fun PeriodButton(label: String, selected: Boolean, onClick: () -> Unit, 
 
 // --- Heatmap ----------------------------------------------------------------
 
-/** Cell color for [HeatmapGrid.levelOf]: `surface` for nothing heard, then `deepDark → deep → accent`. */
+/** Cell color for [HeatmapGrid.levelOf], the board's: `surface` for nothing heard, then `deepDark → deep → accent`. */
 private fun heatColor(level: Int, tokens: IshellTokens): Color = when (level) {
     0 -> tokens.surface
     1 -> tokens.deepDark
     2 -> tokens.deep
-    3 -> lerp(tokens.deep, tokens.accent, 0.5f)
     else -> tokens.accent
 }
 
@@ -231,8 +230,9 @@ private fun HeatmapPane(
                     }
                 }
                 val labelSize = density.textSp(-2)
-                // Three monospace letters plus a gap, in columns: labels closer than that are dropped.
-                val labelWidth = with(androidx.compose.ui.platform.LocalDensity.current) { (labelSize.toDp() * 0.6f * 3) + 8.dp }
+                // The locale's longest month name, in monospace letters, plus a gap: labels closer than that are dropped.
+                val longestMonth = remember { (1..12).maxOf { StatsFormat.monthLabel(it).length } }
+                val labelWidth = with(androidx.compose.ui.platform.LocalDensity.current) { (labelSize.toDp() * 0.6f * longestMonth) + 8.dp }
                 val minGap = (labelWidth / pitch).toInt() + 1
                 AxisLabels(
                     labels = grid.monthLabels(minGap).map { (column, month) -> column to StatsFormat.monthLabel(month) },

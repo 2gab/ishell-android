@@ -74,12 +74,12 @@ class HeatmapGrid(val today: LocalDate, val weeks: Int, val firstDayOfWeek: DayO
         const val LANDSCAPE_WEEKS = 52
 
         /** Number of intensity levels above empty. */
-        const val LEVELS = 4
+        const val LEVELS = 3
 
         /**
          * A day's intensity, `0` (nothing heard) to [LEVELS], relative to the
          * day with the most listening in the visible window ([maxMs]): each
-         * level is a quarter of it, so only days near the top get [LEVELS].
+         * level is a third of it, so only days near the top get [LEVELS].
          */
         fun levelOf(listeningMs: Long, maxMs: Long): Int {
             if (listeningMs <= 0 || maxMs <= 0) return 0

@@ -79,7 +79,7 @@ class HeatmapGridTest {
     fun `month labels alternate back from the current month, as on the board`() {
         val grid = HeatmapGrid(monday, 26, DayOfWeek.SUNDAY)
         val labels = grid.monthLabels(minGapColumns = 3)
-        assertEquals(listOf("jun", "aug", "oct", "dec"), labels.map { StatsFormat.monthLabel(it.second) })
+        assertEquals(listOf(6, 8, 10, 12), labels.map { it.second })
         // June began before the grid: it labels column 0. The others sit where their 1st falls.
         assertEquals(0, labels.first().first)
         assertEquals(grid.columnOf(LocalDate.of(2026, 8, 1)), labels[1].first)
@@ -95,19 +95,18 @@ class HeatmapGridTest {
     }
 
     @Test
-    fun `levels are quarters of the window's busiest day`() {
-        val max = 4_000L
+    fun `levels are thirds of the window's busiest day, as on the board`() {
+        val max = 3_000L
+        assertEquals(3, HeatmapGrid.LEVELS)
         assertEquals(0, HeatmapGrid.levelOf(0, max))
         assertEquals(1, HeatmapGrid.levelOf(1, max))
         assertEquals(1, HeatmapGrid.levelOf(1_000, max))
         assertEquals(2, HeatmapGrid.levelOf(1_001, max))
         assertEquals(2, HeatmapGrid.levelOf(2_000, max))
         assertEquals(3, HeatmapGrid.levelOf(2_001, max))
-        assertEquals(3, HeatmapGrid.levelOf(3_000, max))
-        assertEquals(4, HeatmapGrid.levelOf(3_001, max))
-        assertEquals(4, HeatmapGrid.levelOf(max, max))
-        assertEquals(4, HeatmapGrid.levelOf(max * 2, max))
+        assertEquals(3, HeatmapGrid.levelOf(max, max))
+        assertEquals(3, HeatmapGrid.levelOf(max * 2, max))
         assertEquals(0, HeatmapGrid.levelOf(500, 0))
-        assertEquals(4, HeatmapGrid.levelOf(Long.MAX_VALUE, Long.MAX_VALUE))
+        assertEquals(3, HeatmapGrid.levelOf(Long.MAX_VALUE, Long.MAX_VALUE))
     }
 }
