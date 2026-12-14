@@ -22,6 +22,7 @@ class ConfigCodecTest {
         autosave = false,
         autosaveIntervalS = 60,
         lyricsStyle = LyricsStyle.Typewriter,
+        history = false,
     )
 
     @Test
@@ -51,6 +52,9 @@ class ConfigCodecTest {
             [playlist]
             autosave = true
             autosave_interval = 30
+
+            [history]
+            history = true
 
             """.trimIndent(),
             TomlWriter.write(ConfigCodec.encode(IshellConfig())),

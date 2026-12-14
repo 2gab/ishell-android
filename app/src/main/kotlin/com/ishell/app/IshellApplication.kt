@@ -4,10 +4,14 @@ package com.ishell.app
 
 import android.app.Application
 import com.ishell.app.config.ConfigStore
+import com.ishell.app.history.PlayHistoryRecorder
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.coreffi.IshellCore
+import com.ishell.player.PlayContextProvider
 import com.ishell.player.VisualizerDisplay
 import com.ishell.player.VizStyle
+import com.ishell.player.history.PlayCheckpointFile
+import com.ishell.player.history.PlayHistorySink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +31,7 @@ import java.io.File
  * to block [onCreate] on disk I/O when every real caller already goes
  * through the suspending [library] accessor.
  */
-class IshellApplication : Application() {
+class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextProvider {
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -55,9 +59,36 @@ class IshellApplication : Application() {
         )
     }
 
+    private val listeningHistoryDeferred: Deferred<IshellCore.ListeningHistory> by lazy {
+        applicationScope.async(Dispatchers.IO) { library().openListeningHistory() }
+    }
+
+    /**
+     * Listening history (docs/design.md §6.8): the playback service's play
+     * tracker writes through this, the library preview and the player read
+     * play counts from it. App-wide since the service records with no screen open.
+     */
+    val playHistory: PlayHistoryRecorder by lazy {
+        PlayHistoryRecorder(
+            history = { listeningHistoryDeferred.await() },
+            checkpoints = PlayCheckpointFile(File(filesDir, PlayCheckpointFile.FILE_NAME)),
+            enabled = { configStore.current.history },
+            scope = applicationScope,
+            logWarn = { message -> android.util.Log.w("PlayHistory", message) },
+        )
+    }
+
+    override val playHistorySink: PlayHistorySink get() = playHistory
+
+    /** Kept current by `PlayerViewModel` from the worktree; read by the play tracker when a play starts. */
+    @Volatile
+    override var checkedOutPlaylistId: String? = null
+
     override fun onCreate() {
         super.onCreate()
         libraryDeferred
+        // A play left half-recorded by a killed app is recorded (as `stopped`) before anything new.
+        playHistory.recoverPending()
         // `viz = off` (mode C) stops the visualizer's capture and FFT app-wide, whatever
         // is on screen -- see VisualizerGate. Set synchronously first so the playback
         // service never starts capturing before the collector below has run.

@@ -30,6 +30,8 @@ data class IshellConfig(
     val autosave: Boolean = true,
     /** How long a dirty playlist sits untouched before autosave commits it, in seconds. */
     val autosaveIntervalS: Int = AUTOSAVE_INTERVAL.default,
+    /** Whether finished plays are recorded in the listening history (docs/design.md §6.8). `off` stops recording; it never deletes anything. */
+    val history: Boolean = true,
 ) {
     enum class Theme(val token: String) {
         Ishell("ishell"),

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -34,6 +35,7 @@ import com.ishell.app.queue.QueueController
 import com.ishell.app.queue.QueueMediaItem
 import com.ishell.app.queue.QueuePlayer
 import com.ishell.coreffi.IshellCore
+import com.ishell.player.PlayItemExtras
 import com.ishell.player.PlaybackService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,6 +43,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -87,6 +93,8 @@ data class PlayerUiState(
     @Suppress("ArrayInDataClass") val coverArt: ByteArray? = null,
     val repeatMode: RepeatMode = RepeatMode.Off,
     val shuffleEnabled: Boolean = false,
+    /** Counted plays of [currentRecordingId] (docs/design.md §6.2 `track 1 / 14 · plays 14`) — `null` until known. */
+    val currentPlays: Int? = null,
 )
 
 /**
@@ -174,9 +182,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val worktree = _worktreeState.value
             val currentWorktreeItem = worktree.items.firstOrNull { it.itemId == currentMediaId }
             val metadata = player.mediaMetadata
+            val recordingId = currentWorktreeItem?.recordingId
             _uiState.value = _uiState.value.copy(
                 currentMediaId = currentMediaId,
-                currentRecordingId = currentWorktreeItem?.recordingId,
+                currentRecordingId = recordingId,
+                // Never show the previous track's count while the new one loads.
+                currentPlays = _uiState.value.currentPlays.takeIf { recordingId == _uiState.value.currentRecordingId },
                 currentTitle = resolveCurrentTitle(metadata.title?.toString(), currentWorktreeItem?.title),
                 currentArtist = metadata.artist?.toString(),
                 currentAlbum = metadata.albumTitle?.toString(),
@@ -253,7 +264,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 scope = viewModelScope,
             )
             queueController = queue
-            launch { queue.worktreeState.collect { worktree -> _worktreeState.value = worktree; refreshQueueFields(mediaController) } }
+            launch {
+                queue.worktreeState.collect { worktree ->
+                    _worktreeState.value = worktree
+                    app.checkedOutPlaylistId = worktree.checkedOut?.id
+                    refreshQueueFields(mediaController)
+                }
+            }
+            launch { app.playHistory.echoes.collect { echo -> _playbackEcho.emit(echo) } }
+            // `plays N` for the current track: re-read when the track changes and whenever a play
+            // is recorded or the history cleared, so it updates without reopening the screen.
+            launch {
+                combine(_uiState.map { it.currentRecordingId }.distinctUntilChanged(), app.playHistory.changes) { id, _ -> id }
+                    .collectLatest { recordingId ->
+                        val plays = recordingId?.let { app.playHistory.recordingStats(it)?.playCount }
+                        if (_uiState.value.currentRecordingId == recordingId) _uiState.value = _uiState.value.copy(currentPlays = plays)
+                    }
+            }
             launch { queue.playbackEcho.collect { echo -> _playbackEcho.emit(echo) } }
             launch { queue.ghostRemovals.collect { ghosts -> _ghostRemovals.value = ghosts } }
             launch { queue.readOnlyCommitLabel.collect { label -> _readOnlyCommitLabel.value = label } }
@@ -554,6 +581,7 @@ private class MediaControllerQueuePlayer(private val controller: () -> MediaCont
     }
 }
 
+/** [PlayItemExtras] carry what the playback service's play tracker needs (docs/design.md §6.8). */
 private fun QueueMediaItem.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(itemId)
     .setUri(uri)
@@ -565,6 +593,12 @@ private fun QueueMediaItem.toMediaItem(): MediaItem = MediaItem.Builder()
             .setTrackNumber(trackNo)
             .setDiscNumber(discNo)
             .setRecordingYear(year)
+            .setExtras(
+                Bundle().apply {
+                    recordingId?.let { putString(PlayItemExtras.RECORDING_ID, it) }
+                    durationMs?.let { putLong(PlayItemExtras.DURATION_MS, it) }
+                },
+            )
             .build(),
     )
     .build()
