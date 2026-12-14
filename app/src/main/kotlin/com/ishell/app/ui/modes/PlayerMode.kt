@@ -424,10 +424,9 @@ private fun PlayerDetails(
                     style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(5)),
                 )
                 MetaRow("artist", uiState.currentArtist ?: "—")
-                // No "plays" count here (unlike the mockup's "track 1/14 · plays 14"):
-                // that needs scrobble/play-count storage, which doesn't exist until the
-                // `stats` mode's backing infra does (docs/design.md §6.8, out of scope here).
-                MetaRow("track", trackRow(uiState.trackNumber, uiState.totalTrackCount))
+                // `track 1 / 14 · plays 14` (02b-player-volume.png): counted plays from the
+                // listening history (docs/design.md §6.8).
+                MetaRow("track", trackRow(uiState.trackNumber, uiState.totalTrackCount, uiState.currentPlays))
                 // album+codec share a line (review item: in landscape, the narrower right
                 // column wraps this block onto enough extra lines to starve `cava`'s own
                 // weight(1f) down to its label) -- this is the one row sacrificed to buy that
@@ -571,10 +570,17 @@ private fun albumRow(album: String?, year: Int?): String = when {
     else -> "$album · $year"
 }
 
-private fun trackRow(trackNumber: Int?, totalTrackCount: Int?): String = when {
-    trackNumber == null -> "—"
-    totalTrackCount == null -> "$trackNumber"
-    else -> "$trackNumber / $totalTrackCount"
+internal fun trackRow(trackNumber: Int?, totalTrackCount: Int?, plays: Int? = null): String {
+    val position = when {
+        trackNumber == null -> null
+        totalTrackCount == null -> "$trackNumber"
+        else -> "$trackNumber / $totalTrackCount"
+    }
+    return when {
+        plays == null -> position ?: "—"
+        position == null -> "plays $plays"
+        else -> "$position · plays $plays"
+    }
 }
 
 /**

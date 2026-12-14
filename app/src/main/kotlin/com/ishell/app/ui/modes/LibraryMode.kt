@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ishell.app.library.LibraryLevel
 import com.ishell.app.library.LibraryUiState
+import com.ishell.app.library.PreviewPlays
 import com.ishell.app.library.ScanState
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.PlayingIndicator
@@ -44,6 +45,7 @@ import com.ishell.app.ui.components.PlayingState
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.formatMs
+import com.ishell.app.ui.formatPlaysLine
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.coreffi.IshellCore
@@ -170,7 +172,7 @@ private fun BrowseLayout(
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
-                    PreviewColumn(uiState.previewTrack, onOpenAddTo, loadCover, modifier = Modifier.weight(1f).fillMaxHeight())
+                    PreviewColumn(uiState.previewTrack, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -182,9 +184,11 @@ private fun BrowseLayout(
                     }
                     PreviewPaneHorizontal(
                         uiState.previewTrack,
+                        uiState.previewPlays,
                         onOpenAddTo,
                         loadCover,
-                        modifier = Modifier.fillMaxWidth().height(96.dp).padding(top = 8.dp),
+                        // Tall enough for title, time/codec, plays and the `+ adicionar a…` chip.
+                        modifier = Modifier.fillMaxWidth().height(116.dp).padding(top = 8.dp),
                     )
                 }
             }
@@ -433,7 +437,7 @@ private fun BrowseRow(
 
 /** The landscape third column: same content as [PreviewPaneHorizontal], laid out vertically with a bigger cover. */
 @Composable
-private fun PreviewColumn(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
+private fun PreviewColumn(track: IshellCore.TrackRow?, plays: PreviewPlays?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
 
@@ -457,6 +461,7 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, 
                     style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 )
                 PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
+                PreviewPlaysLine(track, plays)
                 AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 8.dp))
             }
         }
@@ -465,7 +470,7 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, 
 
 /** The portrait bottom bar: small cover beside the text, same content as [PreviewColumn]. */
 @Composable
-private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
+private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, plays: PreviewPlays?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
 
@@ -486,6 +491,7 @@ private fun PreviewPaneHorizontal(track: IshellCore.TrackRow?, onOpenAddTo: () -
                 Column(modifier = Modifier.padding(start = 12.dp)) {
                     BasicText(track.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
                     PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
+                    PreviewPlaysLine(track, plays)
                     AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -505,6 +511,19 @@ private fun AddToChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .combinedClickable(onClick = onClick)
             .semantics { contentDescription = "adicionar a" },
         style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
+    )
+}
+
+/** `plays 9 · last 2d` (docs/design.md §6.4) — nothing until [plays] is for [track], so a previous track's count never shows. */
+@Composable
+private fun PreviewPlaysLine(track: IshellCore.TrackRow, plays: PreviewPlays?, modifier: Modifier = Modifier) {
+    if (plays == null || plays.recordingId != track.id) return
+    val tokens = IshellTheme.tokens
+    val density = IshellTheme.density
+    BasicText(
+        text = formatPlaysLine(plays.playCount, plays.lastPlayedAtUnixMs, System.currentTimeMillis()),
+        modifier = modifier,
+        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
     )
 }
 

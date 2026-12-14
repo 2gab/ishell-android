@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val PREFS_NAME = "ishell_library"
@@ -59,6 +63,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val lastScan = prefs.getLong(KEY_LAST_SCAN_COMPLETED_AT_MS, 0L)
                 if (System.currentTimeMillis() - lastScan > AUTO_RESCAN_INTERVAL_MS) rescanAll()
             }
+        }
+        // The preview's `plays N · last 2d`: re-read when the previewed track changes and whenever
+        // a play is recorded or the history cleared, so it updates without reopening the screen.
+        viewModelScope.launch {
+            val playHistory = (getApplication<Application>() as IshellApplication).playHistory
+            combine(_uiState.map { it.previewTrack?.id }.distinctUntilChanged(), playHistory.changes) { id, _ -> id }
+                .collectLatest { recordingId ->
+                    val plays = recordingId?.let { id ->
+                        playHistory.recordingStats(id)?.let { PreviewPlays(id, it.playCount, it.lastPlayedAtUnixMs) }
+                    }
+                    _uiState.value = _uiState.value.copy(previewPlays = plays)
+                }
         }
     }
 

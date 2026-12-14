@@ -41,6 +41,8 @@ data class LibraryUiState(
     val playingTrackId: String? = null,
     val playingArtist: String? = null,
     val playingAlbum: String? = null,
+    /** Play count/last play for the preview pane (docs/design.md §6.4) — for [PreviewPlays.recordingId], which may lag [previewTrack] for a moment. */
+    val previewPlays: PreviewPlays? = null,
 ) {
     val breadcrumb: String
         get() = when (val level = level) {
@@ -66,6 +68,9 @@ data class LibraryUiState(
             }
         }
 }
+
+/** `plays N · last 2d` in the library preview: counted plays of [recordingId] and the latest one (Unix ms). */
+data class PreviewPlays(val recordingId: String, val playCount: Int, val lastPlayedAtUnixMs: Long?)
 
 /**
  * Mirrors `ishell-core`'s own `effective_artist` fallback (album_artist, else

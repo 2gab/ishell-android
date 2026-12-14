@@ -13,6 +13,17 @@ fun formatMs(ms: Long): String {
 fun truncateTitle(title: String, maxChars: Int): String =
     if (title.length <= maxChars) title else title.take((maxChars - 1).coerceAtLeast(1)) + "…"
 
+/**
+ * The library preview's plays line (docs/design.md §6.4, `04-library.png`):
+ * `plays 9 · last 2d`, or `plays 0 · nunca` for a track with no counted play.
+ */
+fun formatPlaysLine(playCount: Int, lastPlayedAtMs: Long?, nowMs: Long): String =
+    if (playCount <= 0 || lastPlayedAtMs == null) {
+        "plays 0 · nunca"
+    } else {
+        "plays $playCount · last ${formatRelativeTime(nowMs, lastPlayedAtMs)}"
+    }
+
 /** `"3h"`, `"2d"`, ... for mode 3's commit log (docs/design.md §6.3) — [nowMs]/[thenMs] are both `System.currentTimeMillis()`-style unix millis. */
 fun formatRelativeTime(nowMs: Long, thenMs: Long): String {
     val diffMs = (nowMs - thenMs).coerceAtLeast(0L)
