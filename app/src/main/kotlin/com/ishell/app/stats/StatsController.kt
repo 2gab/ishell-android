@@ -208,8 +208,8 @@ class StatsController(
         /** What entering the mode says: history off first, then empty, then today's numbers. */
         fun entryEcho(snapshot: StatsSnapshot, historyEnabled: Boolean): Echo = when {
             !historyEnabled -> Echo(
-                ": histórico desligado · :set history on",
-                "histórico desligado; use set history on para voltar a gravar",
+                ": histórico desligado · :set history=on",
+                "histórico desligado; use set history igual a on para voltar a gravar",
                 isWarn = true,
             )
             !snapshot.hasHistory -> Echo(": toque play — o histórico começa aqui", "sem histórico ainda; toque play e o histórico começa aqui")

@@ -229,7 +229,7 @@ class StatsControllerTest {
         runCurrent()
         assertTrue(h.controller.state.value.snapshot!!.hasHistory)
         val echo = h.echoes.single()
-        assertEquals(": histórico desligado · :set history on", echo.commandText)
+        assertEquals(": histórico desligado · :set history=on", echo.commandText)
         assertTrue(echo.isWarn)
     }
 
