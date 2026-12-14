@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
@@ -69,11 +69,9 @@ fun Pane(
         // bar in PlayerMode's landscape layout).
         // Top clearance follows the label's own size (`font`, mode C) so a 17sp label still
         // never overlaps the content; `compact` trims the slack around it and the bottom gap.
-        val labelSp = density.textSp(-2)
-        val labelHeight = with(LocalDensity.current) { labelSp.toDp() } * 1.35f
         Box(
             modifier = Modifier.padding(
-                top = labelHeight + density.space(6.dp),
+                top = paneTopPadding(),
                 start = 8.dp,
                 end = 8.dp,
                 bottom = density.space(8.dp),
@@ -82,12 +80,15 @@ fun Pane(
             content()
         }
 
+        // The label line and the corner actions have no background of their own: any solid
+        // patch (it used to be `panelOpaque`) shows up as a lighter/darker box over the
+        // translucent `panel` (`panes` < 100%) and over the wallpaper. Nothing needs hiding
+        // there anyway -- the label sits inside the border, and the content starts below it.
         BasicText(
             text = label.lowercase(),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .absoluteOffset(x = 6.dp, y = 1.dp)
-                .background(tokens.panelOpaque)
                 .padding(horizontal = 4.dp),
             style = TextStyle(
                 color = tokens.dim,
@@ -97,24 +98,40 @@ fun Pane(
         )
 
         if (cornerContent != null || onOpenMode != null || onZoom != null) {
+            val glyphTop = ((paneLabelLineHeight() - CORNER_GLYPH_SIZE) / 2).coerceAtLeast(0.dp)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .absoluteOffset(y = 1.dp)
-                    .background(tokens.panelOpaque),
-                verticalAlignment = Alignment.CenterVertically,
+                    .absoluteOffset(y = 1.dp),
+                verticalAlignment = Alignment.Top,
             ) {
                 cornerContent?.invoke()
                 onOpenMode?.let {
-                    PaneCornerAction(glyph = PaneActionGlyph.OpenMode, contentDescription = openModeDescription, onClick = it)
+                    PaneCornerAction(glyph = PaneActionGlyph.OpenMode, contentDescription = openModeDescription, glyphTop = glyphTop, onClick = it)
                 }
                 onZoom?.let {
-                    PaneCornerAction(glyph = PaneActionGlyph.Zoom, contentDescription = zoomDescription, onClick = it)
+                    PaneCornerAction(glyph = PaneActionGlyph.Zoom, contentDescription = zoomDescription, glyphTop = glyphTop, onClick = it)
                 }
             }
         }
     }
 }
+
+/** Height of a [Pane]'s label line (follows `font`, mode C). */
+@Composable
+private fun paneLabelLineHeight(): Dp =
+    with(LocalDensity.current) { IshellTheme.density.textSp(-2).toDp() } * 1.35f
+
+/** Space above a [Pane]'s content: the label's own line plus a gap. */
+@Composable
+private fun paneTopPadding(): Dp = paneLabelLineHeight() + IshellTheme.density.space(6.dp)
+
+/** Visible size of the `↗`/`⤢` glyphs. */
+private val CORNER_GLYPH_SIZE = 12.dp
+
+/** How much taller a [Pane] is than its content (label line, gaps, border), for panes sized to exactly one row of content. */
+@Composable
+fun paneVerticalChrome(): Dp = paneTopPadding() + IshellTheme.density.space(8.dp)
 
 /**
  * One pane corner action. Visually small (matches the mockups' dense glyph
@@ -129,20 +146,22 @@ fun Pane(
 private fun PaneCornerAction(
     glyph: PaneActionGlyph,
     contentDescription: String,
+    glyphTop: Dp,
     onClick: () -> Unit,
 ) {
     val tokens = IshellTheme.tokens
+    // The 48dp touch target reaches down into the content area, but the glyph itself sits
+    // on the label line, so content drawn up there (e.g. tall `cava` bars) never runs under it.
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .wrapContentSize(Alignment.Center)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 role = androidx.compose.ui.semantics.Role.Button
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopCenter,
     ) {
-        PaneActionGlyphIcon(glyph = glyph, color = tokens.dim, modifier = Modifier.size(12.dp))
+        PaneActionGlyphIcon(glyph = glyph, color = tokens.dim, modifier = Modifier.padding(top = glyphTop).size(CORNER_GLYPH_SIZE))
     }
 }

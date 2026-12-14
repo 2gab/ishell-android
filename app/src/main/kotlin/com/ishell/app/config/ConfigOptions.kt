@@ -3,6 +3,7 @@
 package com.ishell.app.config
 
 import com.ishell.app.config.IshellConfig.StepRange
+import com.ishell.player.VizStyle
 
 /**
  * One `config.toml` key: where it lives (`[section] key`), how `:set`
@@ -94,6 +95,10 @@ object ConfigOptions {
     const val LOOK = "look"
     const val PLAYLIST = "playlist"
 
+    val theme = ConfigOption.Choice(
+        "theme", LOOK, IshellConfig.Theme.entries, { it.token }, { it.theme }, { c, v -> c.copy(theme = v) },
+    )
+    val viz = ConfigOption.Choice("viz", LOOK, VizStyle.entries, { it.token }, { it.viz }, { c, v -> c.copy(viz = v) })
     val density = ConfigOption.Choice(
         "density", LOOK, IshellConfig.Density.entries, { it.token }, { it.density }, { c, v -> c.copy(density = v) },
     )
@@ -116,7 +121,7 @@ object ConfigOptions {
      */
     val renamed: Map<Pair<String, String>, ConfigOption> = mapOf((PLAYLIST to "intervalo") to autosaveInterval)
 
-    val all: List<ConfigOption> = listOf(density, cover, wallpaper, font, panes, autosave, autosaveInterval)
+    val all: List<ConfigOption> = listOf(theme, density, viz, cover, wallpaper, font, panes, autosave, autosaveInterval)
 
     fun byKey(key: String): ConfigOption? = all.firstOrNull { it.key == key }
 }

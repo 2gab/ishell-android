@@ -5,6 +5,7 @@ package com.ishell.app.ui.modes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -21,9 +23,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -42,10 +57,13 @@ import com.ishell.app.config.ConfigOption
 import com.ishell.app.config.ConfigOptions
 import com.ishell.app.config.IshellConfig
 import com.ishell.app.config.SaveState
+import com.ishell.app.ui.components.PickerPreview
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerEntry
 import com.ishell.app.ui.components.RofiPickerEntryList
+import com.ishell.app.ui.components.RofiPickerTextField
+import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.Stepper
 import com.ishell.app.ui.components.ThemePaletteRow
@@ -54,7 +72,7 @@ import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 
 /** Keys are padded to this many columns so every `=` lines up (the font is monospaced), like a hand-aligned config.toml: the longest key plus one space. */
-private val KEY_COLUMNS = (ConfigOptions.all.map { it.key } + listOf("theme", "viz")).maxOf { it.length } + 1
+private val KEY_COLUMNS = ConfigOptions.all.maxOf { it.key.length } + 1
 
 /**
  * Mode `C` (config, docs/design.md §6.9, mockup `c1-config.png`): the
@@ -64,19 +82,16 @@ private val KEY_COLUMNS = (ConfigOptions.all.map { it.key } + listOf("theme", "v
  * routes through `:set` so the echo shows the equivalent command.
  *
  * Choice rows (`chave = valor ›`) open a picker; numbers have a [Stepper];
- * booleans switch inline. `theme` and `viz` are listed with their current
- * value but are changed in etapa C2 — [onReadOnlyTap] just echoes that.
+ * booleans switch inline. `theme` shows the current theme's palette
+ * strip next to its name.
  */
 @Composable
 fun ConfigMode(
     config: IshellConfig,
     saveState: SaveState,
     filePath: String,
-    themeName: String,
-    vizName: String,
     aboutLine: String,
     onOpenChoice: (ConfigOption.Choice<*>) -> Unit,
-    onReadOnlyTap: (key: String) -> Unit,
     onStep: (option: ConfigOption.Ranged, up: Boolean) -> Unit,
     onToggle: (option: ConfigOption.Toggle, on: Boolean) -> Unit,
     onRequestReset: () -> Unit,
@@ -103,12 +118,12 @@ fun ConfigMode(
             LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxSize()) {
                 item { SectionHeader("look") }
                 item {
-                    ChoiceRow("theme", themeName, onClick = { onReadOnlyTap("theme") }) {
+                    OptionChoiceRow(ConfigOptions.theme, config, onOpenChoice) {
                         ThemePaletteRow(tokens = tokens, modifier = Modifier.width(56.dp).padding(end = 8.dp))
                     }
                 }
                 item { OptionChoiceRow(ConfigOptions.density, config, onOpenChoice) }
-                item { ChoiceRow("viz", vizName, onClick = { onReadOnlyTap("viz") }) }
+                item { OptionChoiceRow(ConfigOptions.viz, config, onOpenChoice) }
                 item { OptionChoiceRow(ConfigOptions.cover, config, onOpenChoice) }
                 item { OptionChoiceRow(ConfigOptions.wallpaper, config, onOpenChoice) }
                 item { StepperRow(ConfigOptions.font, config, onStep) }
@@ -210,8 +225,13 @@ private fun RowScope.KeyEquals(key: String) {
 }
 
 @Composable
-private fun OptionChoiceRow(option: ConfigOption.Choice<*>, config: IshellConfig, onOpenChoice: (ConfigOption.Choice<*>) -> Unit) {
-    ChoiceRow(option.key, option.display(config), onClick = { onOpenChoice(option) })
+private fun OptionChoiceRow(
+    option: ConfigOption.Choice<*>,
+    config: IshellConfig,
+    onOpenChoice: (ConfigOption.Choice<*>) -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    ChoiceRow(option.key, option.display(config), onClick = { onOpenChoice(option) }, trailing = trailing)
 }
 
 /** `key = valor ›`, the whole row tappable (a list row: 44dp, 36dp in `compact`). */
@@ -318,11 +338,16 @@ private fun ToggleSide(label: String, key: String, selected: Boolean, onClick: (
 }
 
 /**
- * The picker for one [ConfigOption.Choice] (`density`, `cover`,
- * `wallpaper`), in the `c3-config-viz.png` style: one row per value, the
- * current one marked `●`, the first row highlighted as every
- * [RofiPicker]'s. Tapping a row applies it and closes. No filter field —
- * two options don't need one, and it would pop the keyboard.
+ * The picker for one [ConfigOption.Choice] (`theme`, `density`, `viz`,
+ * `cover`, `wallpaper`), as in `c2-config-theme.png`/`c3-config-viz.png`:
+ * a `›` filter (the keyboard opens only when it's tapped), one row per
+ * value with its [trailing] sample, the current value marked `●`.
+ *
+ * The highlight starts on the current value and moves with ↑/↓ (or the
+ * filter); with [onPreview] set, each move previews that value live
+ * ([PickerPreview]). `↵`, the `aplicar` chip or a tap on a row confirms
+ * and saves; esc, back, `fechar` or a tap outside undoes the preview.
+ * The footer shows the `:set` the highlight is equivalent to.
  */
 @Composable
 fun ConfigChoicePicker(
@@ -331,32 +356,101 @@ fun ConfigChoicePicker(
     onPick: (token: String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String = option.key,
+    subtitle: String? = null,
+    onPreview: ((token: String?) -> Unit)? = null,
+    trailing: (@Composable (token: String) -> Unit)? = null,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
+    val latestOnPick by rememberUpdatedState(onPick)
+    val latestOnPreview by rememberUpdatedState(onPreview)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
     val currentToken = option.token(config)
-    val entries = option.tokens.map { token ->
-        RofiPickerEntry(filterText = token, commandHint = "set ${option.key}=$token", onActivate = { onPick(token) }) { selected ->
-            val prefix = if (token == currentToken) "● " else "  "
+    val preview = remember(option.key) {
+        PickerPreview(
+            current = currentToken,
+            onPreview = { token -> latestOnPreview?.invoke(token) },
+            onCommit = { token -> latestOnPick(token) },
+        )
+    }
+    var query by remember(option.key) { mutableStateOf("") }
+    val visible = option.tokens.filter { matchesRofiFilter(query, it) }
+    val dismiss = {
+        preview.cancel()
+        latestOnDismiss()
+    }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    val entries = visible.map { token ->
+        RofiPickerEntry(filterText = token, commandHint = "set ${option.key}=$token", onActivate = { preview.confirm(token) }) { selected ->
+            val prefix = if (token == preview.current) "● " else "  "
             BasicText(
                 text = prefix + token,
                 modifier = Modifier.weight(1f),
                 style = TextStyle(color = if (selected) tokens.selectionText else tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )
+            trailing?.invoke(token)
         }
     }
     RofiPicker(
-        title = option.key,
-        onDismiss = onDismiss,
-        equivalentCommand = entries.first().commandHint?.let { ":$it" },
+        title = title,
+        onDismiss = dismiss,
+        equivalentCommand = ":set ${option.key}=${preview.highlighted}",
         chips = listOf(
-            RofiPickerChip("↵", "aplicar", primary = true) { entries.first().onActivate() },
-            RofiPickerChip("esc", "fechar", onClick = onDismiss),
+            RofiPickerChip("↵", "aplicar", primary = true) { preview.confirm() },
+            RofiPickerChip("esc", "fechar", onClick = dismiss),
         ),
-        modifier = modifier,
+        modifier = modifier
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionDown, Key.Tab -> { preview.move(visible, +1); true }
+                    Key.DirectionUp -> { preview.move(visible, -1); true }
+                    Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                        if (preview.highlighted in visible) preview.confirm()
+                        true
+                    }
+                    Key.Escape -> { dismiss(); true }
+                    else -> false
+                }
+            }
+            .focusRequester(focusRequester)
+            .focusable(),
     ) {
-        RofiPickerEntryList(entries = entries)
+        subtitle?.let {
+            BasicText(
+                text = it,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
+            )
+            PickerDivider()
+        }
+        RofiPickerTextField(
+            value = query,
+            onValueChange = { text ->
+                query = text
+                preview.onFilterChanged(option.tokens.filter { matchesRofiFilter(text, it) })
+            },
+            contentDescription = "filtro de ${option.key}",
+            onSubmit = { if (preview.highlighted in visible) preview.confirm() },
+            autoFocus = false,
+            modifier = Modifier.heightIn(min = IshellDensity.MIN_TOUCH_DP.dp),
+        )
+        PickerDivider()
+        RofiPickerEntryList(
+            entries = entries,
+            selectedIndex = visible.indexOf(preview.highlighted),
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
+}
+
+/** The `border`-colored rule between a choice picker's caption, filter and rows (`c2-config-theme.png`). */
+@Composable
+private fun PickerDivider() {
+    Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(1.dp).background(IshellTheme.tokens.border))
 }
 
 /**

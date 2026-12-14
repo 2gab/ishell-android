@@ -34,6 +34,15 @@ class PcmRingBuffer(private val capacity: Int) {
         }
     }
 
+    /** Forgets everything written so far ([readLatest] returns `null` until refilled). */
+    fun clear() {
+        synchronized(lock) {
+            buffer.fill(0f)
+            writeIndex = 0
+            totalWritten = 0L
+        }
+    }
+
     /**
      * Returns the most recent [count] samples, oldest first, or `null` if
      * fewer than [count] samples have ever been written.

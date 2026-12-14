@@ -3,16 +3,17 @@
 package com.ishell.player
 
 /**
- * The four visualizer render styles (docs/design.md §7): shared by every
- * `cava` pane and the full-screen zoom (§5) -- the style itself has no
- * per-mode state, just whichever one was last picked (see the
- * `VisualizerViewModel` that holds it).
+ * The visualizer render styles (docs/design.md §7): shared by every `cava`
+ * pane and the full-screen zoom (§5) -- the style itself has no per-mode
+ * state. Chosen by mode `C`'s `viz` key. [Off] draws only `viz off` and
+ * stops the capture altogether ([VisualizerDisplay.setEnabled]).
  */
 enum class VizStyle(val token: String) {
     Bars("bars"),
     Blocks("blocks"),
     Mirror("mirror"),
     Wave("wave"),
+    Off("off"),
     ;
 
     companion object {

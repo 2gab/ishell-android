@@ -71,4 +71,29 @@ class TriadStateTest {
         assertFalse(state.isEditing)
         assertEquals(": 1", state.echo.commandText)
     }
+
+    @Test
+    fun `an eco from a tap or picker closes an open line, so it is not hidden behind a bare colon`() {
+        val state = TriadState()
+        state.beginEditing()
+
+        // e.g. the theme picker confirmed while the `:` line was open
+        state.applyEcho(router.dispatch("1"))
+
+        assertFalse(state.isEditing)
+        assertEquals(": 1", state.echo.commandText)
+    }
+
+    @Test
+    fun `a background eco keeps the line the user is typing in open`() {
+        val state = TriadState()
+        state.beginEditing()
+        state.inputText = "set th"
+
+        state.postEcho(router.dispatch("1"))
+
+        assertEquals(true, state.isEditing)
+        assertEquals("set th", state.inputText)
+        assertEquals(": 1", state.echo.commandText)
+    }
 }

@@ -71,15 +71,26 @@ class CommandParserTest {
     }
 
     @Test
-    fun `set viz parses each known style`() {
-        assertEquals(ParseResult.Ok(Command.SetViz(VizStyle.Bars)), CommandParser.parse(":set viz=bars"))
-        assertEquals(ParseResult.Ok(Command.SetViz(VizStyle.Blocks)), CommandParser.parse(":set viz=blocks"))
-        assertEquals(ParseResult.Ok(Command.SetViz(VizStyle.Mirror)), CommandParser.parse(":set viz=mirror"))
-        assertEquals(ParseResult.Ok(Command.SetViz(VizStyle.Wave)), CommandParser.parse(":set viz=wave"))
+    fun `set viz and set theme are SetOption like every other key`() {
+        VizStyle.entries.forEach { style ->
+            assertEquals(ParseResult.Ok(Command.SetOption("viz", style.token)), CommandParser.parse(":set viz=${style.token}"))
+        }
+        assertEquals(ParseResult.Ok(Command.SetOption("theme", "gruvbox")), CommandParser.parse(":set theme=gruvbox"))
+        assertEquals(ParseResult.Ok(Command.QueryOption("theme")), CommandParser.parse(":set theme?"))
+        assertEquals(ParseResult.Ok(Command.QueryOption("viz")), CommandParser.parse(":set viz?"))
     }
 
     @Test
-    fun `set with any other key or an invalid viz is a generic SetOption, validated later by ConfigCommands`() {
+    fun `theme and viz shortcuts set the key, or open its picker when bare`() {
+        assertEquals(ParseResult.Ok(Command.SetOption("theme", "tokyonight")), CommandParser.parse(":theme tokyonight"))
+        assertEquals(ParseResult.Ok(Command.SetOption("theme", "dracula")), CommandParser.parse(":theme dracula"))
+        assertEquals(ParseResult.Ok(Command.SetOption("viz", "off")), CommandParser.parse(":viz off"))
+        assertEquals(ParseResult.Ok(Command.OpenOptionPicker("theme")), CommandParser.parse(":theme"))
+        assertEquals(ParseResult.Ok(Command.OpenOptionPicker("viz")), CommandParser.parse(":viz  "))
+    }
+
+    @Test
+    fun `set with any other key or an invalid value is a generic SetOption, validated later by ConfigCommands`() {
         assertEquals(ParseResult.Ok(Command.SetOption("viz", "sparkles")), CommandParser.parse(":set viz=sparkles"))
         assertEquals(ParseResult.Ok(Command.SetOption("theme", "dark")), CommandParser.parse(":set theme=dark"))
         assertEquals(ParseResult.Ok(Command.SetOption("font", "14")), CommandParser.parse(":set font=14"))

@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 
+/** How much of the screen behind a [RofiPicker] its `bg`-colored scrim hides. */
+private const val SCRIM_ALPHA = 0.7f
+
 /** Optional track header atop a [RofiPicker] (docs/design.md §5.1) — a pixel cover plus `título` / `artista · álbum · duração`. */
 data class RofiPickerContext(
     val title: String,
@@ -130,7 +133,7 @@ fun RofiPicker(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
+            .background(tokens.bg.copy(alpha = SCRIM_ALPHA))
             .clickable(onClick = onDismiss)
             .semantics { contentDescription = title },
     ) {
@@ -255,8 +258,8 @@ private fun RofiPickerContextHeader(context: RofiPickerContext) {
 /**
  * The `›`-prefixed filter/name text field (docs/design.md §5.1) shared by
  * every [RofiPicker] that needs typed text — a filter query or a new name.
- * Grabs focus as soon as it's composed, which is what brings up the system
- * keyboard; a picker that never includes this field never does ("o filtro
+ * Grabs focus as soon as it's composed (unless `autoFocus = false`), which
+ * is what brings up the system keyboard; a picker that never includes this field never does ("o filtro
  * abre o teclado só se o picker tiver campo de texto").
  *
  * The cursor is drawn with the accent color via [cursorBrush] — a true
@@ -272,11 +275,13 @@ fun RofiPickerTextField(
     placeholder: String? = null,
     contentDescription: String = "filtro",
     onSubmit: (() -> Unit)? = null,
+    /** `false` for a short list (mode `C`'s pickers): the field is there, but the keyboard only opens on a tap. */
+    autoFocus: Boolean = true,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) { if (autoFocus) focusRequester.requestFocus() }
 
     // Local TextFieldValue, not just mirroring `value`, so the *initial* selection can start
     // after any pre-filled text (docs/design.md §5.1 review: renaming/duplicating a playlist
@@ -362,9 +367,11 @@ fun RofiPickerRow(
 
 /**
  * Renders already-filtered [entries] (docs/design.md §5.1 review item 1): the
- * first one is always the selected row (`selection` background, unless it
- * supplies its own [RofiPickerEntry.backgroundOverride]) — there's no
- * separate "highlight without choosing" gesture on a touchscreen, so tapping
+ * row at [selectedIndex] — the first one, unless the picker moves its own
+ * highlight with the keyboard (mode `C`'s pickers) — is the selected row
+ * (`selection` background, unless it supplies its own
+ * [RofiPickerEntry.backgroundOverride]). There's no separate "highlight
+ * without choosing" gesture on a touchscreen, so tapping
  * *any* row both selects and activates it in the same gesture, and a
  * picker's "↵ escolher" chip is just `entries.firstOrNull()?.onActivate`.
  * Filtering itself is the caller's job (via [matchesRofiFilter]) since the
@@ -372,7 +379,7 @@ fun RofiPickerRow(
  * `equivalentCommand` hint.
  */
 @Composable
-fun RofiPickerEntryList(entries: List<RofiPickerEntry>, modifier: Modifier = Modifier) {
+fun RofiPickerEntryList(entries: List<RofiPickerEntry>, modifier: Modifier = Modifier, selectedIndex: Int = 0) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     Column(modifier = modifier) {
@@ -380,7 +387,7 @@ fun RofiPickerEntryList(entries: List<RofiPickerEntry>, modifier: Modifier = Mod
             BasicText("nada encontrado", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         } else {
             entries.forEachIndexed { index, entry ->
-                val selected = index == 0
+                val selected = index == selectedIndex
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

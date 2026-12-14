@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -74,7 +77,24 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
         private set
     var inputText by mutableStateOf("")
 
+    /**
+     * Shows [newEcho] as the answer to something the user just did (a tap, a
+     * picker, a typed command). An open `:` line closes, like leaving vim's
+     * command line by doing something else: otherwise the eco would sit
+     * hidden behind it and the line would read just `:` (e.g. confirming the
+     * theme picker while the line was open).
+     */
     fun applyEcho(newEcho: Echo) {
+        echo = newEcho
+        isEditing = false
+    }
+
+    /**
+     * Shows [newEcho] from background work (scan, playback, playlist
+     * flows) without closing a `:` line the user may be typing in; it shows
+     * up once the line closes.
+     */
+    fun postEcho(newEcho: Echo) {
         echo = newEcho
     }
 
@@ -313,12 +333,17 @@ private fun CommandEchoLine(triadState: TriadState, router: CommandRouter) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (triadState.isEditing) {
+            // Take focus as soon as the line opens: without it, keys typed after the
+            // tap went to whatever row still had focus (a space "clicked" it).
+            val inputFocus = remember { FocusRequester() }
+            LaunchedEffect(inputFocus) { inputFocus.requestFocus() }
             BasicText(":", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
             BasicTextField(
                 value = triadState.inputText,
                 onValueChange = { triadState.inputText = it },
                 modifier = Modifier
                     .padding(start = 4.dp)
+                    .focusRequester(inputFocus)
                     .semantics { contentDescription = "entrada de comando" },
                 textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
                 singleLine = true,

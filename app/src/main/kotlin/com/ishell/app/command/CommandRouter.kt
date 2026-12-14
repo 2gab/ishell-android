@@ -61,9 +61,6 @@ interface PlayerActions {
  * @param switchMode attempts to switch to the given mode number; returns
  *   `false` if that mode doesn't exist (triggers the vim-style `E492` echo).
  * @param onQuit `:q` handler — always returns to mode `1` (docs/design.md §4).
- * @param onSetVizStyle applies a new visualizer render style (docs/design.md
- *   §7); kept separate from [PlayerActions] since it's visualizer UI state,
- *   not a playback action.
  * @param onRescan re-scans every known library source (docs/design.md §6.4).
  * @param onAddFolderRequested opens the SAF tree picker for a new source;
  *   the actual scan only starts once that picker returns a `Uri`, outside
@@ -84,7 +81,6 @@ class CommandRouter(
     private val actions: PlayerActions,
     private val switchMode: (Int) -> Boolean,
     private val onQuit: () -> Unit,
-    private val onSetVizStyle: (VizStyle) -> Unit = {},
     private val onRescan: () -> Unit = {},
     private val onAddFolderRequested: () -> Unit = {},
     private val onSources: () -> String = { "" },
@@ -111,6 +107,8 @@ class CommandRouter(
     private val onQueryOption: (key: String) -> Echo = { key -> ConfigCommands.unknownOption(key) },
     /** `:set all&` — opens the restore-defaults confirmation; nothing is reset until it's confirmed. */
     private val onRequestReset: () -> Unit = {},
+    /** `:theme`/`:viz` with no argument — opens mode `C`'s picker for that key. */
+    private val onOpenOptionPicker: (key: String) -> Unit = {},
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -131,7 +129,7 @@ class CommandRouter(
     fun setVolume(percent: Int): Echo = dispatch("vol $percent")
     fun cycleRepeat(): Echo = dispatch("repeat")
     fun toggleShuffle(): Echo = dispatch("shuffle")
-    fun setVizStyle(style: VizStyle): Echo = dispatch("set viz=${style.token}")
+    fun setVizStyle(style: VizStyle): Echo = setOption("viz", style.token)
     fun rescan(): Echo = dispatch("rescan")
     fun addFolder(): Echo = dispatch("add-folder")
     fun sources(): Echo = dispatch("sources")
@@ -193,10 +191,6 @@ class CommandRouter(
             val token = if (enabled) "on" else "off"
             val announcement = if (enabled) "embaralhar ativado" else "embaralhar desativado"
             Echo(": shuffle $token", announcement)
-        }
-        is Command.SetViz -> {
-            onSetVizStyle(command.style)
-            Echo(": set viz=${command.style.token}", "visualizador ${command.style.token}")
         }
         Command.Quit -> { onQuit(); Echo(": q", "modo ishell") }
         Command.Rescan -> { onRescan(); Echo(": rescan", "escaneando biblioteca") }
@@ -266,6 +260,10 @@ class CommandRouter(
         }
         is Command.SetOption -> onSetOption(command.key, command.value)
         is Command.QueryOption -> onQueryOption(command.key)
+        is Command.OpenOptionPicker -> {
+            onOpenOptionPicker(command.key)
+            Echo(": ${command.key}", "escolher ${command.key}")
+        }
         Command.ResetConfig -> {
             onRequestReset()
             Echo(": set all&", "confirme para restaurar os padrões")

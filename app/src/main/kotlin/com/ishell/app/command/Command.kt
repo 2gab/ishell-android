@@ -3,7 +3,6 @@
 package com.ishell.app.command
 
 import com.ishell.app.modes.ModeRegistry
-import com.ishell.player.VizStyle
 
 /** One `:` command (docs/design.md §3), already parsed. */
 sealed interface Command {
@@ -17,7 +16,6 @@ sealed interface Command {
     data class SetVolume(val percent: Int) : Command
     data object CycleRepeat : Command
     data object ToggleShuffle : Command
-    data class SetViz(val style: VizStyle) : Command
 
     /** `:q` — docs/design.md §4: always returns to mode `1`. */
     data object Quit : Command
@@ -69,6 +67,9 @@ sealed interface Command {
 
     /** `:set key?` (or bare `:set key`) — shows the value in the echo area. */
     data class QueryOption(val key: String) : Command
+
+    /** `:theme`/`:viz` with no argument — opens that key's picker (mode `C`, docs/design.md §6.9). */
+    data class OpenOptionPicker(val key: String) : Command
 
     /** `:set all&` — restore every config key to its default, after the same confirmation as mode `C`'s button. */
     data object ResetConfig : Command
@@ -153,6 +154,8 @@ object CommandParser {
             "mv" -> parseMoveDirection(rest)
             "add-to" -> rest.ifBlank { null }?.let { Command.AddTo(it) }
             "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
+            // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
+            "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
             else -> null
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)
@@ -177,9 +180,8 @@ object CommandParser {
 
     /**
      * `:set` in its vim forms (docs/design.md §6.9): `key=valor`, `key?` (or
-     * a bare `key`) to show it, and `all&` to restore defaults. Only `viz`
-     * is resolved here (into the pre-existing [Command.SetViz]); every other
-     * key is validated later by `ConfigCommands`, which owns the key list.
+     * a bare `key`) to show it, and `all&` to restore defaults. Keys and
+     * values are validated later by `ConfigCommands`, which owns the key list.
      */
     private fun parseSet(rest: String): Command? {
         val argument = rest.trim()
@@ -193,7 +195,6 @@ object CommandParser {
         val key = argument.substring(0, equals).trim()
         val value = argument.substring(equals + 1).trim()
         if (key.isEmpty() || key.any { it.isWhitespace() }) return null
-        if (key == "viz") VizStyle.fromToken(value)?.let { return Command.SetViz(it) }
         return Command.SetOption(key, value)
     }
 }

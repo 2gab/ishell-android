@@ -29,10 +29,15 @@ só referência de comportamento de player, não de visual.
 
 ## 2. Tokens do tema `ishell`
 
-`ishell` é o tema padrão (ver [ADR 0005](adr/0005-defaults.md)). Todo tema
-futuro (`tokyonight`, `gruvbox`, `catppuccin`, importação de `alacritty`/
-`kitty`/`base16`/`wal` — vistos em [`09-config.png`](design/09-config.png))
-define o mesmo conjunto de tokens abaixo, só com valores diferentes.
+`ishell` é o tema padrão (ver [ADR 0005](adr/0005-defaults.md)). Os temas
+`tokyonight`, `gruvbox` e `catppuccin` (chave `theme`, §6.9; valores na
+§2.1) definem o mesmo conjunto de tokens abaixo, só com valores diferentes
+(`IshellTokens.forTheme`). Importação de `alacritty`/`kitty`/`base16`/`wal`
+(vista em [`09-config.png`](design/09-config.png)) fica para depois da 1.0.
+Nenhuma cor da UI é fixa fora do tema: `cava`, `PlayingIndicator`,
+`ScrollIndicator`, chips, wallpaper, faixa de paleta da home, capas pixel,
+scrim dos pickers e as barras do sistema (status/navegação, com o `bg` do
+tema) vêm todos dos tokens.
 
 | Token | Valor | Uso |
 |---|---|---|
@@ -77,6 +82,38 @@ de pendência/novidade/atenção/andamento usa `warn` (`#fb923c`). A
 implementação segue esta regra, não o pixel exato dos mockups nesses
 pontos específicos — ver seção 11.
 
+### 2.1 Outros temas
+
+Valores tirados das paletas oficiais (créditos e licenças na §13). Cada
+tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
+`dim`/`bg` ≥ 4,5, `faint`/`bg` ≥ 3, `selectionText`/`selection` ≥ 4,5,
+`accent`/`bg` ≥ 4,5 e `err`/`bg` ≥ 4,5.
+
+| Token | `tokyonight` (night) | `gruvbox` (dark) | `catppuccin` (mocha) |
+|---|---|---|---|
+| `bg` | `#16161e` bg_dark | `#1d2021` bg0_h | `#181825` mantle |
+| `panel` | `#1a1b26` bg | `#282828` bg0 | `#1e1e2e` base |
+| `border` | `#414868` terminal_black | `#504945` bg2 | `#45475a` surface1 |
+| `surface` | `#292e42` bg_highlight | `#3c3836` bg1 | `#313244` surface0 |
+| `fg` | `#c0caf5` fg | `#ebdbb2` fg1 | `#cdd6f4` text |
+| `dim` | `#a9b1d6` fg_dark | `#a89984` gray | `#9399b2` overlay2 |
+| `faint` | `#737aa2` dark5 ¹ | `#7c6f64` bg4 | `#6c7086` overlay0 |
+| `accent` | `#7aa2f7` blue | `#fe8019` orange | `#cba6f7` mauve |
+| `accent2` | `#bb9af7` magenta | `#fabd2f` yellow | `#89b4fa` blue |
+| `deep` | `#9ece6a` / `#394b70` blue7 | `#b8bb26` / `#79740e` | `#a6e3a1` / `#45475a` |
+| `selection` / texto | `#e0af68` / `#16161e` | `#8ec07c` / `#1d2021` | `#f9e2af` / `#181825` |
+| `warn` | `#ff9e64` orange | `#fabd2f` yellow | `#fab387` peach |
+| `ok` | `#9ece6a` green | `#b8bb26` green | `#a6e3a1` green |
+| `err` | `#f7768e` red | `#fb4934` red | `#f38ba8` red |
+
+¹ Única troca forçada pelo contraste: o `comment` do tokyonight (`#565f89`)
+dá 2,9:1 sobre o `bg`, abaixo do piso de 3 para `faint`; usamos o `dark5`
+(`#737aa2`, 4,6:1) da mesma paleta. Nenhuma cor oficial foi alterada.
+
+**Troca ao vivo**: os tokens chegam por `CompositionLocal`, então trocar de
+tema recompõe a árvore sem recriar a `Activity`; as barras do sistema
+seguem o `bg` novo na hora.
+
 ## 3. Estrutura de tela — a tríade
 
 Toda tela tem, de cima para baixo: os painéis do modo atual, e no rodapé
@@ -92,7 +129,11 @@ mockups):
    swipe, tap, long-press — ex. `: next ← swipe on cover`, `: lyrics
    offset +100 → +120 ms · tap a line: seek`); ativada por um swipe ↑ ou
    por tocar na própria linha, vira um campo de entrada `:` para digitar
-   comandos (ex. `: set viz=mirror`). A tríade continua sendo
+   comandos (ex. `: set viz=mirror`), já com foco e teclado. Qualquer
+   gesto ou toque fora dela que produza um eco (um picker confirmado, um
+   botão) fecha a entrada aberta e mostra o eco, como sair da linha de
+   comando do vim; ecos de trabalho em segundo plano (scan, reprodução)
+   não fecham uma entrada em uso e aparecem quando ela fecha. A tríade continua sendo
    status/comando/eco como três **papéis**, só que comando e eco
    compartilham a mesma linha em vez de ocupar uma cada.
 
@@ -282,6 +323,16 @@ de plays/`codec`), barra de progresso com tempos nas pontas, painel `cava`
 (com alvo `⤢`), linha "próxima faixa" + modo repeat/shuffle/volume,
 transporte (prev/pause/next).
 
+Em retrato a altura que sobra é dividida entre capa e `cava` (pesos
+1,6 : 1), então o `cava` tem altura útil como em
+[`02-player.png`](design/02-player.png); `next` e `mode` ocupam só a altura
+do conteúdo (uma linha de 48dp), lado a lado e alinhados: `next` estica e
+corta com `…`, `mode` é `⇄ off ↻ one [−] 60% [+]` (glifos desenhados, que a
+JetBrains Mono não tem). Em paisagem o transporte vai para baixo da capa (a
+capa é o quadrado que cabe acima dele) e a coluna da direita fica com
+`track`, `cava` e `next`/`mode`, o que deixa o `cava` com ~90dp num
+1080×1920.
+
 [`02b-viz.png`](design/02b-viz.png) é o visualizador em tela cheia (via
 `⤢`): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
 painel, rótulo de estado (`viz · mirror · auto gain`) e faixa de frequência
@@ -433,16 +484,16 @@ gravação, e as seções `[look]`, `[playlist]` e `[sobre]` num painel com
 borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 
 - **escolha** (`valor ›`): a linha inteira é tocável e abre um
-  `RofiPicker` com as opções, a atual marcada com `●` (sem campo de
-  filtro, então sem teclado);
+  `RofiPicker` com as opções, a atual marcada com `●` (o campo de filtro
+  não pede foco sozinho, então o teclado não abre);
 - **número**: `Stepper` `[−] valor [+]`, o lado no limite em `faint`;
 - **booleano**: `on`/`off` inline, o lado ativo em `accent`.
 
 | Seção | Chave | Valores | Padrão |
 |---|---|---|---|
-| `[look]` | `theme` | só `ishell` por enquanto (troca na C2) | `ishell` |
+| `[look]` | `theme` | `ishell` / `tokyonight` / `gruvbox` / `catppuccin` | `ishell` |
 | `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
-| `[look]` | `viz` | o estilo atual do visualizador (picker na C2) | `bars` |
+| `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
 | `[look]` | `wallpaper` | `none` / `mountains` | `none` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
@@ -450,8 +501,19 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[playlist]` | `autosave` | `on` / `off` | `on` |
 | `[playlist]` | `autosave_interval` | 10–120s (passo 10), espera do autosave | 30s |
 
-`theme` e `viz` aparecem na lista com o valor atual, mas nesta etapa tocar
-neles só ecoa `: theme=ishell · na C2` (e o mesmo para `viz`). `[sobre]`
+**Picker de tema** ([`c2-config-theme.png`](design/c2-config-theme.png)):
+cada linha é o nome e uma faixa com a paleta do tema, `●` no atual.
+Mover a seleção (↑/↓/tab, ou digitando no filtro) aplica uma
+**prévia ao vivo** no app inteiro, barras do sistema incluídas, sem
+gravar; `↵` ou toque numa linha confirma, grava e ecoa
+`: set theme=<nome>`; `esc`, toque fora ou voltar desfaz a prévia. A
+linha `theme` mostra a faixa do tema atual ao lado do valor.
+
+**Picker de viz** ([`c3-config-viz.png`](design/c3-config-viz.png)): nome e
+uma miniatura estática do estilo (`off` sem miniatura), `●` no atual;
+confirmar ecoa `: set viz=<nome>`.
+
+`[sobre]`
 mostra a versão do app e o hash curto do `ishell-core` embutido
 (`BuildConfig`), e o botão `✕ restaurar padrões` em `err`.
 
@@ -484,6 +546,8 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | Comando | Efeito |
 |---|---|
 | `:c`, `:config` | abre o modo `C` |
+| `:theme`, `:viz` | abrem o picker da chave |
+| `:theme nome`, `:viz nome` | atalhos de `:set theme=nome` / `:set viz=nome` |
 | `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
 | `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
 | `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |
@@ -495,7 +559,8 @@ do intervalo ou fora do passo, ex. `panes=82`).
 **Restaurar padrões** ([`c4-config-reset.png`](design/c4-config-reset.png)):
 dois toques. O primeiro (o botão, ou `:set all&`) abre a confirmação já
 armada, com `playlists, histórico e biblioteca não são apagados`; o segundo
-(`✕ toque de novo para restaurar` ou `↵ restaurar`) restaura. Volta ao
+(`✕ toque de novo para restaurar` ou `↵ restaurar`) restaura, `theme` e
+`viz` incluídos (`ishell` e `bars`). Volta ao
 padrão só o que está no `config.toml` — playlists, histórico de commits e
 biblioteca vivem no banco do `ishell-core` e não são tocados; chaves que o
 app não conhece também são mantidas no arquivo.
@@ -529,7 +594,14 @@ Estilo `cava`:
   em [`02b-viz.png`](design/02b-viz.png)).
 - Quatro estilos de render: `bars`, `blocks` (barras desenhadas com
   caracteres de bloco Unicode ▁▂▃▄▅▆▇█, como o `cava` em terminal),
-  `mirror`, `wave`.
+  `mirror`, `wave`, mais `off`. A chave `viz` (§6.9) vale ao mesmo tempo
+  para o `cava` da home, do player e da tela cheia.
+- `off`: o painel mostra só `viz off` em `faint` e a captura para de
+  verdade — o `VisualizerGate` desliga a captura de PCM e a FFT
+  (`VisualizerDisplay.enabled = false`), o ring buffer é esvaziado e nada
+  assina o fluxo de barras; volta sozinho ao escolher outro estilo.
+- Com "remover animações" ligado no sistema, o painel desenha um espectro
+  estático no estilo escolhido e não assina o fluxo (sem captura).
 - Ganho automático (`auto gain`).
 - Gravidade/queda suave (decay visível na diferença de altura entre barras
   vizinhas nos mockups, sem corte abrupto).
@@ -642,3 +714,16 @@ feito (seção 6.4) e "criar vazia" em `+ nova playlist…` (seções 5.1, 6.3)
 estavam listadas aqui enquanto o `ishell-core` não tinha `PlaylistSource::Empty`
 nem `append_to_playlist`; resolvidas com o bump para `ishell-core` f26b905
 (`2gab/ishell-core#5`) — ver `QueueController.appendToPlaylist`/`createEmptyPlaylist`.
+
+## 13. Créditos das paletas
+
+Só os valores hexadecimais das paletas foram usados (nenhum código ou
+arquivo dos projetos abaixo entra no repositório); ver a tabela da §2.1.
+
+- **Tokyo Night** — [folke/tokyonight.nvim](https://github.com/folke/tokyonight.nvim),
+  estilo `night` (`lua/tokyonight/colors/night.lua`, que herda de
+  `storm.lua`). Licença **Apache-2.0** (compatível com GPL-3.0).
+- **Gruvbox** — [morhetz/gruvbox](https://github.com/morhetz/gruvbox), dark
+  com contraste `hard` para o `bg`. Licença **MIT/X11** (README do projeto).
+- **Catppuccin** — [catppuccin/palette](https://github.com/catppuccin/palette),
+  sabor `mocha`. Licença **MIT**, © 2021 Catppuccin.

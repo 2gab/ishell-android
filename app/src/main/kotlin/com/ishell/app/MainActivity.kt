@@ -7,13 +7,15 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.toArgb
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.ui.IshellApp
+import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.coreffi.IshellCore
 
 private const val TAG = "MainActivity"
@@ -34,16 +36,11 @@ class MainActivity : ComponentActivity() {
         // system bar styling instead of getting whatever default triggered content being
         // drawn from y=0 under the status bar (review bug #1) -- IshellApp's root
         // handles the resulting inset padding itself via WindowInsets.safeDrawing.
-        enableEdgeToEdge()
-
-        // The ishell theme is always dark (docs/design.md §2's `bg` is near-black,
-        // no light variant) -- "light appearance" status/nav bars render *dark*
-        // icons, which would be invisible here, so force light (not dark) icons
-        // explicitly rather than relying on enableEdgeToEdge()'s own heuristic.
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        // SystemBarStyle.dark: every theme is dark, so the bar icons are light; the bars
+        // take the saved theme's `bg` from the first frame, and IshellApp's
+        // SystemBarsFollowTheme repeats this whenever the theme (or its preview) changes.
+        val bg = IshellTokens.forTheme((application as IshellApplication).configStore.current.theme).bg.toArgb()
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(bg), navigationBarStyle = SystemBarStyle.dark(bg))
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)

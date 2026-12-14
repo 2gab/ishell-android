@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -51,7 +57,6 @@ import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.PlaylistViewModel
-import com.ishell.app.modes.VisualizerViewModel
 import com.ishell.app.queue.AddToResolution
 import com.ishell.app.queue.AddToResolver
 import com.ishell.app.ui.components.RofiPicker
@@ -74,7 +79,10 @@ import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.theme.IshellFontFamily
+import com.ishell.app.ui.components.ThemePaletteRow
 import com.ishell.app.ui.theme.IshellTheme
+import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.player.VizStyle
 import kotlinx.coroutines.launch
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
@@ -90,18 +98,24 @@ private data class AddToContext(val title: String, val detail: String?, val cove
 fun IshellApp(
     playerViewModel: PlayerViewModel,
     modeViewModel: ModeViewModel = viewModel(),
-    visualizerViewModel: VisualizerViewModel = viewModel(),
     libraryViewModel: LibraryViewModel = viewModel(),
     playlistViewModel: PlaylistViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val configStore = remember(context) { (context.applicationContext as IshellApplication).configStore }
     val config by configStore.config.collectAsState()
-    IshellTheme(config) {
+    // The theme picker's live preview (c2): shown instead of config.theme until it's
+    // confirmed (then config catches up and this clears) or cancelled (cleared at once).
+    var themePreview by remember { mutableStateOf<IshellConfig.Theme?>(null) }
+    LaunchedEffect(config.theme, themePreview) {
+        if (themePreview == config.theme) themePreview = null
+    }
+    IshellTheme(config, themePreview) {
+        SystemBarsFollowTheme()
         val mode by modeViewModel.currentMode.collectAsState()
         val saveState by configStore.saveState.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
-        val vizStyle by visualizerViewModel.style.collectAsState()
+        val vizStyle = config.viz
         val libraryUiState by libraryViewModel.uiState.collectAsState()
         val worktree by playerViewModel.worktreeState.collectAsState()
         val ghostRemovals by playerViewModel.ghostRemovals.collectAsState()
@@ -129,17 +143,17 @@ fun IshellApp(
         LaunchedEffect(configStore) {
             if (!configWarningShown) {
                 configStore.loadWarnings.firstOrNull()?.let { warning ->
-                    triadState.applyEcho(Echo(warning, warning, isWarn = true))
+                    triadState.postEcho(Echo(warning, warning, isWarn = true))
                 }
                 configWarningShown = true
             }
         }
         LaunchedEffect(libraryViewModel) {
-            libraryViewModel.scanEcho.collect { echo -> triadState.applyEcho(echo) }
+            libraryViewModel.scanEcho.collect { echo -> triadState.postEcho(echo) }
         }
         LaunchedEffect(playerViewModel) {
             playerViewModel.playbackEcho.collect { echo ->
-                triadState.applyEcho(echo)
+                triadState.postEcho(echo)
                 // Every playbackEcho follows a QueueController mutation (docs/design.md §6.3) --
                 // :branch/:co/:rename/:delete/:w all change playlists()/log(), which
                 // PlaylistViewModel otherwise only reads once at startup.
@@ -147,7 +161,7 @@ fun IshellApp(
             }
         }
         LaunchedEffect(playlistViewModel) {
-            playlistViewModel.playlistEcho.collect { echo -> triadState.applyEcho(echo) }
+            playlistViewModel.playlistEcho.collect { echo -> triadState.postEcho(echo) }
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
@@ -189,15 +203,8 @@ fun IshellApp(
         // from any mode, not only from mode C's own button.
         var configChoiceKey by rememberSaveable { mutableStateOf<String?>(null) }
         var configResetOpen by rememberSaveable { mutableStateOf(false) }
-        val configCommands = remember(configStore, visualizerViewModel) {
-            ConfigCommands(
-                current = { configStore.current },
-                update = configStore::update,
-                readOnly = mapOf(
-                    "theme" to { "ishell" },
-                    "viz" to { visualizerViewModel.style.value.token },
-                ),
-            )
+        val configCommands = remember(configStore) {
+            ConfigCommands(current = { configStore.current }, update = configStore::update)
         }
 
         fun resolveAddToRecordingId(): String? = when (mode) {
@@ -206,12 +213,11 @@ fun IshellApp(
             else -> null
         }
 
-        val router = remember(playerViewModel, modeViewModel, visualizerViewModel, libraryViewModel, playlistViewModel) {
+        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
                 onQuit = modeViewModel::goHome,
-                onSetVizStyle = visualizerViewModel::setStyle,
                 onRescan = libraryViewModel::rescanAll,
                 onAddFolderRequested = { addFolder.launch(null) },
                 onSources = { libraryViewModel.uiState.value.sourcesSummary },
@@ -268,6 +274,7 @@ fun IshellApp(
                 onSetOption = configCommands::set,
                 onQueryOption = configCommands::query,
                 onRequestReset = { configResetOpen = true },
+                onOpenOptionPicker = { key -> configChoiceKey = key },
             )
         }
 
@@ -398,13 +405,14 @@ fun IshellApp(
                                 config = config,
                                 saveState = saveState,
                                 filePath = "${context.filesDir.name}/${ConfigStore.FILE_NAME}",
-                                themeName = "ishell",
-                                vizName = vizStyle.token,
                                 aboutLine = "ishell ${BuildConfig.VERSION_NAME} · core ${BuildConfig.CORE_COMMIT}",
-                                onOpenChoice = { option -> configChoiceKey = option.key },
-                                onReadOnlyTap = { key ->
-                                    val value = if (key == "viz") vizStyle.token else "ishell"
-                                    triadState.applyEcho(Echo(": $key=$value · na C2", "$key $value; mudar fica para a etapa C2"))
+                                onOpenChoice = { option ->
+                                    // theme/viz have their own `:theme`/`:viz`, echoed like typing them (c2/c3).
+                                    if (option.key == ConfigOptions.theme.key || option.key == ConfigOptions.viz.key) {
+                                        triadState.applyEcho(router.dispatch(option.key))
+                                    } else {
+                                        configChoiceKey = option.key
+                                    }
                                 },
                                 // Every tap goes through `:set`, so the echo is the equivalent command.
                                 onStep = { option, up ->
@@ -519,6 +527,26 @@ fun IshellApp(
                                 configChoiceKey = null
                             },
                             onDismiss = { configChoiceKey = null },
+                            title = if (choiceOption.key == ConfigOptions.viz.key) "viz · visualizador" else choiceOption.key,
+                            subtitle = if (choiceOption.key == ConfigOptions.theme.key) "prévia ao selecionar · ● = atual" else null,
+                            onPreview = if (choiceOption.key == ConfigOptions.theme.key) {
+                                { token -> themePreview = token?.let(IshellConfig.Theme::fromToken) }
+                            } else {
+                                null
+                            },
+                            trailing = when (choiceOption.key) {
+                                ConfigOptions.theme.key -> { token ->
+                                    IshellConfig.Theme.fromToken(token)?.let { theme ->
+                                        ThemePaletteRow(tokens = IshellTokens.forTheme(theme), modifier = Modifier.width(96.dp), barHeight = 16.dp)
+                                    }
+                                }
+                                ConfigOptions.viz.key -> { token ->
+                                    VizStyle.fromToken(token)?.takeIf { it != VizStyle.Off }?.let { style ->
+                                        StaticVisualizer(style = style, modifier = Modifier.size(width = 48.dp, height = 18.dp), barCount = 8)
+                                    }
+                                }
+                                else -> null
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -580,5 +608,26 @@ fun IshellApp(
                 )
             }
         }
+    }
+}
+
+/**
+ * Status and navigation bars in the theme's `bg` (follows a theme change or
+ * preview live): the app already draws edge to edge with `bg` under both
+ * bars; this also paints the bars themselves where the system still shows
+ * a color (3-button navigation, older APIs). Every theme is dark, so the
+ * bar icons stay light.
+ */
+@Composable
+private fun SystemBarsFollowTheme() {
+    val context = LocalContext.current
+    val bg = IshellTheme.tokens.bg.toArgb()
+    LaunchedEffect(bg) {
+        val activity = context as? ComponentActivity ?: return@LaunchedEffect
+        activity.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(bg),
+            navigationBarStyle = SystemBarStyle.dark(bg),
+        )
+        activity.window.decorView.setBackgroundColor(bg)
     }
 }

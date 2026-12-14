@@ -156,23 +156,19 @@ class CommandRouterTest {
     }
 
     @Test
-    fun `set viz applies the style and echoes it`() {
-        var applied: com.ishell.player.VizStyle? = null
-        val vizRouter = CommandRouter(
+    fun `theme shortcut goes through the same set handler, bare theme opens the picker`() {
+        val calls = mutableListOf<String>()
+        val themeRouter = CommandRouter(
             actions = actions,
-            switchMode = { it in existingModes },
+            switchMode = { true },
             onQuit = {},
-            onSetVizStyle = { applied = it },
+            onSetOption = { key, value -> calls += "set $key=$value"; Echo(": set $key=$value", "ok") },
+            onOpenOptionPicker = { key -> calls += "open $key" },
         )
-        val echo = vizRouter.dispatch(":set viz=mirror")
-        assertEquals(com.ishell.player.VizStyle.Mirror, applied)
-        assertEquals(": set viz=mirror", echo.commandText)
-    }
-
-    @Test
-    fun `set viz with an unknown style is an unknown command`() {
-        val echo = router.dispatch(":set viz=sparkles")
-        assertTrue(echo.isError)
+        assertEquals(": set theme=gruvbox", themeRouter.dispatch(":theme gruvbox").commandText)
+        assertEquals(": theme", themeRouter.dispatch(":theme").commandText)
+        assertEquals(": viz", themeRouter.dispatch(":viz").commandText)
+        assertEquals(listOf("set theme=gruvbox", "open theme", "open viz"), calls)
     }
 
     @Test
