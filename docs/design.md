@@ -30,8 +30,8 @@ só referência de comportamento de player, não de visual.
 ## 2. Tokens do tema `ishell`
 
 `ishell` é o tema padrão (ver [ADR 0005](adr/0005-defaults.md)). Os temas
-`tokyonight`, `gruvbox` e `catppuccin` (chave `theme`, §6.9; valores na
-§2.1) definem o mesmo conjunto de tokens abaixo, só com valores diferentes
+`tokyonight`, `gruvbox`, `catppuccin`, `nord`, `dracula`, `matrix` e
+`discovery` (chave `theme`, §6.9; valores na §2.1) definem o mesmo conjunto de tokens abaixo, só com valores diferentes
 (`IshellTokens.forTheme`). Importação de `alacritty`/`kitty`/`base16`/`wal`
 (vista em [`09-config.png`](design/09-config.png)) fica para depois da 1.0.
 Nenhuma cor da UI é fixa fora do tema: `cava`, `PlayingIndicator`,
@@ -87,7 +87,7 @@ pontos específicos — ver seção 11.
 Valores tirados das paletas oficiais (créditos e licenças na §13). Cada
 tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
 `dim`/`bg` ≥ 4,5, `faint`/`bg` ≥ 3, `selectionText`/`selection` ≥ 4,5,
-`accent`/`bg` ≥ 4,5 e `err`/`bg` ≥ 4,5.
+`accent`/`bg` ≥ 4,5, `err`/`bg` ≥ 4,5 e `warn`/`bg` ≥ 4,5.
 
 | Token | `tokyonight` (night) | `gruvbox` (dark) | `catppuccin` (mocha) |
 |---|---|---|---|
@@ -108,7 +108,36 @@ tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
 
 ¹ Única troca forçada pelo contraste: o `comment` do tokyonight (`#565f89`)
 dá 2,9:1 sobre o `bg`, abaixo do piso de 3 para `faint`; usamos o `dark5`
-(`#737aa2`, 4,6:1) da mesma paleta. Nenhuma cor oficial foi alterada.
+(`#737aa2`, 4,6:1) da mesma paleta. Nenhuma cor oficial foi alterada nestes
+três temas.
+
+| Token | `nord` | `dracula` | `matrix` | `discovery` |
+|---|---|---|---|---|
+| `bg` | `#2e3440` nord0 | `#282a36` | `#020702` | `#0f0c11` |
+| `panel` | `#3b4252` nord1 | `#21222c` | `#061206` | `#1c1620` |
+| `border` | `#4c566a` nord3 | `#44475a` | `#0f2a12` | `#2c2534` |
+| `surface` | `#434c5e` nord2 | `#343746` | `#0a1d0c` | `#17121b` |
+| `fg` | `#eceff4` nord6 | `#f8f8f2` | `#b6f5c0` | `#d9cbbb` |
+| `dim` | `#d8dee9` nord4 | `#a4aac6` | `#5fbf6f` | `#a3907c` |
+| `faint` | `#6f7d98` ² | `#6272a4` comment | `#2f6b38` | `#6b5c4b` ² |
+| `accent` | `#88c0d0` nord8 | `#bd93f9` purple | `#00ff41` | `#c99a2e` |
+| `accent2` | `#8fbcbb` nord7 | `#8be9fd` cyan | `#22b14c` | `#8ca3c7` |
+| `deep` ³ | `#5e81ac` nord10 / `#4b6080` | `#6272a4` / `#44475a` | `#008f11` / `#003b00` | `#8a6b24` / `#4a3a1a` |
+| `selection` / texto | `#ebcb8b` / `#2e3440` | `#f1fa8c` / `#282a36` | `#b6f5c0` / `#020702` | `#3d3454` / `#d9cbbb` |
+| `warn` | `#d18a73` ² | `#ffb86c` orange | `#ff9f1c` | `#e2591a` |
+| `ok` | `#a3be8c` nord14 | `#50fa7b` green | `#00ff41` | `#9fbe84` |
+| `err` | `#cf888f` ² | `#ff5555` red | `#ff3b3b` | `#c95269` ² |
+
+² Clareadas, no mesmo matiz, só até passar no piso. `nord`: `faint` era
+`#4c566a` (1,7:1), `err` `#bf616a` (3,1:1) e `warn` `#d08770` (4,4:1).
+`discovery`: `faint` era `#675848` (2,8:1) e `err` `#c4405a` (3,9:1).
+
+³ O tom escuro do par (`deepDark`) não existe em toda paleta: em `nord` e
+`discovery` é derivado do `deep`/`accent`.
+
+No `matrix`, `warn` e `err` continuam laranja e vermelho, e `selection` não
+é o verde do `accent`: num tema de uma cor só, é o que mantém legíveis o
+aviso, o erro e o item selecionado.
 
 **Troca ao vivo**: os tokens chegam por `CompositionLocal`, então trocar de
 tema recompõe a árvore sem recriar a `Activity`; as barras do sistema
@@ -210,7 +239,7 @@ anúncio do TalkBack ("modo player") são idênticos aos do comando digitado.
 
 Cada painel é uma caixa com borda de 1px (`border`) e um rótulo no estilo
 i3, sempre no canto superior esquerdo da própria borda, em `dim` minúsculo
-(`cava`, `up next`, `lyrics`, `monitor`, `preview`, `theme`, `look`, `jobs`,
+(`cava`, `queue`, `lyrics`, `monitor`, `preview`, `theme`, `look`, `jobs`,
 `output`, `levels`, `waveform` — um por painel, em todos os mockups).
 
 Cada painel tem **um só destino**:
@@ -224,6 +253,11 @@ Cada painel tem **um só destino**:
   (abre [`02b-viz.png`](design/02b-viz.png)) e, de volta, como `↙` no canto
   do visualizador em tela cheia.
 
+**Um painel só cresce se tiver mais conteúdo para mostrar.** Uma lista com
+mais itens do que cabe vai até o rodapé; uma curta para no último item, e
+abaixo dela aparece o wallpaper. Nada é esticado para preencher a tela, e
+um painel sem o que mostrar (o `preview` sem seleção) não aparece.
+
 ### 5.1 Componentes de toque compartilhados
 
 Regra geral: **todo comando `:x` tem um equivalente de toque, e todo toque
@@ -236,7 +270,7 @@ desde a 4d, volume do player (modo `config` ainda por vir):
 
 - **`PlayingIndicator`**: mini-equalizador de 3 barras, substitui o antigo
   glifo estático `▶`/`■` em toda linha que marca a faixa tocando — fila
-  (modo `3`), library (modo `4`), `up next` (modo `1`) e, no futuro,
+  (modo `3`), library (modo `4`), `queue` (modo `1`) e, no futuro,
   podcast (modo `5`) — e na linha de status antes do título. Tocando:
   barras animadas em `accent` (saltitam); a animação respeita a
   configuração de sistema "remover animações" (`ValueAnimator.areAnimatorsEnabled()`),
@@ -282,51 +316,55 @@ encurta e some; o tempo fica sempre.
 
 ### 6.1 `ishell` (home)
 
-Mockup: [`01-ishell.png`](design/01-ishell.png) — com uma correção: o
-mockup mostra um cabeçalho de identidade no topo (avatar, `@gab·7f3a`,
-estado `backup pending`, link `0:profile ↗`), mas isso é o estado da
-**1.5**, quando o modo `profile` existe. Na **1.0** não há conta/chave
-([`docs/roadmap.md`](roadmap.md)), então não há cabeçalho de identidade
-nem link de profile — os painéis abaixo sobem para ocupar o espaço que
-ele ocuparia. O cabeçalho entra junto com o modo `profile` na 1.5.
+Mockup: [`01-ishell.png`](design/01-ishell.png). Painel "agora": só o que
+está acontecendo no momento, para não poluir a home com os outros modos. De
+cima para baixo, cada painel com a altura do próprio conteúdo:
 
-Painel "agora": só o que está acontecendo no momento, para não poluir a
-home com os outros sete modos (que aparecem só via ponto de urgência na
-linha de status). De cima para baixo:
+- **`now playing`**: capa de 80dp (chave `cover`), título, `artist`/`album`/
+  `time`/`codec`/`queue` e, à direita, a logo em ASCII de 32 colunas (§9).
+  A logo só usa o espaço que nenhum texto quer: com título longo ou tela
+  estreita ela encolhe de 108 até 84dp e, abaixo disso, some — nunca corta
+  nem empurra o texto. Tocar nela abre o `[sobre]` (eco `: about`, §6.9).
+  Abaixo dos metadados, a faixa de swatches com os 8 tokens centrais do
+  tema atual (`panel`, `border`, `dim`, `fg`, `accent`, `accent2`, `deep`,
+  `selection`), estilo `neofetch`, desenhada a partir de `IshellTokens`;
+  não é paleta extraída da capa.
+- **`cava` | `queue`**, com no máximo 228dp, a altura do mockup. `queue` tem
+  passado e futuro: as 2 últimas faixas ouvidas em `faint`, com há quanto
+  tempo à direita (`12m`, `1h`, `3d`); a atual em `accent` com o
+  `PlayingIndicator`, entre duas linhas tracejadas em `border`; as próximas;
+  e, na última linha, `+N · mm:ss`: quantas **não** aparecem e quanto duram
+  (só `+N` se a duração de alguma não for conhecida; `fim da fila` quando
+  todas couberam). Faltando altura, saem primeiro as já ouvidas. Elas vêm
+  do histórico de escuta e só os plays que contam (§6.8) entram. Tocar numa
+  ouvida toca de novo: volta à entrada dela na fila ou, se não está mais lá,
+  entra logo depois da atual. Tocar numa próxima pula para ela. Os dois
+  ecoam o comando equivalente. As linhas têm uma linha de texto de altura,
+  como no mockup — abaixo dos 48dp da seção 8, exceção deliberada.
+- **`lyrics` | `monitor`**: `lyrics` mostra a linha atual no `lyrics_style`
+  escolhido (§6.6), inteira (quebra se precisar) e centralizada, com as já
+  cantadas acima em `faint` e as próximas abaixo em `fg` e `dim`, só as que
+  cabem inteiras; sem letra, `sem letra` em `faint`; letra simples mostra as
+  primeiras linhas em `dim`. Tocar abre o modo `6`. `monitor` resume o modo
+  `7` (§6.7) em quatro linhas, só técnicas: `cpu`, `buf`, `jobs` e `out`
+  (`speaker · ~82 ms`). É lido a 1 Hz, só com a home na tela, e não captura
+  áudio. Tocar abre o modo `7`.
+- **`playlist · git`**, na largura toda e só informativo. Linha 1:
+  `* <branch>` em `accent` e, com mudança no worktree, `● +A −R` em `warn`
+  seguido de `· autosave em Ns` (contagem regressiva) ou, com o autosave
+  desligado, `· não commitado · :commit`, em `faint`. Linha 2: o último
+  commit, `<hash> +A −R · <tempo> · N branches · M faixas`. Sem playlist em
+  checkout, `(solta)`. Tocar abre o modo `3` (eco `: 3`).
 
-- Painel "now playing": capa (pixel art), título, `artist`/`album`/`time`/
-  `codec`/`queue` e, abaixo dos metadados, uma faixa de swatches com os 8
-  tokens centrais do tema atual (mesma ordem da faixa de amostra de
-  [`09-config.png`](design/09-config.png), os mesmos da verificação de cor
-  do §2: `panel`, `border`, `dim`, `fg`, `accent`, `accent2`, `deep`,
-  `selection`) — paleta **do tema**, estilo `neofetch`, desenhada a partir
-  de `IshellTokens` (troca junto com o tema); não é paleta extraída da capa
-  (o player continua sem paleta de capa, §6.2).
-- Lado a lado: painel `cava` (visualizador compacto) e painel `up next`
-  (fila curta, faixa atual marcada com `PlayingIndicator` em vez de `▶`,
-  título em `accent`, igual à fila do modo 3 — atualizado na 4d). Os dois
-  têm a mesma altura: `up next` lista quantas faixas couberem e, se sobrar
-  fila, a última linha é `+N · mm:ss` — quantas faixas **não** aparecem e
-  quanto elas duram (só `+N` se a duração de alguma não for conhecida). Com
-  a fila toda à vista, `fim da fila`, e o espaço vazio fica dentro do painel.
-- Lado a lado: painel `lyrics` e painel `monitor`. O painel
-  `lyrics` ([`01b-status-paused.png`](design/01b-status-paused.png)) mostra
-  a linha cantada em `faint`, a atual no `lyrics_style` escolhido (§6.6 —
-  em `accent`, não em `selection` como no mockup, pela regra do §2), a
-  próxima em `fg` e a seguinte em `dim`; sem letra, `sem letra` em
-  `faint`; letra simples mostra as primeiras linhas em `dim`. Tocar no
-  painel (ou no `↗`) abre o modo `6`. O painel `monitor` resume o modo `7`
-  (§6.7) em cinco linhas, com os mesmos valores e cores: `cpu` (pontos em toda a
-  largura que sobra, um por segundo, e %), `buf` (`■` em `accent` e segundos
-  à frente), `jobs` (`1 run · 1 wait`), `out`
-  (`speaker · ~82 ms`) e `today` (`2h14 · 31 plays`, do histórico local).
-  O `fp`/`dl` do mockup não existe: fingerprint e download não são da 1.0.
-  É lido a 1 Hz, só com a home na tela, e não captura áudio. Tocar nele (ou
-  no `↗`) abre o modo `7`.
-- Wallpaper de montanhas visível por trás, sob todos os painéis.
-- Tríade no rodapé: linha de status com o modo `1 ISHELL` destacado (com o
-  glifo da marca dentro do próprio destaque — ver seção 9), eco
-  `: tap a pane to zoom · swipe ↑ for commands`.
+O resto da tela é wallpaper. A home só rola se a tela for baixa demais para
+o `font` escolhido.
+
+**Paisagem**: duas colunas, `now playing` e `playlist · git` | os outros
+quatro. Cabe sem rolar em 360dp de altura; para isso `now playing` perde a
+faixa de swatches.
+
+O cabeçalho de identidade (avatar, backup, `0:profile ↗`) é da 1.5, junto
+com o modo `profile` ([`docs/roadmap.md`](roadmap.md)).
 
 ### 6.2 `player`
 
@@ -340,8 +378,9 @@ de plays/`codec`), barra de progresso com tempos nas pontas, painel `cava`
 (com alvo `⤢`), linha "próxima faixa" + modo repeat/shuffle/volume,
 transporte (prev/pause/next).
 
-Em retrato a altura que sobra é dividida entre capa e `cava` (pesos
-1,6 : 1), então o `cava` tem altura útil como em
+Em retrato a altura que sobra é dividida entre capa e `cava` (1,6 : 1) até
+a capa chegar ao tamanho do mockup (68% da largura); daí em diante toda a
+sobra é do `cava`. Assim o `cava` tem altura útil como em
 [`02-player.png`](design/02-player.png); `next` e `mode` ocupam só a altura
 do conteúdo (uma linha de 48dp), lado a lado e alinhados: `next` estica e
 corta com `…`, `mode` é `⇄ off ↻ one [−] 60% [+]` (glifos desenhados, que a
@@ -400,6 +439,10 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   `faint` com o contexto da seleção (`11 unchanged`, `merged from
   road-trip`, `playlist created`). Selecionar a própria playlist atual
   mostra `no changes vs itself`.
+- **Alturas**: em retrato a fila fica com tudo o que os outros não usam, até
+  o rodapé (uma fila curta para no último item); `playlists` e `commits`
+  têm 19% da altura. O painel contextual só existe com algo selecionado e
+  tem a altura do conteúdo, no máximo 40% (um diff maior rola dentro dele).
 - **Salvamento automático por padrão**: com uma playlist ativa e o worktree
   sujo, o commit acontece sozinho, agrupando as mudanças — dispara após o
   `autosave_interval` do modo `C` (30s por padrão) sem novas edições, ao sair do modo `3`, ao trocar de playlist (antes do
@@ -408,7 +451,10 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   commit; uma mudança que não deixa saldo (ex. adicionar e remover a mesma
   faixa antes do commit) não gera commit algum. Tocar da library com a fila
   suja também commita primeiro e só então desvincula a playlist — sem o eco
-  `E37`. `:w` manual e o bloqueio `E37`/`E32` continuam existindo como modo
+  `E37`. O timer também parte quando
+  o app abre com mudanças pendentes e quando o `autosave` é ligado; desligado,
+  nada é commitado sozinho, em nenhum desses momentos. `:w` (ou `:commit`)
+  manual e o bloqueio `E37`/`E32` continuam existindo como modo
   opcional (`autosave = off` no modo `C`, seção 6.9).
 
 ### 6.4 `library`
@@ -426,6 +472,11 @@ duração/codec, contagem e data de plays, status de identidade (`mbid ✓`) e
 `[+ adicionar a…]` (abre o `RofiPicker` de "adicionar a…" descrito abaixo,
 para a faixa em preview). Rodapé: `swipe → up a level · tap: open ·
 hold: queue`.
+
+As colunas têm a altura das próprias linhas, até o limite da tela, e o
+`preview` só aparece com uma faixa selecionada. Em paisagem ele é a terceira
+coluna, e a raiz lista os artistas em duas colunas, lidas da esquerda para a
+direita.
 
 **`+ adicionar a…`** (ver [`03c-add-to.png`](design/03c-add-to.png)),
 alcançável da fila (modo `3`, linha de ações) e do preview da library
@@ -606,7 +657,9 @@ negrito. De cima para baixo:
   — nunca caracteres braille, que a fonte pode não ter. A cor muda com a
   distância do centro: `deep` → `accent2` → `accent` → `ok` (em 25%, 50% e
   70% da meia altura). É o painel que cresce: ocupa a sobra da tela. No
-  canto, o `fmt` da faixa; embaixo, `−30s · −15s · now`. Pausado, o gráfico
+  canto, o `fmt` da faixa; embaixo, `−30s · −15s · now`. Enquanto os 30 s
+  não enchem, a parte sem dado mostra uma linha de base pontilhada em
+  `faint` no centro. Pausado, o gráfico
   para onde estava.
 - **`levels`**: RMS de cada canal nos últimos 300 ms, de −60 a 0 dB, em
   `■`: `ok` até 60%, `warn` até 85%, `err` acima. No canto, `rms` dos dois
@@ -659,8 +712,10 @@ sem permissão nova, mas não dependem dele: funcionam com `viz off`. A
 captura só roda com o modo `7` na tela, a 10 Hz; o resto é lido a 1 Hz, e
 fora da tela tudo para.
 
-**Paisagem**: `audio` à esquerda, na altura toda; à direita, `levels`,
-`track` | `output` e `jobs`, numa coluna que rola quando os jobs não cabem.
+**Paisagem**: duas colunas que cabem sem rolar em 360dp de altura: `audio`
+sobre `jobs` | `levels` sobre `track` e `output`. `jobs` tem linhas de 24dp,
+sem a linha de totais (o eco já diz), e rola dentro do próprio painel quando
+passa de 55% da altura.
 Em retrato, se faltar altura para `audio` ter 120dp, a tela toda rola.
 
 ### 6.8 `stats`
@@ -736,12 +791,14 @@ mudam com o tempo (áudio, cpu, trend); barras sólidas para distribuições
 paradas com eixo (by hour); medidores ■ para quantidades (levels, buffer,
 top, git); música (capa, cava, listas) com a linguagem do ishell.
 
-**Paisagem**: o padrão dos outros modos — os períodos e o mapa de 52
-semanas em cima, com a largura toda; embaixo duas colunas, `totals` +
-`top` | `by hour` (este estica até a altura da coluna ao lado), e por
-fim `playlists · git` | `mais puladas`. Num celular deitado o conjunto
-passa da altura da tela e a área rola. Em retrato, também rola quando
-`by hour` ficaria com menos de 130dp.
+**Paisagem**: duas colunas que cabem sem rolar em 360dp de altura: os
+períodos, o mapa de 52 semanas e `totals` | `top` e `by hour` lado a lado,
+sobre `playlists · git` e `mais puladas`. As nove linhas da direita dividem
+a altura (de uma linha de texto até os 24dp do retrato), o texto fica um
+tamanho menor, a legenda do mapa sobe para o canto do painel, `by hour` fica
+sem o `23h` e os botões de período têm ~38dp numa tela de 360dp, 44 nas mais
+altas. Só rola se o `font` for grande demais para a tela. Em retrato, rola
+quando `by hour` ficaria com menos de 130dp.
 
 **Estados**: sem histórico, os painéis aparecem vazios no mesmo layout
 e o eco diz `: toque play — o histórico começa aqui`. Com `history = off`
@@ -812,7 +869,9 @@ conta:
 ### 6.9 `config` (`C`, scratchpad)
 
 Mockups: [`c1-config.png`](design/c1-config.png) (tela),
-[`c4-config-reset.png`](design/c4-config-reset.png) (restaurar padrões);
+[`c4-config-reset.png`](design/c4-config-reset.png) (restaurar padrões),
+[`c5-config-about.png`](design/c5-config-about.png) (`[sobre]`, lá no topo só
+para destaque: no app é a última seção);
 [`c2-config-theme.png`](design/c2-config-theme.png) e
 [`c3-config-viz.png`](design/c3-config-viz.png) são da etapa C2. Os PNGs
 usam fonte substituta e a linha de status antiga; vale o layout e as
@@ -834,7 +893,7 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 
 | Seção | Chave | Valores | Padrão |
 |---|---|---|---|
-| `[look]` | `theme` | `ishell` / `tokyonight` / `gruvbox` / `catppuccin` | `ishell` |
+| `[look]` | `theme` | `ishell` / `tokyonight` / `gruvbox` / `catppuccin` / `nord` / `dracula` / `matrix` / `discovery` | `ishell` |
 | `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
 | `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
@@ -871,9 +930,15 @@ apagados`; o segundo toque (`✕ toque de novo para apagar` ou `↵ apagar`)
 chama `delete_all_history` (todos os plays, contados ou não) e ecoa
 `: history clear`. `:history clear` digitado abre a mesma confirmação.
 
-`[sobre]`
-mostra a versão do app e o hash curto do `ishell-core` embutido
-(`BuildConfig`), e o botão `✕ restaurar padrões` em `err`.
+**`[sobre]`** ([`c5-config-about.png`](design/c5-config-about.png)), estilo
+`neofetch`: a logo em ASCII de 40 colunas à esquerda (§9) e, à direita,
+`ishell@android`, um traço, e `version`, `core` (o hash curto do
+`ishell-core` embutido), `os`, `theme`, `font`, `library`, `plays` (os que
+contam, do histórico inteiro) e `license`, com as chaves em `accent`
+negrito; embaixo, sete cores do tema, o repositório e `:sponsor · apoiar o
+projeto` (só o texto: o comando ainda não existe). Se sobrarem menos de 96dp
+ao lado do texto, a logo vai para cima dele. `:about` abre o config já
+posicionado aqui. Depois dela vem só o botão `✕ restaurar padrões` em `err`.
 
 **O que cada chave faz no app inteiro:**
 
@@ -906,6 +971,7 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | Comando | Efeito |
 |---|---|
 | `:c`, `:config` | abre o modo `C` |
+| `:about` | abre o modo `C` já no `[sobre]` |
 | `:theme`, `:viz` | abrem o picker da chave |
 | `:theme nome`, `:viz nome` | atalhos de `:set theme=nome` / `:set viz=nome` |
 | `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
@@ -1009,23 +1075,26 @@ Estilo `cava`:
 ## 9. Logo e ícone
 
 Fonte: [`docs/design/brand/`](design/brand/) — `ishell_icon_1024.png` (com
-fundo) e `ishell_mark_1024.png` (só a marca: espiral de concha + três
-ondas, traço branco, fundo transparente). **Este documento não gera o
-ícone final** — isso é trabalho da etapa 2; aqui só a especificação:
+fundo) e `ishell_mark_1024.png` (só a marca: espiral de concha + três ondas,
+fundo transparente). `scripts/gen-launcher-icon.sh` gera dela todos os PNGs
+do app.
 
-- **Ícone adaptativo**: `foreground` = marca (`ishell_mark_1024.png`)
-  posicionada dentro da zona segura de 66/108dp do adaptive icon;
-  `background` = token `bg` (`#0a0f14`) sólido, igual ao usado em
-  `ishell_icon_1024.png`.
-- **Versão monocromática**: necessária para ícones temáticos (Android 13+
-  themed icons) — mesma marca, um único tom, sem o gradiente
-  `accent → accent2 → deep` das ondas.
-- **Uso na linha de status**: visto em
-  [`01-ishell.png`](design/01-ishell.png), o glifo da marca aparece dentro
-  do destaque do modo `1 ISHELL` quando esse é o modo atual — não aparece
-  dentro do destaque de nenhum outro modo atual nos demais mockups:
-  marcador de "home"/identidade do app embutido no indicador de workspace,
-  não um ornamento repetido em cada pílula de modo.
+- **Ícone adaptativo**: `foreground` é a marca **inteira** (a espiral e as
+  três ondas) num círculo de 62dp, dentro da zona segura de 66dp do quadro
+  de 108dp; `background` é o `bg` do tema `ishell` (`#0a0f14`).
+- **Versão monocromática** (ícones temáticos, Android 13+): a mesma
+  silhueta numa cor só e opaca; as ondas não dependem de transparência.
+- **Em ASCII**: `assets/ascii/ishell-small.txt` (32 colunas, home) e
+  `ishell-large.txt` (40, `[sobre]`), feitos por `tools/ascii-logo/convert.py`.
+  Marcadores `{1}`–`{4}` antes de cada trecho dizem a cor, sempre do tema
+  atual: `accent` (espiral) e `accent2` a 100, 80 e 60% (ondas). É desenho,
+  não texto: escala com a largura, não com o `font`, e o TalkBack ignora.
+- **Linha de status**: o chip do modo `1` é só o texto `1 ISHELL`, sem o
+  glifo da marca.
+- **Licença**: a marca não é GPL. Os PNGs, o mark e os `.txt` levam
+  `LicenseRef-ishell-trademark` (padrão REUSE: arquivo `.license` ao lado
+  ou, em `res/`, onde o Android não o aceita, o `REUSE.toml`), e
+  `scripts/check-spdx.sh` exige a marcação.
 
 ## 10. Fora da 1.0
 
@@ -1049,8 +1118,8 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    pendente/novo/em andamento/atenção (incl. o ponto de urgência `5•`) usa
    `warn` — os mockups usam `selection` nesses pontos, mas a implementação
    segue esta regra (seção 2).
-2. **`01-ishell.png` era o estado da 1.5**: na 1.0 não há cabeçalho de
-   identidade nem link `0:profile ↗`, e a linha de status mostra só `1`–`8`
+2. **Sem identidade na 1.0**: não há cabeçalho de
+   identidade nem link `0:profile ↗` (o `01-ishell.png` atual já é assim), e a linha de status mostra só `1`–`8`
    (+`C` enquanto aberto); o cabeçalho entra na 1.5 junto com o modo
    `profile` (seção 6.1).
 3. **Quarta opção do visualizador é `blocks`**: barras em caracteres de
@@ -1090,3 +1159,13 @@ arquivo dos projetos abaixo entra no repositório); ver a tabela da §2.1.
   com contraste `hard` para o `bg`. Licença **MIT/X11** (README do projeto).
 - **Catppuccin** — [catppuccin/palette](https://github.com/catppuccin/palette),
   sabor `mocha`. Licença **MIT**, © 2021 Catppuccin.
+- **Nord** — [nordtheme/nord](https://github.com/nordtheme/nord), de Arctic
+  Ice Studio & Sven Greb. Licença **MIT**. `faint`, `err` e `warn` clareados
+  (§2.1).
+- **Dracula** — [dracula/dracula-theme](https://github.com/dracula/dracula-theme),
+  de Zeno Rocha / Dracula Theme. Licença **MIT**.
+- **Matrix** — inspirado em
+  [iruzo/matrix-nvim](https://github.com/iruzo/matrix-nvim) (**MIT**):
+  `#00ff41`, `#008f11` e `#003b00` são de lá, o resto é do ishell.
+- **Discovery** — a paleta `veridis-quo` do 2gab-themes, de 2gab. Licença
+  **GPL-3.0-or-later**. `faint` e `err` clareados (§2.1).
