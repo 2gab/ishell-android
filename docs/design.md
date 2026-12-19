@@ -360,6 +360,10 @@ cima para baixo, cada painel com a altura do próprio conteúdo:
 O resto da tela é wallpaper. A home só rola se a tela for baixa demais para
 o `font` escolhido.
 
+Em retrato com menos de 560dp de altura útil, a distância entre os painéis cai
+para 8dp. A linha do commit no painel `playlist · git` diminui até três
+tamanhos antes de cortar, para o `:commit` caber inteiro.
+
 **Paisagem**: duas colunas, `now playing` e `playlist · git` | os outros
 quatro. Cabe sem rolar em 360dp de altura; para isso `now playing` perde a
 faixa de swatches.
