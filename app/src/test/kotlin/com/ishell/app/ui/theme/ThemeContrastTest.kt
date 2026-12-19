@@ -17,7 +17,7 @@ import kotlin.math.pow
  * theme fails if any pair is under its floor:
  *
  * - `fg`/`bg` ≥ 7 (AAA body text)
- * - `dim`/`bg`, `accent`/`bg`, `err`/`bg`, `selectionText`/`selection` ≥ 4.5 (AA)
+ * - `dim`/`bg`, `accent`/`bg`, `err`/`bg`, `warn`/`bg`, `selectionText`/`selection` ≥ 4.5 (AA)
  * - `faint`/`bg` ≥ 3 (AA large text / non-text: `faint` is decoration only)
  */
 class ThemeContrastTest {
@@ -31,6 +31,7 @@ class ThemeContrastTest {
         Pair("selectionText/selection", { it.selectionText }, { it.selection }, 4.5),
         Pair("accent/bg", { it.accent }, { it.bg }, 4.5),
         Pair("err/bg", { it.err }, { it.bg }, 4.5),
+        Pair("warn/bg", { it.warn }, { it.bg }, 4.5),
     )
 
     @Test
