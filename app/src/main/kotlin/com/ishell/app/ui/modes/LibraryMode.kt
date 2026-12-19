@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -169,27 +170,26 @@ private fun BrowseLayout(
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
             val isWide = maxWidth > maxHeight
+            // Panes are as tall as their rows, up to all the height there is; below a short list, the wallpaper.
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
-                    PreviewColumn(uiState.previewTrack, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.weight(1f).fillMaxHeight())
+                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = true)
+                    // Only a track has a preview: at the root and in an artist, the lists take its place.
+                    uiState.previewTrack?.let {
+                        PreviewColumn(it, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.weight(1f))
+                    }
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
                     Row(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack)
+                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = false)
                     }
-                    PreviewPaneHorizontal(
-                        uiState.previewTrack,
-                        uiState.previewPlays,
-                        onOpenAddTo,
-                        loadCover,
-                        // Tall enough for title, time/codec, plays and the `+ adicionar a…` chip.
-                        modifier = Modifier.fillMaxWidth().height(116.dp).padding(top = 8.dp),
-                    )
+                    uiState.previewTrack?.let {
+                        PreviewPaneHorizontal(it, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
                 }
             }
         }
@@ -211,6 +211,7 @@ private fun RowScope.BrowseColumns(
     onOpenAlbum: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit,
     onQueueAddTrack: (Int) -> Unit,
+    isWide: Boolean,
 ) {
     when (val level = uiState.level) {
         LibraryLevel.Artists -> {
@@ -219,7 +220,9 @@ private fun RowScope.BrowseColumns(
                 selectedIndex = null,
                 playingArtist = uiState.playingArtist,
                 onTap = onOpenArtist,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                // Landscape's root: two columns of names, instead of one list as wide as the screen.
+                columns = if (isWide) 2 else 1,
+                modifier = Modifier.weight(1f),
             )
         }
         is LibraryLevel.Albums -> {
@@ -229,14 +232,14 @@ private fun RowScope.BrowseColumns(
                 selectedIndex = parentIndex,
                 playingArtist = uiState.playingArtist,
                 onTap = onOpenArtist,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
             )
             AlbumColumn(
                 uiState.albums,
                 selectedIndex = null,
                 playingAlbum = uiState.playingAlbum,
                 onTap = onOpenAlbum,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
             )
         }
         is LibraryLevel.Tracks -> {
@@ -246,7 +249,7 @@ private fun RowScope.BrowseColumns(
                 selectedIndex = parentIndex,
                 playingAlbum = uiState.playingAlbum,
                 onTap = onOpenAlbum,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
             )
             TrackColumn(
                 uiState.tracks,
@@ -255,7 +258,7 @@ private fun RowScope.BrowseColumns(
                 isPlaying = isPlaying,
                 onTap = onPlayTrack,
                 onHold = onQueueAddTrack,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -286,23 +289,34 @@ private fun ArtistColumn(
     playingArtist: String?,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    columns: Int = 1,
 ) {
     Pane(label = "artists", modifier = modifier, contentDescription = "artistas") {
         val listState = rememberLazyListState()
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                items(artists.size, key = { artists[it].name }) { index ->
-                    val artist = artists[index]
-                    BrowseRow(
-                        text = artist.name,
-                        trailing = "${artist.albumCount} al",
-                        selected = index == selectedIndex,
-                        hasPlayingDescendant = artist.name == playingArtist,
-                        onTap = { onTap(index) },
-                    )
+        Box {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+                // Reading order is across, then down, so a row is always whole but the last.
+                items((artists.size + columns - 1) / columns, key = { artists[it * columns].name }) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(end = if (columns > 1) 8.dp else 0.dp)) {
+                        repeat(columns) { column ->
+                            val index = row * columns + column
+                            val artist = artists.getOrNull(index)
+                            Box(Modifier.weight(1f)) {
+                                if (artist != null) {
+                                    BrowseRow(
+                                        text = artist.name,
+                                        trailing = "${artist.albumCount} al",
+                                        selected = index == selectedIndex,
+                                        hasPlayingDescendant = artist.name == playingArtist,
+                                        onTap = { onTap(index) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
+            ScrollIndicator(listState = listState, modifier = Modifier.matchParentSize().wrapContentWidth(Alignment.End))
         }
     }
 }
@@ -318,8 +332,8 @@ private fun AlbumColumn(
 ) {
     Pane(label = "albums", modifier = modifier, contentDescription = "álbuns") {
         val listState = rememberLazyListState()
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        Box {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 items(albums.size, key = { "${albums[it].title}-$it" }) { index ->
                     val album = albums[index]
                     val trailing = buildString {
@@ -335,7 +349,7 @@ private fun AlbumColumn(
                     )
                 }
             }
-            ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
+            ScrollIndicator(listState = listState, modifier = Modifier.matchParentSize().wrapContentWidth(Alignment.End))
         }
     }
 }
@@ -354,8 +368,8 @@ private fun TrackColumn(
     Pane(label = "tracks", modifier = modifier, contentDescription = "faixas") {
         // Opens on the selected track: a track opened from elsewhere (mode 8's `top`) is in view.
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = ((selectedIndex ?: 0) - 2).coerceAtLeast(0))
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        Box {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 items(tracks.size, key = { tracks[it].id }) { index ->
                     val track = tracks[index]
                     BrowseRow(
@@ -369,7 +383,7 @@ private fun TrackColumn(
                     )
                 }
             }
-            ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
+            ScrollIndicator(listState = listState, modifier = Modifier.matchParentSize().wrapContentWidth(Alignment.End))
         }
     }
 }
