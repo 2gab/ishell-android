@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -29,16 +33,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -50,14 +58,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.command.Echo
 import com.ishell.app.stats.HeatmapGrid
+import com.ishell.app.stats.LibraryTarget
+import com.ishell.app.stats.SkippedRow
 import com.ishell.app.stats.StatsClock
 import com.ishell.app.stats.StatsController
 import com.ishell.app.stats.StatsFormat
+import com.ishell.app.stats.StatsMath
 import com.ishell.app.stats.StatsPeriod
 import com.ishell.app.stats.StatsSnapshot
 import com.ishell.app.stats.StatsTopKind
 import com.ishell.app.stats.StatsUiState
 import com.ishell.app.stats.TopRow
+import com.ishell.app.ui.components.BlockMeterBar
+import com.ishell.app.ui.components.DotCell
+import com.ishell.app.ui.components.DotColumns
+import com.ishell.app.ui.components.GrowingStack
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -71,10 +86,11 @@ import java.util.Locale
 
 /**
  * Mode `8` — `stats` (docs/design.md §6.8, `08-stats.png`): period buttons,
- * the listening heatmap, `totals`, `top` and `by hour`. Portrait stacks them
- * as on the board (the wallpaper shows below); landscape follows the other
- * modes' pattern — the heatmap (52 weeks) across the whole width on top, and
- * below it two columns, `totals` + `top` | `by hour`.
+ * `totals`, the listening heatmap, `top`, `by hour`, and `playlists · git`
+ * beside `mais puladas`. In portrait `by hour` takes the height the others
+ * leave; landscape follows the other modes' pattern — the heatmap (52 weeks)
+ * across the whole width on top, then two columns, `totals` + `top` |
+ * `by hour`, and the last two panes below.
  *
  * Everything shown comes from [StatsUiState.snapshot]; before the first load
  * ends (and with no history) the same panes are drawn empty.
@@ -84,7 +100,7 @@ fun StatsMode(
     state: StatsUiState,
     onSelectPeriod: (StatsPeriod) -> Unit,
     onCycleTop: () -> Unit,
-    onOpenTopRow: (TopRow) -> Unit,
+    onOpen: (LibraryTarget?) -> Unit,
     onEcho: (Echo) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -96,38 +112,67 @@ fun StatsMode(
     }
     val firstDayOfWeek = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
     val gap = density.space(6.dp)
+    val lastRow: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            GitPane(snapshot, Modifier.weight(1f).fillMaxHeight())
+            SkippedPane(snapshot, onOpen, Modifier.weight(1f).fillMaxHeight())
+        }
+    }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
+    ) {
+        val viewport = maxHeight
         val isWide = maxWidth > maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
-            verticalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            PeriodButtons(state.period, clock.today, onSelectPeriod)
-            val weeks = if (isWide) HeatmapGrid.LANDSCAPE_WEEKS else HeatmapGrid.PORTRAIT_WEEKS
-            HeatmapPane(snapshot, clock.today, weeks, firstDayOfWeek, onEcho, Modifier.fillMaxWidth())
+        Box(Modifier.verticalScroll(rememberScrollState())) {
             if (isWide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        TotalsPane(snapshot, Modifier.fillMaxWidth())
-                        TopPane(state.topKind, snapshot, onCycleTop, onOpenTopRow, Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    PeriodButtons(state.period, clock.today, onSelectPeriod)
+                    HeatmapPane(snapshot, clock.today, HeatmapGrid.LANDSCAPE_WEEKS, firstDayOfWeek, onEcho, Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            TotalsPane(snapshot, clock.today, firstDayOfWeek, Modifier.fillMaxWidth())
+                            TopPane(state.topKind, snapshot, onCycleTop, onOpen, Modifier.fillMaxWidth())
+                        }
+                        ByHourPane(snapshot, onEcho, Modifier.weight(1f).fillMaxHeight())
                     }
-                    ByHourPane(snapshot, onEcho, Modifier.weight(1f).fillMaxHeight(), fillHeight = true)
+                    lastRow()
                 }
             } else {
-                TotalsPane(snapshot, Modifier.fillMaxWidth())
-                TopPane(state.topKind, snapshot, onCycleTop, onOpenTopRow, Modifier.fillMaxWidth())
-                ByHourPane(snapshot, onEcho, Modifier.fillMaxWidth())
+                GrowingStack(viewport = viewport, growing = 4, minGrowing = BY_HOUR_MIN_HEIGHT, gap = gap) {
+                    PeriodButtons(state.period, clock.today, onSelectPeriod)
+                    TotalsPane(snapshot, clock.today, firstDayOfWeek, Modifier.fillMaxWidth())
+                    HeatmapPane(snapshot, clock.today, HeatmapGrid.PORTRAIT_WEEKS, firstDayOfWeek, onEcho, Modifier.fillMaxWidth())
+                    TopPane(state.topKind, snapshot, onCycleTop, onOpen, Modifier.fillMaxWidth())
+                    ByHourPane(snapshot, onEcho, Modifier.fillMaxSize())
+                    lastRow()
+                }
             }
         }
     }
 }
 
+/** `by hour` still reads as a graph at this height; under it, the screen scrolls instead. */
+private val BY_HOUR_MIN_HEIGHT = 130.dp
+
 private fun textStyle(color: Color, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight? = null, align: TextAlign? = null) =
     TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = size, fontWeight = weight, textAlign = align ?: TextAlign.Unspecified)
+
+/** The text a pane carries in its top-right corner. */
+@Composable
+private fun Corner(text: AnnotatedString) = BasicText(
+    text,
+    modifier = Modifier.padding(top = 1.dp, end = 8.dp),
+    maxLines = 1,
+    style = textStyle(IshellTheme.tokens.dim, IshellTheme.density.textSp(-2)),
+)
+
+/** Width of [count] characters of the (monospaced) font at the body size plus [sizeDelta]. */
+@Composable
+private fun charsWidth(count: Int, sizeDelta: Int = 0): Dp =
+    with(LocalDensity.current) { IshellTheme.density.textSp(sizeDelta).toDp() } * 0.6f * count
 
 // --- Period buttons ---------------------------------------------------------
 
@@ -194,17 +239,21 @@ private fun HeatmapPane(
     Pane(
         label = "listening · last $weeks weeks",
         accentBorder = true,
+        quietLabel = true,
         contentDescription = "escuta nas últimas $weeks semanas; toque num dia para ver o tempo e os plays",
         modifier = modifier,
     ) {
+        val weekdays = remember(grid) { grid.weekdayRows().map { (row, day) -> row to StatsFormat.weekdayLabel(day) } }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val fullWidth = maxWidth
-            val pitch = fullWidth / weeks
+            val gutter = charsWidth(weekdays.maxOf { it.second.length } + 1, sizeDelta = -2)
+            val gridWidth = maxWidth - gutter
+            val pitch = gridWidth / weeks
             val cell = pitch * 0.82f
-            Column {
+            WeekdayLabels(weekdays, pitch, cell)
+            Column(Modifier.padding(start = gutter)) {
                 Canvas(
                     modifier = Modifier
-                        .width(fullWidth)
+                        .width(gridWidth)
                         .height(pitch * 6 + cell)
                         .pointerInput(grid, days) {
                             detectTapGestures { offset ->
@@ -229,19 +278,48 @@ private fun HeatmapPane(
                         }
                     }
                 }
-                val labelSize = density.textSp(-2)
                 // The locale's longest month name, in monospace letters, plus a gap: labels closer than that are dropped.
                 val longestMonth = remember { (1..12).maxOf { StatsFormat.monthLabel(it).length } }
-                val labelWidth = with(androidx.compose.ui.platform.LocalDensity.current) { (labelSize.toDp() * 0.6f * longestMonth) + 8.dp }
+                val labelWidth = charsWidth(longestMonth, sizeDelta = -2) + 8.dp
                 val minGap = (labelWidth / pitch).toInt() + 1
                 AxisLabels(
                     labels = grid.monthLabels(minGap).map { (column, month) -> column to StatsFormat.monthLabel(month) },
                     columns = grid.weeks,
                     color = tokens.faint,
-                    modifier = Modifier.fillMaxWidth().padding(top = density.space(6.dp)),
+                    modifier = Modifier.fillMaxWidth().padding(top = density.space(4.dp)),
                 )
+                HeatLegend(cell, Modifier.align(Alignment.End).padding(top = density.space(2.dp)))
             }
         }
+    }
+}
+
+/** The days' names beside the grid, each centered on its row. */
+@Composable
+private fun WeekdayLabels(labels: List<Pair<Int, String>>, pitch: Dp, cell: Dp) {
+    val style = textStyle(IshellTheme.tokens.faint, IshellTheme.density.textSp(-2))
+    Layout(content = { labels.forEach { (_, text) -> BasicText(text, maxLines = 1, style = style) } }) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        layout(placeables.maxOfOrNull { it.width } ?: 0, (pitch * 6 + cell).roundToPx()) {
+            placeables.forEachIndexed { index, placeable ->
+                val center = (pitch * labels[index].first + cell / 2).roundToPx()
+                placeable.place(0, center - placeable.height / 2)
+            }
+        }
+    }
+}
+
+/** `menos ■■■■ mais`: the four cell colors, empty first. */
+@Composable
+private fun HeatLegend(cell: Dp, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
+    val style = textStyle(tokens.faint, IshellTheme.density.textSp(-2))
+    val (less, more) = remember { StatsFormat.legend() }
+    val size = cell.coerceAtMost(9.dp)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicText(less, style = style)
+        (0..HeatmapGrid.LEVELS).forEach { Box(Modifier.size(size).background(heatColor(it, tokens))) }
+        BasicText(more, style = style)
     }
 }
 
@@ -271,36 +349,68 @@ private fun AxisLabels(labels: List<Pair<Int, String>>, columns: Int, color: Col
 // --- Totals -----------------------------------------------------------------
 
 @Composable
-private fun TotalsPane(snapshot: StatsSnapshot?, modifier: Modifier = Modifier) {
+private fun TotalsPane(snapshot: StatsSnapshot?, today: LocalDate, firstDayOfWeek: DayOfWeek, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
     val time = StatsFormat.totalTime(snapshot?.summary?.listeningMs ?: 0)
     val plays = (snapshot?.summary?.playCount ?: 0).toString()
+    val perDay = StatsFormat.perDay(snapshot?.playsPerDay ?: 0.0)
     val streak = StatsFormat.streak(snapshot?.streak?.current ?: 0, snapshot?.streak?.best ?: 0)
     val new = StatsFormat.newTracks(snapshot?.newRecordings ?: 0)
+    val versus = snapshot?.versus
+    val versusLabel = snapshot?.let { StatsFormat.versusLabel(it.period, today) }.orEmpty()
+    val days = snapshot?.days.orEmpty()
+    val trend = remember(days, today, firstDayOfWeek) { StatsMath.dotHeights(StatsMath.weeklyMs(days, today, firstDayOfWeek)) }
     Pane(
         label = "totals",
-        contentDescription = "totais: tempo $time, $plays plays, sequência $streak, novas $new",
+        contentDescription = "totais: tempo $time, $plays plays, média $perDay, sequência $streak, novas $new" +
+            versus?.let { ", $versusLabel ${it.percent}%" }.orEmpty(),
+        quietLabel = true,
+        cornerContent = versus?.let {
+            {
+                Corner(
+                    buildAnnotatedString {
+                        append("$versusLabel ")
+                        when {
+                            it.percent > 0 -> withStyle(SpanStyle(color = tokens.ok)) { append("▲ ${it.percent}%") }
+                            it.percent < 0 -> withStyle(SpanStyle(color = tokens.warn)) { append("▼ ${-it.percent}%") }
+                            else -> append("0%")
+                        }
+                    },
+                )
+            }
+        },
         modifier = modifier,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(IshellTheme.density.space(4.dp))) {
             Row {
-                TotalCell("time", time, Modifier.weight(1f))
-                TotalCell("plays", plays, Modifier.weight(1f))
+                TotalCell("time", time, "", Modifier.weight(TOTALS_LEFT))
+                TotalCell("plays", plays, " · $perDay", Modifier.weight(1f - TOTALS_LEFT), keyWidth = TOTALS_KEY_WIDTH - 1)
             }
             Row {
-                TotalCell("streak", streak, Modifier.weight(1f))
-                TotalCell("new", new, Modifier.weight(1f))
+                TotalCell("streak", streak.substringBefore(" · "), " · " + streak.substringAfter(" · "), Modifier.weight(TOTALS_LEFT))
+                TotalCell("new", new, "", Modifier.weight(1f - TOTALS_LEFT), keyWidth = TOTALS_KEY_WIDTH - 1)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TotalCell("trend", "", "")
+                DotColumns(trend, tokens.accent2, Modifier.weight(1f), emptyColor = tokens.border)
+                BasicText(
+                    "${StatsMath.TREND_WEEKS} sem",
+                    modifier = Modifier.padding(start = 8.dp),
+                    style = textStyle(tokens.faint, IshellTheme.density.textSp(-1)),
+                )
             }
         }
     }
 }
 
-/** `time    412h`: the key in bold `accent`, padded (the font is monospace) so the values line up. */
+/** `time    412h`: the key in bold `accent`, padded (the font is monospace) so the values line up; [note] is the quieter part after the value. */
 @Composable
-private fun TotalCell(key: String, value: String, modifier: Modifier = Modifier) {
+private fun TotalCell(key: String, value: String, note: String, modifier: Modifier = Modifier, keyWidth: Int = TOTALS_KEY_WIDTH) {
     val tokens = IshellTheme.tokens
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = tokens.accent, fontWeight = FontWeight.Bold)) { append(key.padEnd(TOTALS_KEY_WIDTH)) }
+        withStyle(SpanStyle(color = tokens.accent, fontWeight = FontWeight.Bold)) { append(key.padEnd(keyWidth)) }
         withStyle(SpanStyle(color = tokens.fg)) { append(value) }
+        withStyle(SpanStyle(color = tokens.faint)) { append(note) }
     }
     BasicText(text, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = textStyle(tokens.fg, IshellTheme.density.textSp(1)))
 }
@@ -308,20 +418,36 @@ private fun TotalCell(key: String, value: String, modifier: Modifier = Modifier)
 /** `streak` plus a gap: the widest key. */
 private const val TOTALS_KEY_WIDTH = 8
 
+/** The left column's share: `48d · best 58` is longer than anything on the right. */
+private const val TOTALS_LEFT = 0.54f
+
 // --- Top --------------------------------------------------------------------
+
+/** Dense rows, as on the board: a list row's 44dp would make these panes twice its height. */
+@Composable
+private fun denseRowHeight(): Dp = if (IshellTheme.density.compact) 20.dp else 24.dp
 
 @Composable
 private fun TopPane(
     kind: StatsTopKind,
     snapshot: StatsSnapshot?,
     onCycle: () -> Unit,
-    onOpen: (TopRow) -> Unit,
+    onOpen: (LibraryTarget?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tokens = IshellTheme.tokens
     val rows = snapshot?.top?.get(kind).orEmpty()
     val first = rows.firstOrNull()?.playCount ?: 0
     Pane(
         label = "top ${kind.token}",
+        labelText = buildAnnotatedString {
+            append("top ·")
+            StatsTopKind.entries.forEach {
+                append(" ")
+                withStyle(SpanStyle(color = if (it == kind) tokens.fg else tokens.faint)) { append(it.token) }
+            }
+        },
+        quietLabel = true,
         contentDescription = "top ${kind.token}",
         onLabelClick = onCycle,
         labelClickDescription = "top ${kind.token}; tocar mostra top ${kind.next().token}",
@@ -329,73 +455,77 @@ private fun TopPane(
     ) {
         Column {
             // Always five rows, so the pane keeps its height with fewer (or no) entries.
-            repeat(StatsController.TOP_LIMIT) { index ->
-                TopRowView(rows.getOrNull(index), isFirst = index == 0, firstCount = first, onOpen = onOpen)
-            }
+            repeat(StatsController.TOP_LIMIT) { index -> TopRowView(index, rows.getOrNull(index), first, onOpen) }
         }
     }
 }
 
 @Composable
-private fun TopRowView(row: TopRow?, isFirst: Boolean, firstCount: Int, onOpen: (TopRow) -> Unit) {
+private fun TopRowView(index: Int, row: TopRow?, firstCount: Int, onOpen: (LibraryTarget?) -> Unit) {
     val tokens = IshellTheme.tokens
-    val density = IshellTheme.density
-    // As on the board: dense rows (a list row's 44dp would make `top` twice the board's height).
-    val rowHeight = if (density.compact) 20.dp else 24.dp
-    val clickable = row?.let { Modifier.clickable { onOpen(it) } } ?: Modifier
+    val size = IshellTheme.density.textSp(1)
+    // A missing row (fewer than five, or no history) stays blank: no empty meter.
+    if (row == null) {
+        Spacer(Modifier.height(denseRowHeight()))
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(rowHeight)
-            .then(clickable)
-            .clearAndSetSemantics { if (row != null) contentDescription = "${row.label}, ${row.playCount} plays" },
+            .height(denseRowHeight())
+            .clickable { onOpen(row.target) }
+            .clearAndSetSemantics { contentDescription = "${row.label}, ${row.playCount} plays" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        BasicText("${index + 1}", Modifier.width(charsWidth(2, sizeDelta = 1)), style = textStyle(tokens.faint, size))
         BasicText(
-            text = row?.label.orEmpty(),
-            modifier = Modifier.weight(0.42f).padding(end = 8.dp),
+            text = row.label,
+            modifier = Modifier.weight(0.4f).padding(end = 8.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = textStyle(tokens.fg, density.textSp(1)),
+            style = textStyle(tokens.fg, size),
         )
-        val fraction = if (row != null && firstCount > 0) (row.playCount.toFloat() / firstCount).coerceIn(0f, 1f) else 0f
-        // A missing row (fewer than five, or no history) stays blank: no empty bar track.
-        Box(modifier = Modifier.weight(0.5f).height(8.dp).background(if (row != null) tokens.surface else Color.Transparent)) {
-            if (fraction > 0f) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(if (isFirst) tokens.accent else tokens.deep))
-            }
-        }
+        BlockMeterBar(row.playCount, firstCount, if (index == 0) tokens.accent else tokens.deep, Modifier.weight(0.5f))
         BasicText(
-            text = row?.playCount?.toString().orEmpty(),
-            modifier = Modifier.weight(0.12f),
+            text = row.playCount.toString(),
+            modifier = Modifier.width(charsWidth(6, sizeDelta = 1)),
             maxLines = 1,
-            style = textStyle(tokens.dim, density.textSp(1), align = TextAlign.End),
+            style = textStyle(tokens.dim, size, align = TextAlign.End),
         )
     }
 }
 
 // --- By hour ----------------------------------------------------------------
 
-/**
- * `by hour`: 24 bars of counted plays. [fillHeight] (landscape) lets the bars
- * grow to the pane's height, so it lines up with `totals` + `top` beside it.
- */
+/** `by hour`: 24 solid bars of the time heard, `cava`-like, as tall as the pane allows. */
 @Composable
-private fun ByHourPane(snapshot: StatsSnapshot?, onEcho: (Echo) -> Unit, modifier: Modifier = Modifier, fillHeight: Boolean = false) {
+private fun ByHourPane(snapshot: StatsSnapshot?, onEcho: (Echo) -> Unit, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val hours = snapshot?.hours ?: remember { (0..23).map { IshellCore.HourPlays(it, 0, 0) } }
-    val max = hours.maxOf { it.playCount }
+    val max = hours.maxOf { it.listeningMs }
+    val peak = StatsMath.peakHour(hours)
     Pane(
         label = "by hour",
-        contentDescription = "plays por hora do dia; toque numa barra para ver a hora",
+        contentDescription = "tempo ouvido por hora do dia${peak?.let { ", pico às ${it}h" }.orEmpty()}; toque numa barra para ver a hora",
+        quietLabel = true,
+        cornerContent = peak?.let {
+            {
+                Corner(
+                    buildAnnotatedString {
+                        append("pico ")
+                        withStyle(SpanStyle(color = tokens.fg)) { append("${it}h") }
+                    },
+                )
+            }
+        },
         modifier = modifier,
     ) {
-        Column(modifier = if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (fillHeight) Modifier.weight(1f).heightIn(min = BY_HOUR_HEIGHT) else Modifier.height(BY_HOUR_HEIGHT))
+                    .weight(1f)
                     .pointerInput(hours) {
                         detectTapGestures { offset ->
                             val hour = (offset.x / (size.width / 24f)).toInt().coerceIn(0, 23)
@@ -405,28 +535,159 @@ private fun ByHourPane(snapshot: StatsSnapshot?, onEcho: (Echo) -> Unit, modifie
                         }
                     },
             ) {
-                val pitchPx = size.width / 24f
-                val barPx = pitchPx * 0.8f
+                val barPx = size.width / 24f * 0.8f
+                // The last bar ends at the pane's edge, as the heatmap's last column does.
+                val pitchPx = (size.width - barPx) / 23f
                 val stubPx = 4.dp.toPx()
                 hours.forEachIndexed { index, row ->
-                    val barHeight = if (max > 0) (size.height * row.playCount / max).coerceAtLeast(stubPx) else stubPx
-                    // Only the busiest hours (the heatmap's top level) light up in `accent`.
-                    val color = when {
-                        row.playCount == 0 -> tokens.surface
-                        HeatmapGrid.levelOf(row.playCount.toLong(), max.toLong()) == HeatmapGrid.LEVELS -> tokens.accent
-                        else -> tokens.deep
+                    val barHeight = if (max > 0) (size.height * (row.listeningMs.toDouble() / max)).toFloat().coerceAtLeast(stubPx) else stubPx
+                    val top = size.height - barHeight
+                    // The heatmap's thirds: low bars stay `deep`, the others rise from it to `accent2` or, the busiest, `accent`.
+                    val brush = when (HeatmapGrid.levelOf(row.listeningMs, max)) {
+                        0 -> SolidColor(tokens.surface)
+                        1 -> SolidColor(tokens.deep)
+                        2 -> Brush.verticalGradient(listOf(tokens.accent2, tokens.deep), startY = top, endY = size.height)
+                        else -> Brush.verticalGradient(listOf(tokens.accent, tokens.deep), startY = top, endY = size.height)
                     }
-                    drawRect(color, topLeft = Offset(index * pitchPx, size.height - barHeight), size = Size(barPx, barHeight))
+                    drawRect(brush, topLeft = Offset(index * pitchPx, top), size = Size(barPx, barHeight))
                 }
             }
             AxisLabels(
                 labels = listOf(0, 6, 12, 18, 23).map { it to "${it}h" },
                 columns = 24,
                 color = tokens.faint,
-                modifier = Modifier.fillMaxWidth().padding(top = density.space(6.dp)),
+                modifier = Modifier.fillMaxWidth().padding(top = density.space(4.dp)),
             )
         }
     }
 }
 
-private val BY_HOUR_HEIGHT = 56.dp
+// --- Playlists and skips ----------------------------------------------------
+
+/** `playlists · git`: the core also counts merges, left out here since nothing can make one yet. */
+@Composable
+private fun GitPane(snapshot: StatsSnapshot?, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
+    val git = snapshot?.git
+    val commits = git?.commits ?: 0
+    val branches = git?.branches ?: 0
+    val added = git?.added ?: 0
+    val removed = git?.removed ?: 0
+    val max = maxOf(commits, branches)
+    Pane(
+        label = "playlists · git",
+        contentDescription = "playlists: $commits commits, $branches branches, $added faixas adicionadas, $removed removidas",
+        quietLabel = true,
+        modifier = modifier,
+    ) {
+        Column {
+            GitRow("commit") {
+                BlockMeterBar(commits, max, tokens.accent, Modifier.weight(1f))
+                GitCount(commits)
+            }
+            GitRow("branch") {
+                BlockMeterBar(branches, max, tokens.deep, Modifier.weight(1f))
+                GitCount(branches)
+            }
+            GitRow("diff") {
+                val size = IshellTheme.density.textSp()
+                BasicText(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = tokens.ok)) { append("+$added") }
+                        append(" ")
+                        withStyle(SpanStyle(color = tokens.err)) { append("−$removed") }
+                    },
+                    maxLines = 1,
+                    style = textStyle(tokens.fg, size),
+                )
+                BasicText(
+                    "faixas",
+                    modifier = Modifier.weight(1f).padding(start = 6.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    style = textStyle(tokens.faint, IshellTheme.density.textSp(-2), align = TextAlign.End),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GitRow(key: String, value: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().height(denseRowHeight()), verticalAlignment = Alignment.CenterVertically) {
+        BasicText(
+            key,
+            modifier = Modifier.width(charsWidth(7)),
+            maxLines = 1,
+            style = textStyle(IshellTheme.tokens.accent, IshellTheme.density.textSp(), weight = FontWeight.Bold),
+        )
+        value()
+    }
+}
+
+@Composable
+private fun GitCount(count: Int) = BasicText(
+    count.toString(),
+    modifier = Modifier.width(charsWidth(5)),
+    maxLines = 1,
+    style = textStyle(IshellTheme.tokens.fg, IshellTheme.density.textSp(), align = TextAlign.End),
+)
+
+@Composable
+private fun SkippedPane(snapshot: StatsSnapshot?, onOpen: (LibraryTarget?) -> Unit, modifier: Modifier = Modifier) {
+    val tokens = IshellTheme.tokens
+    val rows = snapshot?.skipped
+    val most = rows?.firstOrNull()?.skips ?: 0
+    Pane(
+        label = "mais puladas",
+        contentDescription = if (rows?.isEmpty() == true) "mais puladas: nada pulado" else "mais puladas",
+        quietLabel = true,
+        cornerContent = { Corner(AnnotatedString("skips")) },
+        modifier = modifier,
+    ) {
+        Column {
+            // Always four rows, so the panes above don't move when the period changes.
+            repeat(StatsController.SKIPPED_LIMIT) { index ->
+                val row = rows?.getOrNull(index)
+                when {
+                    row != null -> SkippedRowView(row, most, onOpen)
+                    index == 0 && rows != null -> Box(Modifier.height(denseRowHeight()), contentAlignment = Alignment.CenterStart) {
+                        BasicText("nada pulado", style = textStyle(tokens.faint, IshellTheme.density.textSp()))
+                    }
+                    else -> Spacer(Modifier.height(denseRowHeight()))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkippedRowView(row: SkippedRow, most: Int, onOpen: (LibraryTarget?) -> Unit) {
+    val tokens = IshellTheme.tokens
+    val size = IshellTheme.density.textSp()
+    val cells = StatsMath.skipCells(row.skips, most)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(denseRowHeight())
+            .clickable { onOpen(row.target) }
+            .clearAndSetSemantics { contentDescription = "${row.label}, pulada ${row.skips} vezes" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            row.label,
+            modifier = Modifier.weight(1f).padding(end = 6.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = textStyle(tokens.fg, size),
+        )
+        DotColumns(cells, tokens.warn, Modifier.width(DotCell.WIDTH * cells.size))
+        BasicText(
+            "×${row.skips}",
+            modifier = Modifier.widthIn(min = charsWidth(4, sizeDelta = -1)),
+            maxLines = 1,
+            style = textStyle(tokens.warn, IshellTheme.density.textSp(-1), align = TextAlign.End),
+        )
+    }
+}

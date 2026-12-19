@@ -210,6 +210,7 @@ fun IshellApp(
         }
         LaunchedEffect(worktree) {
             playlistViewModel.onWorktreeChanged(worktree)
+            statsViewModel.playlistsChanged()
         }
         LaunchedEffect(readOnlyCommitLabel) {
             playlistViewModel.onReadOnlyCommitChanged(readOnlyCommitLabel)
@@ -332,9 +333,9 @@ fun IshellApp(
             )
         }
 
-        // Mode 8's `top` rows (docs/design.md §6.8): open the artist/album (a track: its album,
+        // Mode 8's `top` and `mais puladas` rows (docs/design.md §6.8): open the artist/album (a track: its album,
         // the track focused) in mode 4. Plays of files no longer in the library open nothing.
-        fun openTopRow(target: LibraryTarget?) {
+        fun openStatsRow(target: LibraryTarget?) {
             val gone = Echo(": arquivo não está mais na biblioteca", "arquivo não está mais na biblioteca", isWarn = true)
             if (target == null) {
                 triadState.applyEcho(gone)
@@ -504,7 +505,7 @@ fun IshellApp(
                                 state = statsState,
                                 onSelectPeriod = { period -> triadState.applyEcho(router.statsPeriod(period)) },
                                 onCycleTop = { triadState.applyEcho(router.statsTop(statsState.topKind.next())) },
-                                onOpenTopRow = { row -> openTopRow(row.target) },
+                                onOpen = ::openStatsRow,
                                 onEcho = triadState::applyEcho,
                                 modifier = Modifier.fillMaxSize(),
                             )

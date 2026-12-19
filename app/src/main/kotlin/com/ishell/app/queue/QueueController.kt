@@ -50,6 +50,8 @@ data class QueueMediaItem(
     val recordingId: String? = null,
     /** The library's duration, the play tracker's fallback until the player knows the real one. */
     val durationMs: Long? = null,
+    /** On the track the user tapped, on a queue it replaced ([QueueController.playFromLibrary]), unique to that tap: what it cuts off was skipped (docs/design.md §6.8). */
+    val pickId: Long? = null,
 )
 
 /**
@@ -208,7 +210,7 @@ class QueueController(
 
             val clampedIndex = startIndex.coerceIn(0, tracks.lastIndex)
             val targetItemId = updated.items.getOrNull(clampedIndex)?.itemId
-            rebuildMedia3(updated, preserveCurrentItemId = targetItemId)
+            rebuildMedia3(updated, preserveCurrentItemId = targetItemId, pickedItemId = targetItemId)
             queuePlayer.play()
             _worktreeState.value = updated
             _ghostRemovals.value = emptyList()
@@ -628,8 +630,13 @@ class QueueController(
         }
 
     /** Wholesale Media3 rebuild from [worktree] — used for checkout/checkoutCommit/restore and drift recovery, never for a plain incremental edit. */
-    private suspend fun rebuildMedia3(worktree: IshellCore.Worktree, preserveCurrentItemId: String? = null, preservePositionMs: Long = 0L) {
-        val items = resolveMediaItems(worktree)
+    private suspend fun rebuildMedia3(
+        worktree: IshellCore.Worktree,
+        preserveCurrentItemId: String? = null,
+        preservePositionMs: Long = 0L,
+        pickedItemId: String? = null,
+    ) {
+        val items = resolveMediaItems(worktree).map { if (it.itemId == pickedItemId) it.copy(pickId = System.nanoTime()) else it }
         val startIndex = items.indexOfFirst { it.itemId == preserveCurrentItemId }.let { if (it >= 0) it else 0 }
         queuePlayer.setMediaItems(items, startIndex, preservePositionMs)
         queuePlayer.prepare()

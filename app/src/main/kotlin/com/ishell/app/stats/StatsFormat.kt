@@ -2,10 +2,12 @@
 
 package com.ishell.app.stats
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Text formats of mode `8` (docs/design.md §6.8), pure so they're unit-tested. */
 object StatsFormat {
@@ -24,6 +26,29 @@ object StatsFormat {
         val minutes = ms.coerceAtLeast(0) / MINUTE_MS
         return if (minutes >= 60) "${minutes / 60}h%02d".format(minutes % 60) else "${minutes}m"
     }
+
+    /** The daily average beside `plays`: `19/d`; plays too few to round to one a day are `<1/d`. */
+    fun perDay(average: Double): String = when {
+        average <= 0 -> "0/d"
+        average < 0.5 -> "<1/d"
+        else -> "${average.roundToInt()}/d"
+    }
+
+    /** What `totals` compares [period] with: `vs 7d antes`, `vs 30d antes`, `vs 2025`. */
+    fun versusLabel(period: StatsPeriod, today: LocalDate): String = when (period) {
+        StatsPeriod.Week -> "vs 7d antes"
+        StatsPeriod.Month -> "vs 30d antes"
+        StatsPeriod.Year -> "vs ${today.year - 1}"
+        StatsPeriod.All -> ""
+    }
+
+    /** The heatmap legend's two ends in [locale]: `menos` and `mais`, `less` and `more`. */
+    fun legend(locale: Locale = Locale.getDefault()): Pair<String, String> =
+        if (locale.language == "pt") "menos" to "mais" else "less" to "more"
+
+    /** A weekday's short name, written like [monthLabel]: `seg`, `mon`. */
+    fun weekdayLabel(day: DayOfWeek, locale: Locale = Locale.getDefault()): String =
+        day.getDisplayName(TextStyle.SHORT, locale).removeSuffix(".").lowercase(locale)
 
     /** `6d · best 41`. */
     fun streak(current: Int, best: Int): String = "${current}d · best $best"

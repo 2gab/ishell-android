@@ -63,4 +63,30 @@ class StatsPeriodTest {
         assertEquals(StatsTopKind.Tracks, StatsTopKind.Albums.next())
         assertEquals(StatsTopKind.Artists, StatsTopKind.Tracks.next())
     }
+
+    @Test
+    fun `each period is compared with the equivalent one before it`() {
+        val clock = StatsClock(now, brt)
+        fun range(first: LocalDate, dayAfterLast: LocalDate) = IshellCore.TimeRange(midnight(first, brt), midnight(dayAfterLast, brt))
+        assertEquals(range(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 8)), clock.previousRangeOf(StatsPeriod.Week))
+        assertEquals(range(LocalDate.of(2026, 10, 16), LocalDate.of(2026, 11, 15)), clock.previousRangeOf(StatsPeriod.Month))
+        // Last year only up to today's date.
+        assertEquals(range(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 15)), clock.previousRangeOf(StatsPeriod.Year))
+        assertEquals(null, clock.previousRangeOf(StatsPeriod.All))
+        // No gap and no overlap with the period itself.
+        listOf(StatsPeriod.Week, StatsPeriod.Month).forEach {
+            assertEquals(clock.rangeOf(it).fromUnixMs, clock.previousRangeOf(it)!!.toUnixMs)
+        }
+    }
+
+    @Test
+    fun `the average divides by the days so far`() {
+        val clock = StatsClock(now, brt)
+        assertEquals(7, clock.daysIn(StatsPeriod.Week, null))
+        assertEquals(30, clock.daysIn(StatsPeriod.Month, null))
+        assertEquals(348, clock.daysIn(StatsPeriod.Year, null)) // January 1st to December 14th
+        assertEquals(10, clock.daysIn(StatsPeriod.All, LocalDate.of(2026, 12, 5)))
+        assertEquals(1, clock.daysIn(StatsPeriod.All, clock.today))
+        assertEquals(1, clock.daysIn(StatsPeriod.All, null))
+    }
 }

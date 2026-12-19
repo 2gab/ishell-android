@@ -5,6 +5,7 @@ package com.ishell.app.stats
 import com.ishell.coreffi.IshellCore
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 /**
  * Mode `8`'s period buttons (docs/design.md §6.8): what `totals`, `top` and
@@ -57,6 +58,26 @@ data class StatsClock(val nowUnixMs: Long, val utcOffsetMinutes: Int) {
         StatsPeriod.Month -> days(today.minusDays(29), today)
         StatsPeriod.Year -> days(today.withDayOfYear(1), today.withDayOfYear(1).plusYears(1).minusDays(1))
         StatsPeriod.All -> ALL_TIME
+    }
+
+    /**
+     * What [period] is compared with: the 7 or 30 days before it, or last
+     * year **up to this same date**, since this year isn't over either.
+     * `null` for [StatsPeriod.All], which has nothing before it.
+     */
+    fun previousRangeOf(period: StatsPeriod): IshellCore.TimeRange? = when (period) {
+        StatsPeriod.Week -> days(today.minusDays(13), today.minusDays(7))
+        StatsPeriod.Month -> days(today.minusDays(59), today.minusDays(30))
+        StatsPeriod.Year -> days(today.minusYears(1).withDayOfYear(1), today.minusYears(1))
+        StatsPeriod.All -> null
+    }
+
+    /** Days of [period] so far, today included; [firstDay] is the history's first, where [StatsPeriod.All] begins. */
+    fun daysIn(period: StatsPeriod, firstDay: LocalDate?): Int = when (period) {
+        StatsPeriod.Week -> 7
+        StatsPeriod.Month -> 30
+        StatsPeriod.Year -> today.dayOfYear
+        StatsPeriod.All -> if (firstDay == null) 1 else (ChronoUnit.DAYS.between(firstDay, today).toInt() + 1).coerceAtLeast(1)
     }
 
     companion object {

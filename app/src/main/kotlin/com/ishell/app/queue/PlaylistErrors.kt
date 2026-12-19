@@ -50,4 +50,6 @@ fun IshellCore.PlaylistError.toEcho(isWriteCommand: Boolean = false): Echo = whe
         announcement = "playlist com checkout feito, use a fila",
         isError = true,
     )
+    is IshellCore.PlaylistError.InvalidRange ->
+        Echo(commandText = "intervalo inválido", announcement = "intervalo inválido", isError = true)
 }

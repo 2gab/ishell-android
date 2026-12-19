@@ -23,7 +23,10 @@ import org.junit.Test
 class StatsControllerTest {
 
     /** A history with made-up numbers; every query notes the offset it was given and can be held back with [gate]. */
-    private class FakeStats : IshellCore.ListeningStatsApi {
+    private class FakeStats : IshellCore.ListeningStatsApi, IshellCore.PlaylistStatsApi {
+        val gitRanges = mutableListOf<IshellCore.TimeRange>()
+        val skipRanges = mutableListOf<IshellCore.TimeRange>()
+
         var calls = 0
         val offsetsSeen = mutableSetOf<Int>()
         var empty = false
@@ -70,6 +73,19 @@ class StatsControllerTest {
         override suspend fun topAlbums(range: IshellCore.TimeRange, limit: Int) =
             hit().let { if (empty) emptyList() else listOf(IshellCore.AlbumPlays("Maré Baixa", "Vela Norte", 90, 1)) }
 
+        override suspend fun mostSkipped(range: IshellCore.TimeRange, limit: Int): List<IshellCore.RecordingSkips> {
+            hit()
+            skipRanges += range
+            if (empty) return emptyList()
+            return listOf(IshellCore.RecordingSkips("rec-7", "Ruído Branco", "Os Faróis", 14), IshellCore.RecordingSkips(null, "Faixa Sumida", "Os Faróis", 5))
+        }
+
+        override suspend fun playlistActivity(range: IshellCore.TimeRange): IshellCore.PlaylistActivity {
+            hit()
+            gitRanges += range
+            return if (empty) IshellCore.PlaylistActivity(0, 0, 0, 0, 0) else IshellCore.PlaylistActivity(48, 0, 3, 212, 87)
+        }
+
         override suspend fun topRecordings(range: IshellCore.TimeRange, limit: Int) = hit().let {
             if (empty) {
                 emptyList()
@@ -103,6 +119,7 @@ class StatsControllerTest {
         lateinit var harness: Harness
         val controller = StatsController(
             stats = { fake },
+            playlists = { fake },
             historyChanges = changes,
             historyEnabled = { harness.historyOn },
             scope = backgroundScope,
@@ -280,5 +297,40 @@ class StatsControllerTest {
         h.controller.setPeriod(StatsPeriod.Month)
         runCurrent()
         assertEquals(30, h.controller.state.value.snapshot!!.summary.playCount)
+    }
+
+    @Test
+    fun `git, skips, average and versus follow the period`() = runTest {
+        val h = harness()
+        h.controller.setPeriod(StatsPeriod.Month)
+        h.controller.enter()
+        runCurrent()
+        val month = h.controller.state.value.snapshot!!
+        assertEquals(1.0, month.playsPerDay, 0.0) // the fake has one play a day
+        assertEquals(0, month.versus!!.percent)
+        assertEquals(48, month.git.commits)
+        assertEquals(listOf(LibraryTarget.Track("rec-7"), null), month.skipped.map { it.target })
+
+        h.controller.setPeriod(StatsPeriod.All)
+        runCurrent()
+        val all = h.controller.state.value.snapshot!!
+        assertNull("all has nothing before it", all.versus)
+        // Its average starts on the first day with a play, December 12th: 3 days.
+        assertEquals(all.summary.playCount / 3.0, all.playsPerDay, 0.001)
+        val ranges = listOf(month.clock.rangeOf(StatsPeriod.Month), StatsClock.ALL_TIME)
+        assertEquals(ranges, h.fake.gitRanges)
+        assertEquals(ranges, h.fake.skipRanges)
+    }
+
+    @Test
+    fun `a commit made while open reloads`() = runTest {
+        val h = harness()
+        h.controller.enter()
+        runCurrent()
+        val calls = h.fake.calls
+        h.controller.playlistsChanged()
+        runCurrent()
+        assertTrue(h.fake.calls > calls)
+        assertEquals("the entry echo isn't repeated", 1, h.echoes.size)
     }
 }

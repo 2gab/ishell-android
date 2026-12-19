@@ -76,21 +76,21 @@ class HeatmapGridTest {
     }
 
     @Test
-    fun `month labels alternate back from the current month, as on the board`() {
+    fun `every month is labeled where its 1st falls`() {
         val grid = HeatmapGrid(monday, 26, DayOfWeek.SUNDAY)
         val labels = grid.monthLabels(minGapColumns = 3)
-        assertEquals(listOf(6, 8, 10, 12), labels.map { it.second })
-        // June began before the grid: it labels column 0. The others sit where their 1st falls.
-        assertEquals(0, labels.first().first)
+        // June began before the grid and would label column 0, too close to July.
+        assertEquals(listOf(7, 8, 9, 10, 11, 12), labels.map { it.second })
+        assertEquals(grid.columnOf(LocalDate.of(2026, 7, 1)), labels.first().first)
         assertEquals(grid.columnOf(LocalDate.of(2026, 8, 1)), labels[1].first)
         assertEquals(grid.columnOf(LocalDate.of(2026, 12, 1)), labels.last().first)
     }
 
     @Test
     fun `a label too close to the next one is dropped, never the current month`() {
-        // 2026-09-02: the grid starts Sun 8 Mar; March labels column 0 and May's 1st is in column 7.
+        // 2026-09-02: the grid starts Sun 8 Mar, so March labels column 0 and April 1st is in column 3.
         val grid = HeatmapGrid(LocalDate.of(2026, 9, 2), 26, DayOfWeek.SUNDAY)
-        assertEquals(listOf(3, 5, 7, 9), grid.monthLabels(minGapColumns = 3).map { it.second })
+        assertEquals(listOf(3, 4, 5, 6, 7, 8, 9), grid.monthLabels(minGapColumns = 3).map { it.second })
         assertEquals(listOf(5, 7, 9), grid.monthLabels(minGapColumns = 8).map { it.second })
     }
 
@@ -108,5 +108,13 @@ class HeatmapGridTest {
         assertEquals(3, HeatmapGrid.levelOf(max * 2, max))
         assertEquals(0, HeatmapGrid.levelOf(500, 0))
         assertEquals(3, HeatmapGrid.levelOf(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `weekdays are named on rows 2, 4 and 6, from the locale's first day`() {
+        val monWedFri = listOf(1 to DayOfWeek.MONDAY, 3 to DayOfWeek.WEDNESDAY, 5 to DayOfWeek.FRIDAY)
+        assertEquals(monWedFri, HeatmapGrid(monday, 26, DayOfWeek.SUNDAY).weekdayRows())
+        val tueThuSat = listOf(1 to DayOfWeek.TUESDAY, 3 to DayOfWeek.THURSDAY, 5 to DayOfWeek.SATURDAY)
+        assertEquals(tueThuSat, HeatmapGrid(monday, 26, DayOfWeek.MONDAY).weekdayRows())
     }
 }

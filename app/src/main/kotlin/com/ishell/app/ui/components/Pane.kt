@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,8 +52,8 @@ fun Pane(
     onLabelClick: (() -> Unit)? = null,
     labelClickDescription: String = label,
     /** What's drawn as the label: lowercase [label], unless it carries a name with a case of its own (mode 7's `track · <título>`). */
-    labelText: String = label.lowercase(),
-    /** Mode 7's labels: `faint` and 10sp, quieter than the other modes' `dim` 11sp. */
+    labelText: AnnotatedString = AnnotatedString(label.lowercase()),
+    /** Mode 7's and 8's labels: `faint` and 10sp, quieter than the other modes' `dim` 11sp. */
     quietLabel: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {

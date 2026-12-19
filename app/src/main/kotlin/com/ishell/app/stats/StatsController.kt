@@ -43,7 +43,10 @@ data class TopRow(
     val target: LibraryTarget?,
 )
 
-/** A place in the library a `top` row opens (docs/design.md §6.8). */
+/** One row of `mais puladas`. */
+data class SkippedRow(val label: String, val skips: Int, val target: LibraryTarget?)
+
+/** A place in the library a `top` or `mais puladas` row opens (docs/design.md §6.8). */
 sealed interface LibraryTarget {
     data class Artist(val name: String) : LibraryTarget
     data class Album(val artist: String, val album: String) : LibraryTarget
@@ -65,6 +68,12 @@ data class StatsSnapshot(
     /** All 24 local hours, zeros included, for [period]. */
     val hours: List<IshellCore.HourPlays>,
     val top: Map<StatsTopKind, List<TopRow>>,
+    /** Counted plays per day of [period] so far. */
+    val playsPerDay: Double,
+    /** The time heard against the period before, or `null` with nothing to compare. */
+    val versus: Versus?,
+    val git: IshellCore.PlaylistActivity,
+    val skipped: List<SkippedRow>,
     /** Whether the history has any event at all (any period). */
     val hasHistory: Boolean,
 )
@@ -82,7 +91,8 @@ data class StatsUiState(
  * ViewModel only holds one and delegates.
  *
  * - Loads run only while the mode is on screen ([enter]/[leave]): on entering,
- *   on every period change, and on every play recorded ([historyChanges]).
+ *   on every period change, on every play recorded ([historyChanges]) and
+ *   when the playlists change ([playlistsChanged]).
  *   A newer request cancels the load still running (`collectLatest`), so a
  *   fast tap through the periods never lets an older result land last.
  * - Every query of a load runs off the main thread (the facade's own IO
@@ -92,6 +102,7 @@ data class StatsUiState(
  */
 class StatsController(
     private val stats: suspend () -> IshellCore.ListeningStatsApi,
+    private val playlists: suspend () -> IshellCore.PlaylistStatsApi,
     private val historyChanges: Flow<Long>,
     private val historyEnabled: () -> Boolean,
     private val scope: CoroutineScope,
@@ -109,6 +120,8 @@ class StatsController(
     /** The entry echo and load failures. */
     val echoes: SharedFlow<Echo> = _echoes
 
+    private val playlistChanges = MutableStateFlow(0L)
+
     private var loader: Job? = null
     private var announcePending = false
     private var skipNextEntryEcho = false
@@ -119,7 +132,7 @@ class StatsController(
         announcePending = !skipNextEntryEcho
         skipNextEntryEcho = false
         loader = scope.launch {
-            combine(_state.map { it.period }.distinctUntilChanged(), historyChanges) { period, _ -> period }
+            combine(_state.map { it.period }.distinctUntilChanged(), historyChanges, playlistChanges) { period, _, _ -> period }
                 .collectLatest { period -> load(period) }
         }
     }
@@ -128,6 +141,11 @@ class StatsController(
     fun leave() {
         loader?.cancel()
         loader = null
+    }
+
+    /** The queue was edited or committed: leaving mode 3 commits it while this mode is already loading. */
+    fun playlistsChanged() {
+        playlistChanges.value++
     }
 
     /**
@@ -175,6 +193,12 @@ class StatsController(
         val allTime = if (period == StatsPeriod.All) null else api.summary(StatsClock.ALL_TIME)
         val summary = api.summary(range)
         val hours = api.playsByHour(range, clock.utcOffsetMinutes).associateBy { it.hour }
+        val previous = clock.previousRangeOf(period)?.let { api.summary(it) }
+        val firstDay = if (period == StatsPeriod.All) {
+            api.playsByDay(range, clock.utcOffsetMinutes).minOfOrNull { LocalDate.parse(it.day) }
+        } else {
+            null
+        }
         return StatsSnapshot(
             clock = clock,
             period = period,
@@ -191,6 +215,10 @@ class StatsController(
                     TopRow(row.title, row.playCount, row.recordingId?.takeIf { row.available }?.let(LibraryTarget::Track))
                 },
             ),
+            playsPerDay = summary.playCount.toDouble() / clock.daysIn(period, firstDay),
+            versus = Versus.of(summary.listeningMs, previous?.listeningMs ?: 0),
+            git = playlists().playlistActivity(range),
+            skipped = api.mostSkipped(range, SKIPPED_LIMIT).map { SkippedRow(it.title, it.skips, it.recordingId?.let(LibraryTarget::Track)) },
             hasHistory = (allTime ?: summary).let { it.playCount > 0 || it.listeningMs > 0 },
         )
     }
@@ -198,6 +226,9 @@ class StatsController(
     companion object {
         /** Rows in the `top` pane. */
         const val TOP_LIMIT = 5
+
+        /** Rows in `mais puladas`. */
+        const val SKIPPED_LIMIT = 4
 
         /** Days the heatmap reads: enough for the landscape grid's 52 weeks plus a partial one. */
         const val HEATMAP_DAYS = HeatmapGrid.LANDSCAPE_WEEKS * 7 + 7
