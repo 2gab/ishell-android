@@ -310,8 +310,10 @@ linha de status). De cima para baixo:
   em `accent`, não em `selection` como no mockup, pela regra do §2), a
   próxima em `fg` e a seguinte em `dim`; sem letra, `sem letra` em
   `faint`; letra simples mostra as primeiras linhas em `dim`. Tocar no
-  painel (ou no `↗`) abre o modo `6`. Enquanto o modo `7` não existe, o
-  painel `lyrics` ocupa a linha inteira.
+  painel (ou no `↗`) abre o modo `6`. O painel `monitor` ainda não existe
+  na home: `fp` e `dl` dependem de fingerprint e download, que a 1.0 não
+  tem. Até lá, o painel `lyrics` ocupa a linha inteira; o modo `7` (§6.7)
+  é independente dele.
 - Wallpaper de montanhas visível por trás, sob todos os painéis.
 - Tríade no rodapé: linha de status com o modo `1 ISHELL` destacado (com o
   glifo da marca dentro do próprio destaque — ver seção 9), eco
@@ -574,16 +576,64 @@ Sem letra sincronizada, `:lyrics offset` ecoa em `warn`
 
 ### 6.7 `monitor`
 
-Mockup: [`07-monitor.png`](design/07-monitor.png). Resolve o gap de
-`docs/roadmap.md` (nota atualizada na seção 6 de `roadmap.md` para apontar
-aqui). Painéis: `track`/`codec`/`fmt`/`size` +
-status de identidade (`mbid ✓ matched`, `acoustid 0.97`); `levels` (barras
-L/R + `rms`) e `waveform` (30s) lado a lado; `output` (cadeia
-`media3 → audiotrack → speaker`, `latency 82ms compensated`, barra de
-`buffer`, `cpu%`, drenagem de bateria `%/h`); `jobs` (tabela `pid`/`job`/
-`state`/`%`, com `state` colorido — `run` em `ok`, `wait` em `warn`
-(o mockup usa `selection`; ver seção 2), `done` em `dim` — e dica
-`hold: kill`).
+Mockup: [`07-monitor.png`](design/07-monitor.png) (vale a linha de status
+atual, seção 4, não a do PNG; o layout é o do PNG, só mudam alguns valores,
+descritos aqui). Resolve o primeiro gap de `docs/roadmap.md`. Abre com o
+`7` da linha de status (entre o `6` e o `8`, dentro do swipe ← →), `:7` ou
+`:monitor`. Ao entrar, o eco conta os jobs: `: jobs · 1 run · 3 done` (com
+`· 1 wait` no meio só quando algum espera).
+
+Regra geral: só aparece o que o app sabe de verdade. O que não dá para
+saber vira `—`; nada é consultado na rede e nada é lido por API escondida.
+
+- **`track · <título>`**: `codec` e `fmt` vêm do `Format` do Media3.
+  `cbr`/`vbr` só aparecem quando o primeiro quadro do MP3 diz (`Info` ou
+  `Xing`/`VBRI`). `rate` é o bitrate do `Format`; sem ele (FLAC, por
+  exemplo), é a média tamanho × 8 ÷ duração, com `~`. Os bits (`16b`) só
+  quando o formato informa — MP3 e afins não têm. `mbid` e `acoustid` dizem
+  se o **arquivo** traz o identificador: `✓ tag` em `ok`, ou `—`. O
+  `matched` e a nota `0.97` do mockup dependem da busca online no AcoustID,
+  que fica para a 1.1.
+- **`levels`**: RMS de cada canal nos últimos 300 ms, em barras de −60 a
+  0 dB, e o `rms` dos dois canais juntos. **`waveform · 30s`**: 30 barras,
+  o pico de cada segundo. As duas usam a mesma captura de PCM do
+  visualizador (seção 7), sem permissão nova, mas não dependem dele:
+  funcionam com `viz off`. A captura só roda com o modo `7` na tela. Sem
+  áudio passando (pausado), as barras esvaziam e fica `rms —`; a waveform
+  para onde estava.
+- **`output`**: `media3 → audiotrack → <rota>`, com a rota real
+  (`AudioTrack.getRoutedDevice()`): `speaker`, `wired`, `bt`, `usb`; outra
+  qualquer é `—`.
+  - `latency ~82 ms` é a distância entre o quadro que o mixer já consumiu
+    (`playbackHeadPosition`) e o que está saindo no alto-falante
+    (`AudioTrack.getTimestamp()`), as duas APIs públicas. Cobre mixer, HAL e
+    aparelho, e não o buffer do próprio Media3. Sem `compensated`, porque
+    não é a mesma estimativa que o visualizador compensa. Sem timestamp
+    válido, `latency —`.
+  - `buffer` é o `bufferedPercentage` do Media3: quanto **da faixa** já foi
+    carregado.
+  - `cpu` é o uso do processo do app dividido pelo número de núcleos.
+  - `bat` é a queda da bateria do **aparelho** em %/h (Android não dá a de
+    um app só). Aparece depois de 5 minutos de amostras com o modo `7` na
+    tela; antes disso, ou se o medidor não se moveu, `bat —`. Carregando,
+    `bat +`.
+- **`jobs`**: os trabalhos em segundo plano que o app tem mesmo:
+  `library scan`, `lyrics load`, `playlist autosave`, `history checkpoint`
+  e `history record`. Não há `fingerprint`, `acoustid` nem `download`, que
+  são do mockup. `pid` é um número sequencial, não um processo. Ordem:
+  `run`, `wait`, `done`, o mais novo primeiro; de cada tipo fica só o
+  último terminado. `run` em `ok`, `wait` em **`warn`** — o mockup usa o
+  amarelo de `selection`, que pela regra da seção 2 fica só para seleção —
+  e `done` em `dim`. `%` só quando o job sabe o total (o scan).
+  - `hold: :kill`: segurar uma linha equivale a `:kill <n>`. Só o
+    `library scan` pode ser parado (eco `: kill 3`; a linha vira `done` com
+    a porcentagem a que chegou, e o que já entrou na biblioteca fica). Os
+    outros respondem `: job 4 não pode ser parado`, em `warn`, porque
+    interrompê-los perderia dados ou não economizaria nada.
+- **Ritmo**: `levels` e `waveform` a 10 Hz, o resto a 1 Hz. Fora da tela,
+  tudo para.
+- **Paisagem**: duas colunas (`track` e `output` | `levels` e `waveform`)
+  e `jobs` embaixo, na largura toda.
 
 ### 6.8 `stats`
 
@@ -858,8 +908,9 @@ Estilo `cava`:
 - Ganho automático (`auto gain`).
 - Gravidade/queda suave (decay visível na diferença de altura entre barras
   vizinhas nos mockups, sem corte abrupto).
-- Compensação da latência de saída, sincronizado com o que se ouve (ver
-  `latency 82ms compensated` em [`07-monitor.png`](design/07-monitor.png)).
+- Compensação da latência de saída, sincronizado com o que se ouve (é uma
+  estimativa fixa do aparelho; a `latency` do modo `7`, §6.7, é medida e
+  não é a mesma conta).
 - Processa PCM só enquanto está visível na tela, por bateria
   ([ADR 0005](adr/0005-defaults.md)).
 
