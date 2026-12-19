@@ -148,7 +148,7 @@ fun MonitorMode(
 
 /** Landscape: the right column is a little wider, for `track` and `output` side by side; `jobs` never takes most of the left one. */
 private const val WIDE_RIGHT_WEIGHT = 1.3f
-private const val JOBS_MAX_SHARE = 0.55f
+private const val JOBS_MAX_SHARE = 0.45f
 
 /** `audio` still reads as a graph at this height; under it, the screen scrolls instead. */
 private val AUDIO_MIN_HEIGHT = 120.dp

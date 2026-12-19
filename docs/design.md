@@ -342,7 +342,8 @@ cima para baixo, cada painel com a altura do próprio conteúdo:
   ecoam o comando equivalente. As linhas têm uma linha de texto de altura,
   como no mockup — abaixo dos 48dp da seção 8, exceção deliberada.
 - **`lyrics` | `monitor`**: `lyrics` mostra a linha atual no `lyrics_style`
-  escolhido (§6.6), inteira (quebra se precisar) e centralizada, com as já
+  escolhido (§6.6), inteira (quebra se precisar e, se nem assim couber, fica
+  menor) e centralizada, com as já
   cantadas acima em `faint` e as próximas abaixo em `fg` e `dim`, só as que
   cabem inteiras; sem letra, `sem letra` em `faint`; letra simples mostra as
   primeiras linhas em `dim`. Tocar abre o modo `6`. `monitor` resume o modo
@@ -715,7 +716,7 @@ fora da tela tudo para.
 **Paisagem**: duas colunas que cabem sem rolar em 360dp de altura: `audio`
 sobre `jobs` | `levels` sobre `track` e `output`. `jobs` tem linhas de 24dp,
 sem a linha de totais (o eco já diz), e rola dentro do próprio painel quando
-passa de 55% da altura.
+passa de 45% da altura.
 Em retrato, se faltar altura para `audio` ter 120dp, a tela toda rola.
 
 ### 6.8 `stats`
