@@ -34,6 +34,7 @@ import com.ishell.player.VizStyle
 import com.ishell.player.monitor.MonitorMeterDisplay
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -136,11 +137,11 @@ class MonitorInstrumentedTest {
             val player = scenario.viewModel<PlayerViewModel>()
             val modes = scenario.viewModel<ModeViewModel>()
             try {
-                // The player connects to its service asynchronously; until then playing is a no-op.
+                // Asked again until it plays: the player connects to its service asynchronously, and a
+                // queue left by an earlier run may be restored meanwhile (hence also `force`).
                 await("playback") {
-                    scenario.onActivity { if (player.uiState.value.currentTitle == null) player.playFromLibrary(listOf(track), 0) }
-                    delay(500)
-                    player.uiState.value.takeIf { it.isPlaying }
+                    scenario.onActivity { player.playFromLibrary(listOf(track), 0, force = true) }
+                    withTimeoutOrNull(2_000) { player.uiState.first { it.isPlaying && it.currentTitle == track.title } }
                 }
                 scenario.onActivity { modes.switchTo(ModeRegistry.MONITOR) }
 
