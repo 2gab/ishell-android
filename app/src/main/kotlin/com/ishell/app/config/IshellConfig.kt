@@ -38,6 +38,7 @@ data class IshellConfig(
         TokyoNight("tokyonight"),
         Gruvbox("gruvbox"),
         Catppuccin("catppuccin"),
+        Nord("nord"),
         ;
 
         companion object {

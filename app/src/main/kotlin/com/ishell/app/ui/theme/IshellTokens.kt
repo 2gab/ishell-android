@@ -129,12 +129,38 @@ data class IshellTokens(
             err = Color(0xFFF38BA8), // red
         )
 
+        /**
+         * Nord (nordtheme/nord, MIT, © Arctic Ice Studio & Sven Greb). Three colors are
+         * lightened until they read on `bg` (same hue): `faint` (nord3 `#4c566a` is 1.7:1),
+         * `err` (nord11 `#bf616a`, 3.1:1) and `warn` (nord12 `#d08770`, 4.4:1).
+         */
+        val Nord = IshellTokens(
+            bg = Color(0xFF2E3440), // nord0
+            panelOpaque = Color(0xFF3B4252), // nord1
+            panel = Color(0xFF3B4252).copy(alpha = 0.8f),
+            border = Color(0xFF4C566A), // nord3
+            surface = Color(0xFF434C5E), // nord2
+            fg = Color(0xFFECEFF4), // nord6
+            dim = Color(0xFFD8DEE9), // nord4
+            faint = Color(0xFF6F7D98), // nord3, lightened
+            accent = Color(0xFF88C0D0), // nord8
+            accent2 = Color(0xFF8FBCBB), // nord7
+            deep = Color(0xFF5E81AC), // nord10
+            deepDark = Color(0xFF4B6080), // between nord3 and nord10
+            selection = Color(0xFFEBCB8B), // nord13
+            selectionText = Color(0xFF2E3440), // nord0
+            warn = Color(0xFFD18A73), // nord12, lightened
+            ok = Color(0xFFA3BE8C), // nord14
+            err = Color(0xFFCF888F), // nord11, lightened
+        )
+
         /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
         fun forTheme(theme: IshellConfig.Theme): IshellTokens = when (theme) {
             IshellConfig.Theme.Ishell -> Ishell
             IshellConfig.Theme.TokyoNight -> TokyoNight
             IshellConfig.Theme.Gruvbox -> Gruvbox
             IshellConfig.Theme.Catppuccin -> Catppuccin
+            IshellConfig.Theme.Nord -> Nord
         }
     }
 }
