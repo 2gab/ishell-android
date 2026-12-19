@@ -72,6 +72,7 @@ import com.ishell.app.stats.StatsTopKind
 import com.ishell.app.stats.StatsUiState
 import com.ishell.app.stats.TopRow
 import com.ishell.app.ui.components.BlockMeterBar
+import com.ishell.app.ui.components.DenseRows
 import com.ishell.app.ui.components.DotCell
 import com.ishell.app.ui.components.DotColumns
 import com.ishell.app.ui.components.GrowingStack
@@ -123,7 +124,9 @@ fun StatsMode(
         // Landscape fits by itself; it only scrolls with a `font` too large for the screen.
         Box(Modifier.verticalScroll(rememberScrollState()).padding(top = top, start = 8.dp, end = 8.dp, bottom = bottom)) {
             if (isWide) {
-                WideStats(state, clock.today, firstDayOfWeek, viewport, gap, onSelectPeriod, onCycleTop, onOpen, onEcho)
+                DenseRows {
+                    WideStats(state, clock.today, firstDayOfWeek, viewport, gap, onSelectPeriod, onCycleTop, onOpen, onEcho)
+                }
             } else {
                 GrowingStack(viewport = viewport, growing = 4, minGrowing = BY_HOUR_MIN_HEIGHT, gap = gap) {
                     PeriodButtons(state.period, clock.today, onSelectPeriod)

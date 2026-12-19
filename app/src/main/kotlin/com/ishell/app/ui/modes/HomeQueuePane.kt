@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.history.RecentPlay
+import com.ishell.app.ui.components.DenseRows
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
@@ -73,59 +74,61 @@ fun HomeQueuePane(
     }
 
     Pane(label = "queue", modifier = modifier, contentDescription = "queue, últimas tocadas e próximas faixas") {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val currentExtra = with(LocalDensity.current) { (CURRENT_GAP * 4).roundToPx() }
-            val lines = (constraints.maxHeight - currentExtra) / lineHeight
-            val queue = HomeQueue.of(recentPlays, uiState.queueDurationsMs, uiState.currentIndex, lines)
-            Column(modifier = Modifier.fillMaxSize()) {
-                queue.past.forEach { play ->
-                    val ago = formatPlayedAgo(now, play.playedAtUnixMs)
-                    QueueRow("${play.title}, tocada há $ago, toque para tocar de novo", onClick = { onPlayAgain(play) }) {
-                        BasicText(
-                            "  ${play.title}",
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = style.copy(color = tokens.faint),
-                        )
-                        BasicText(" $ago", maxLines = 1, style = style.copy(color = tokens.faint))
+        DenseRows {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val currentExtra = with(LocalDensity.current) { (CURRENT_GAP * 4).roundToPx() }
+                val lines = (constraints.maxHeight - currentExtra) / lineHeight
+                val queue = HomeQueue.of(recentPlays, uiState.queueDurationsMs, uiState.currentIndex, lines)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    queue.past.forEach { play ->
+                        val ago = formatPlayedAgo(now, play.playedAtUnixMs)
+                        QueueRow("${play.title}, tocada há $ago, toque para tocar de novo", onClick = { onPlayAgain(play) }) {
+                            BasicText(
+                                "  ${play.title}",
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = style.copy(color = tokens.faint),
+                            )
+                            BasicText(" $ago", maxLines = 1, style = style.copy(color = tokens.faint))
+                        }
                     }
-                }
-                queue.current?.let { index ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = CURRENT_GAP)
-                            .drawBehind {
-                                val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-                                listOf(0f, size.height).forEach { y ->
-                                    drawLine(tokens.border, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                    queue.current?.let { index ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = CURRENT_GAP)
+                                .drawBehind {
+                                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                                    listOf(0f, size.height).forEach { y ->
+                                        drawLine(tokens.border, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                                    }
                                 }
-                            }
-                            .padding(vertical = CURRENT_GAP),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PlayingIndicator(
-                            state = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused,
-                            modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp),
-                        )
-                        BasicText(
-                            " ${uiState.queueTitles.getOrElse(index) { "" }}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = style.copy(color = tokens.accent),
-                        )
+                                .padding(vertical = CURRENT_GAP),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlayingIndicator(
+                                state = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused,
+                                modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp),
+                            )
+                            BasicText(
+                                " ${uiState.queueTitles.getOrElse(index) { "" }}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = style.copy(color = tokens.accent),
+                            )
+                        }
                     }
-                }
-                for (index in queue.next) {
-                    val title = uiState.queueTitles.getOrNull(index) ?: continue
-                    val itemId = uiState.queueItemIds.getOrNull(index) ?: continue
-                    QueueRow("$title, toque para tocar", onClick = { onPlayQueued(itemId) }) {
-                        BasicText("  $title", maxLines = 1, overflow = TextOverflow.Ellipsis, style = style.copy(color = tokens.fg))
+                    for (index in queue.next) {
+                        val title = uiState.queueTitles.getOrNull(index) ?: continue
+                        val itemId = uiState.queueItemIds.getOrNull(index) ?: continue
+                        QueueRow("$title, toque para tocar", onClick = { onPlayQueued(itemId) }) {
+                            BasicText("  $title", maxLines = 1, overflow = TextOverflow.Ellipsis, style = style.copy(color = tokens.fg))
+                        }
                     }
+                    Spacer(Modifier.weight(1f))
+                    queue.footer?.let { BasicText(it, maxLines = 1, style = style.copy(color = tokens.faint)) }
                 }
-                Spacer(Modifier.weight(1f))
-                queue.footer?.let { BasicText(it, maxLines = 1, style = style.copy(color = tokens.faint)) }
             }
         }
     }
