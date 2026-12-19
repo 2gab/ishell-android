@@ -82,12 +82,22 @@ class MonitorInstrumentedTest {
             }
             value
         }
-        return found ?: throw AssertionError("timed out waiting for $what")
+        return found ?: throw AssertionError("timed out waiting for $what; jobs: ${app.jobs.jobs.value}; on screen: ${screen()}")
+    }
+
+    /** Every description on screen, for a failure's message. */
+    private fun screen(): List<String> {
+        fun collect(node: AccessibilityNodeInfo?): List<String> {
+            if (node == null) return emptyList()
+            return listOfNotNull(node.contentDescription?.toString()) + (0 until node.childCount).flatMap { collect(node.getChild(it)) }
+        }
+        return collect(instrumentation.uiAutomation.rootInActiveWindow)
     }
 
     private fun findNode(matches: (String) -> Boolean): AccessibilityNodeInfo? {
         fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
+            node.refresh() // The client-side cache may still hold the text from before a change.
             if (node.contentDescription?.toString()?.let(matches) == true) return node
             for (i in 0 until node.childCount) search(node.getChild(i))?.let { return it }
             return null
