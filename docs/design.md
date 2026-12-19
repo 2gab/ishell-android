@@ -304,8 +304,11 @@ linha de status). De cima para baixo:
   (o player continua sem paleta de capa, §6.2).
 - Lado a lado: painel `cava` (visualizador compacto) e painel `up next`
   (fila curta, faixa atual marcada com `PlayingIndicator` em vez de `▶`,
-  título em `accent`, igual à fila do modo 3 — atualizado na 4d; contagem/
-  tempo restante no rodapé do painel).
+  título em `accent`, igual à fila do modo 3 — atualizado na 4d). Os dois
+  têm a mesma altura: `up next` lista quantas faixas couberem e, se sobrar
+  fila, a última linha é `+N · mm:ss` — quantas faixas **não** aparecem e
+  quanto elas duram (só `+N` se a duração de alguma não for conhecida). Com
+  a fila toda à vista, `fim da fila`, e o espaço vazio fica dentro do painel.
 - Lado a lado: painel `lyrics` e painel `monitor`. O painel
   `lyrics` ([`01b-status-paused.png`](design/01b-status-paused.png)) mostra
   a linha cantada em `faint`, a atual no `lyrics_style` escolhido (§6.6 —
@@ -313,8 +316,9 @@ linha de status). De cima para baixo:
   próxima em `fg` e a seguinte em `dim`; sem letra, `sem letra` em
   `faint`; letra simples mostra as primeiras linhas em `dim`. Tocar no
   painel (ou no `↗`) abre o modo `6`. O painel `monitor` resume o modo `7`
-  (§6.7) em cinco linhas, com os mesmos valores: `cpu` (pontos e %), `buf`
-  (`■` e segundos à frente), `jobs` (`1 run · 1 wait`), `out`
+  (§6.7) em cinco linhas, com os mesmos valores e cores: `cpu` (pontos em toda a
+  largura que sobra, um por segundo, e %), `buf` (`■` em `accent` e segundos
+  à frente), `jobs` (`1 run · 1 wait`), `out`
   (`speaker · ~82 ms`) e `today` (`2h14 · 31 plays`, do histórico local).
   O `fp`/`dl` do mockup não existe: fingerprint e download não são da 1.0.
   É lido a 1 Hz, só com a home na tela, e não captura áudio. Tocar nele (ou
@@ -587,7 +591,8 @@ fonte ou imagem dele está aqui. Resolve o primeiro gap de
 `docs/roadmap.md`. Abre com o `7` da linha de status (entre o `6` e o `8`,
 dentro do swipe ← →), `:7`, `:monitor` ou pelo painel `monitor` da home. Ao
 entrar, o eco conta os jobs: `: jobs · 1 run · 3 done` (com `· 1 wait` no
-meio só quando algum espera).
+meio só quando algum espera). É a mesma contagem do painel `jobs`, e os
+dois mudam juntos até outro eco tomar o lugar.
 
 Regra geral: só aparece o que o app sabe de verdade. O que não dá para
 saber vira `—`; nada é consultado na rede e nada é lido por API escondida.
