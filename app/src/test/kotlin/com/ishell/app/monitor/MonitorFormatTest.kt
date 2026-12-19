@@ -107,6 +107,14 @@ class MonitorFormatTest {
     }
 
     @Test
+    fun `the entry echo and the jobs pane count the same jobs`() {
+        val jobs = listOf(job(5, JobState.Run), job(4, JobState.Wait), job(3, JobState.Done), job(2, JobState.Done))
+        assertEquals(JobCounts(run = 1, wait = 1, done = 2), JobCounts.of(jobs))
+        assertEquals(jobs.size, JobCounts.of(jobs).total)
+        assertEquals(": jobs · ${MonitorFormat.jobsActive(jobs)} · 2 done", MonitorFormat.jobsEcho(jobs).commandText)
+    }
+
+    @Test
     fun `wait is warn, never the selection yellow`() {
         val tokens = IshellTokens.Ishell
         assertEquals(tokens.ok, MonitorFormat.stateColor(JobState.Run, tokens))

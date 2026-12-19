@@ -3,10 +3,17 @@
 package com.ishell.app.ui.components
 
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.command.Echo
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeActions : PlayerActions {
@@ -95,5 +102,22 @@ class TriadStateTest {
         assertEquals(true, state.isEditing)
         assertEquals("set th", state.inputText)
         assertEquals(": 1", state.echo.commandText)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a followed echo keeps up until another one takes its place`() = runTest(UnconfinedTestDispatcher()) {
+        val state = TriadState()
+        val jobs = MutableStateFlow(Echo(": jobs · 1 run · 1 done", "a"))
+        val following = launch { state.followEcho(jobs) }
+        assertEquals(": jobs · 1 run · 1 done", state.echo.commandText)
+
+        jobs.value = Echo(": jobs · 0 run · 2 done", "b")
+        assertEquals(": jobs · 0 run · 2 done", state.echo.commandText)
+
+        state.postEcho(Echo(": kill 3", "c"))
+        jobs.value = Echo(": jobs · 0 run · 3 done", "d")
+        assertEquals(": kill 3", state.echo.commandText)
+        assertTrue(following.isCompleted)
     }
 }

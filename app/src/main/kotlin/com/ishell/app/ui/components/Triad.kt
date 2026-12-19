@@ -64,6 +64,9 @@ import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
 
 /** Default resting eco before anything has happened yet (docs/design.md §6.1, matches 01-ishell.png). */
 val DEFAULT_ECHO = Echo(
@@ -98,6 +101,23 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
      */
     fun postEcho(newEcho: Echo) {
         echo = newEcho
+    }
+
+    /**
+     * Posts the first of [echoes] and keeps it up to date with the next ones
+     * for as long as it's the one showing: once any other echo takes its
+     * place, this returns and never brings it back.
+     */
+    suspend fun followEcho(echoes: Flow<Echo>) {
+        var shown: Echo? = null
+        echoes.takeWhile { next ->
+            val stillShowing = shown == null || echo == shown
+            if (stillShowing) {
+                postEcho(next)
+                shown = next
+            }
+            stillShowing
+        }.collect()
     }
 
     fun beginEditing() {

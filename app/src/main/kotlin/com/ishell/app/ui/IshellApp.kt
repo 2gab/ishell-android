@@ -96,6 +96,7 @@ import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.player.VizStyle
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
@@ -188,12 +189,14 @@ fun IshellApp(
         LaunchedEffect(mode) {
             if (mode == ModeRegistry.STATS) statsViewModel.enter() else statsViewModel.leave()
         }
-        // Mode 7 says what the app is doing when it opens, once per visit (not again on a rotation).
+        // Mode 7 says what the app is doing when it opens, once per visit (not again on a rotation),
+        // and keeps that count equal to its `jobs` pane's until another echo replaces it.
         var monitorAnnounced by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(mode) {
             val onMonitor = mode == ModeRegistry.MONITOR
-            if (onMonitor && !monitorAnnounced) triadState.postEcho(MonitorFormat.jobsEcho(monitorViewModel.jobs.value))
+            val announce = onMonitor && !monitorAnnounced
             monitorAnnounced = onMonitor
+            if (announce) triadState.followEcho(monitorViewModel.jobs.map(MonitorFormat::jobsEcho))
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)

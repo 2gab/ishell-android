@@ -89,16 +89,13 @@ object MonitorFormat {
         if (summary == null) UNKNOWN else "${StatsFormat.clockTime(summary.listeningMs)} · ${StatsFormat.plays(summary.playCount)}"
 
     /** `1 run · 1 wait`; `wait` only when something waits. */
-    fun jobsActive(jobs: List<JobRow>): String {
-        val wait = jobs.count { it.state == JobState.Wait }
-        return listOfNotNull("${jobs.count { it.state == JobState.Run }} run", "$wait wait".takeIf { wait > 0 }).joinToString(" · ")
+    fun jobsActive(jobs: List<JobRow>): String = JobCounts.of(jobs).let { (run, wait) ->
+        listOfNotNull("$run run", "$wait wait".takeIf { wait > 0 }).joinToString(" · ")
     }
 
     /** The echo on entering the mode: `: jobs · 1 run · 3 done`, with `wait` only when something waits. */
     fun jobsEcho(jobs: List<JobRow>): Echo {
-        val run = jobs.count { it.state == JobState.Run }
-        val wait = jobs.count { it.state == JobState.Wait }
-        val done = jobs.count { it.state == JobState.Done }
+        val (run, wait, done) = JobCounts.of(jobs)
         return Echo(
             commandText = ": jobs · ${jobsActive(jobs)} · $done done",
             announcement = "jobs: $run rodando, $wait esperando, $done concluídos",
@@ -117,6 +114,19 @@ object MonitorFormat {
     private fun signed(value: Double): String {
         val text = oneDecimal(kotlin.math.abs(value))
         return if (value < 0 && text != "0.0") "$MINUS$text" else text
+    }
+}
+
+/** The one count behind both the `jobs` pane's totals and the entry echo. */
+data class JobCounts(val run: Int, val wait: Int, val done: Int) {
+    val total: Int get() = run + wait + done
+
+    companion object {
+        fun of(jobs: List<JobRow>) = JobCounts(
+            run = jobs.count { it.state == JobState.Run },
+            wait = jobs.count { it.state == JobState.Wait },
+            done = jobs.count { it.state == JobState.Done },
+        )
     }
 }
 
