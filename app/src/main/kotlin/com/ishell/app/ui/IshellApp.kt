@@ -488,7 +488,9 @@ fun IshellApp(
                                 modifier = Modifier.fillMaxSize(),
                             )
                             ModeRegistry.MONITOR -> MonitorMode(
-                                playerState = uiState,
+                                title = uiState.currentTitle,
+                                mediaId = uiState.currentMediaId,
+                                durationMs = uiState.durationMs,
                                 viewModel = monitorViewModel,
                                 // Holding a row is typing `:kill <n>`.
                                 onKill = { job -> triadState.applyEcho(router.kill(job)) },

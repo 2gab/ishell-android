@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ishell.app.PlayerUiState
 import com.ishell.app.jobs.JobRow
 import com.ishell.app.jobs.JobState
 import com.ishell.app.monitor.MonitorFormat
@@ -69,11 +68,15 @@ import com.ishell.player.monitor.WaveformWindow
  * Collecting the flows here, lifecycle-aware, is what makes anything be
  * measured at all: when this leaves the screen every sampler and the PCM
  * capture stop. The ~10 Hz meter frame is only read while drawing
- * ([LevelsPane], [WaveformPane]), so it never recomposes the rest.
+ * ([LevelsPane], [WaveformPane]), so it never recomposes the rest. For the
+ * same reason it takes only the three player fields it shows, not the whole
+ * `PlayerUiState`, which changes with the position five times a second.
  */
 @Composable
 fun MonitorMode(
-    playerState: PlayerUiState,
+    title: String?,
+    mediaId: String?,
+    durationMs: Long,
     viewModel: MonitorViewModel,
     onKill: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -83,9 +86,8 @@ fun MonitorMode(
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
     val meter = MonitorMeterDisplay.frame.collectAsStateWithLifecycle()
 
-    val title = playerState.currentTitle
-    val fields = track?.takeIf { title != null && it.tech.mediaId == playerState.currentMediaId }
-        ?.let { TrackFields.of(it.tech, it.file, playerState.durationMs) }
+    val fields = track?.takeIf { title != null && it.tech.mediaId == mediaId }
+        ?.let { TrackFields.of(it.tech, it.file, durationMs) }
         ?: TrackFields()
 
     val density = IshellTheme.density
