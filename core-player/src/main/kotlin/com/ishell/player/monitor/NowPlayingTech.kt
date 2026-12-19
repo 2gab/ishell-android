@@ -2,6 +2,7 @@
 
 package com.ishell.player.monitor
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.Metadata
@@ -54,6 +55,7 @@ object NowPlayingTech {
         hasAcoustId = IdentityTags.hasAcoustId(format?.metadata),
     )
 
+    @OptIn(UnstableApi::class)
     private fun bitsOf(encoding: Int): Int? = when (encoding) {
         C.ENCODING_PCM_8BIT -> 8
         C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 16
