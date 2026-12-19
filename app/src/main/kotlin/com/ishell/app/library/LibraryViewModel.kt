@@ -20,6 +20,7 @@ import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobRegistry
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val PREFS_NAME = "ishell_library"
 private const val KEY_LAST_SCAN_COMPLETED_AT_MS = "last_scan_completed_at_ms"
@@ -113,6 +115,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             var summary = LibraryScanner.scanMediaStore(getApplication(), library, ::reportProgress)
             for (source in library.sources()) {
                 if (source.kind != IshellCore.SourceKind.SafTree) continue
+                scanRow?.progress(0, 0) // Each source counts from zero; the previous one's 100% isn't this one's.
                 val safSummary = LibraryScanner.scanSafTree(getApplication(), library, source.root.toUri(), ::reportProgress)
                 summary = IshellCore.ScanSummary(
                     added = summary.added + safSummary.added,
@@ -134,7 +137,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         launchScan { LibraryScanner.scanSafTree(context, library(), treeUri, ::reportProgress) }
     }
 
-    private suspend fun reportProgress(scanned: Int, total: Int) {
+    /** Called from the scan's IO thread; the state it touches belongs to Main. */
+    private suspend fun reportProgress(scanned: Int, total: Int) = withContext(Dispatchers.Main.immediate) {
         _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned, total))
         scanRow?.progress(scanned, total)
         _scanEcho.emit(Echo(commandText = ": scan $scanned/$total", announcement = "escaneando, $scanned de $total", isWarn = true))
@@ -160,7 +164,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             scanRow = row
             var completed = false
             try {
-                val summary = block()
+                // Reading each file's tags blocks: on Main it froze the screen for seconds at a
+                // time, long presses (mode 7's `hold: :kill`) included.
+                val summary = withContext(Dispatchers.IO) { block() }
                 completed = true
                 prefs.edit { putLong(KEY_LAST_SCAN_COMPLETED_AT_MS, System.currentTimeMillis()) }
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Done(summary))

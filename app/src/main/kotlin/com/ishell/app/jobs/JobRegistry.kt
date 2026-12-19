@@ -72,8 +72,9 @@ class JobRegistry {
         /** A waiting job started working. */
         fun running() = update { entry.state = JobState.Run }
 
+        /** [total] 0 is "not known (anymore)". */
         fun progress(done: Int, total: Int) = update {
-            if (total > 0) entry.percent = (done.toLong() * 100 / total).toInt().coerceIn(0, 100)
+            entry.percent = if (total > 0) (done.toLong() * 100 / total).toInt().coerceIn(0, 100) else null
         }
 
         /** Over; one that was [stopped] (or failed) keeps the percentage it got to. */

@@ -46,6 +46,8 @@ class JobRegistryTest {
         assertNull(registry.jobs.value.single().percent)
         scan.progress(500, 1300)
         assertEquals(38, registry.jobs.value.single().percent)
+        scan.progress(0, 0) // The next source, not counted yet.
+        assertNull(registry.jobs.value.single().percent)
         scan.finish()
         assertEquals(100, registry.jobs.value.single().percent)
     }

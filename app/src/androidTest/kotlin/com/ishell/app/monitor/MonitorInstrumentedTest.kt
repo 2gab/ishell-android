@@ -4,7 +4,13 @@ package com.ishell.app.monitor
 
 import android.Manifest
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
+import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.OptIn
 import androidx.core.content.edit
@@ -31,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -38,8 +45,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Mode 7 in the real app: the screen is read (and the job row held) through
- * the accessibility tree, as TalkBack would.
+ * Mode 7 in the real app: the screen is read through the accessibility tree,
+ * and the job row is held with an injected touch, as a finger would.
  *
  * `monitor-tagged.mp3` is two generated tones (left louder than right) with
  * invented tags, made with FFmpeg:
@@ -85,6 +92,21 @@ class MonitorInstrumentedTest {
             return null
         }
         return search(instrumentation.uiAutomation.rootInActiveWindow)
+    }
+
+    /** A finger resting on the middle of [node] for longer than a long press. */
+    private suspend fun hold(node: AccessibilityNodeInfo) {
+        val bounds = Rect().also(node::getBoundsInScreen)
+        val downAt = SystemClock.uptimeMillis()
+        fun touch(action: Int) {
+            val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        delay(ViewConfiguration.getLongPressTimeout() * 2L)
+        touch(MotionEvent.ACTION_UP)
     }
 
     private inline fun <reified T : androidx.lifecycle.ViewModel> ActivityScenario<MainActivity>.viewModel(): T {
@@ -153,6 +175,7 @@ class MonitorInstrumentedTest {
                 modes.switchTo(ModeRegistry.MONITOR)
                 // The real MediaStore scan, over and over: long enough to be caught running on any library.
                 libraryModel.launchScan {
+                    assertNotEquals("a scan must not block the screen", Looper.getMainLooper(), Looper.myLooper())
                     val library = app.library()
                     while (true) LibraryScanner.scanMediaStore(app, library) { _, _ -> }
                     @Suppress("UNREACHABLE_CODE")
@@ -161,7 +184,7 @@ class MonitorInstrumentedTest {
             }
             val scanning = await("the scan's row") { app.jobs.jobs.value.firstOrNull { it.kind == JobKind.LibraryScan && it.state == JobState.Run } }
             val row = await("the scan on screen") { findNode { it.startsWith("job ${scanning.id}, library scan, run") } }
-            assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            hold(row)
 
             val done = await("the scan to stop") { app.jobs.jobs.value.firstOrNull { it.id == scanning.id && it.state == JobState.Done } }
             assertEquals(null, done.percent)
