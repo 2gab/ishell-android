@@ -154,6 +154,27 @@ data class IshellTokens(
             err = Color(0xFFCF888F), // nord11, lightened
         )
 
+        /** Dracula (dracula/dracula-theme, MIT, © Zeno Rocha / Dracula Theme). `dim` is in between the palette's `comment` and `foreground`. */
+        val Dracula = IshellTokens(
+            bg = Color(0xFF282A36), // background
+            panelOpaque = Color(0xFF21222C),
+            panel = Color(0xFF21222C).copy(alpha = 0.8f),
+            border = Color(0xFF44475A), // current line
+            surface = Color(0xFF343746),
+            fg = Color(0xFFF8F8F2), // foreground
+            dim = Color(0xFFA4AAC6),
+            faint = Color(0xFF6272A4), // comment
+            accent = Color(0xFFBD93F9), // purple
+            accent2 = Color(0xFF8BE9FD), // cyan
+            deep = Color(0xFF6272A4), // comment
+            deepDark = Color(0xFF44475A), // current line
+            selection = Color(0xFFF1FA8C), // yellow
+            selectionText = Color(0xFF282A36), // background
+            warn = Color(0xFFFFB86C), // orange
+            ok = Color(0xFF50FA7B), // green
+            err = Color(0xFFFF5555), // red
+        )
+
         /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
         fun forTheme(theme: IshellConfig.Theme): IshellTokens = when (theme) {
             IshellConfig.Theme.Ishell -> Ishell
@@ -161,6 +182,7 @@ data class IshellTokens(
             IshellConfig.Theme.Gruvbox -> Gruvbox
             IshellConfig.Theme.Catppuccin -> Catppuccin
             IshellConfig.Theme.Nord -> Nord
+            IshellConfig.Theme.Dracula -> Dracula
         }
     }
 }

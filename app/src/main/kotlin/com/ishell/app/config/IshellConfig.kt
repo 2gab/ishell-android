@@ -39,6 +39,7 @@ data class IshellConfig(
         Gruvbox("gruvbox"),
         Catppuccin("catppuccin"),
         Nord("nord"),
+        Dracula("dracula"),
         ;
 
         companion object {
