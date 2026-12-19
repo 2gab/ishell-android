@@ -20,7 +20,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -66,6 +65,8 @@ data class PlayerUiState(
     val queueSize: Int = 0,
     val currentIndex: Int = 0,
     val queueTitles: List<String> = emptyList(),
+    /** Same order as [queueTitles], from the library; `null` where it has no duration. */
+    val queueDurationsMs: List<Long?> = emptyList(),
     /** Rounded to the nearest percent from [volumeIndex]/[volumeMaxIndex] (docs/design.md §6.2 4d-fix) — display only; the `Stepper`/cover-drag gesture step [volumeIndex] directly, one `STREAM_MUSIC` step at a time, not this. */
     val volumePercent: Int = 0,
     /** The real `STREAM_MUSIC` index (`AudioManager.getStreamVolume`), `0..`[volumeMaxIndex]. */
@@ -74,12 +75,6 @@ data class PlayerUiState(
     val volumeMaxIndex: Int = 1,
     /** `AudioManager.isVolumeFixed` (docs/design.md §6.2 4d-fix) — some devices/profiles can't adjust `STREAM_MUSIC` at all; the volume `Stepper`/cover-drag gesture disable themselves and say so instead of pretending to work. */
     val volumeFixed: Boolean = false,
-    /** Current track's remaining time plus the duration of any upcoming queued
-     * item whose duration is already known (media3 only knows a local item's
-     * duration once it's been prepared/played at least once — this
-     * undercounts for a freshly queued, never-played track; best-effort, not
-     * exact "time left in the queue"). */
-    val queueRemainingMs: Long = 0L,
     // Tag-sourced metadata (docs/design.md §6.2) — all null until the current
     // track actually carries the tag; no invented placeholder values.
     val currentAlbum: String? = null,
@@ -218,12 +213,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     /** Recomputes the worktree-sourced queue fields of [PlayerUiState] (docs/design.md §6.3: "up next"/"next" read from the worktree). */
     private fun refreshQueueFields(player: Player) {
-        val availableTitles = _worktreeState.value.items.filter { it.available }.map { it.title }
+        val available = _worktreeState.value.items.filter { it.available }
+        val availableTitles = available.map { it.title }
         _uiState.value = _uiState.value.copy(
             durationMs = player.duration.coerceAtLeast(0L),
             queueSize = availableTitles.size,
             currentIndex = player.currentMediaItemIndex,
             queueTitles = availableTitles,
+            queueDurationsMs = available.map { it.durationMs },
             nextTitle = nextTitleFor(player, availableTitles),
         )
     }
@@ -262,6 +259,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 // Shares this ViewModel's own scope so the debounce timer dies with it, rather
                 // than owning an independent one QueueController would need to cancel itself.
                 scope = viewModelScope,
+                jobs = app.jobs,
             )
             queueController = queue
             launch {
@@ -302,7 +300,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             while (isActive) {
                 _uiState.value = _uiState.value.copy(
                     positionMs = mediaController.clampedPositionMs(),
-                    queueRemainingMs = mediaController.queueRemainingMs(),
                 )
                 delay(200)
             }
@@ -510,17 +507,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         RepeatMode.Off -> Player.REPEAT_MODE_OFF
         RepeatMode.All -> Player.REPEAT_MODE_ALL
         RepeatMode.One -> Player.REPEAT_MODE_ONE
-    }
-
-    private fun Player.queueRemainingMs(): Long {
-        val currentRemaining = (duration.coerceAtLeast(0L) - currentPosition).coerceAtLeast(0L)
-        val window = Timeline.Window()
-        var upcoming = 0L
-        for (index in currentMediaItemIndex + 1 until mediaItemCount) {
-            currentTimeline.getWindow(index, window)
-            if (window.durationMs != C.TIME_UNSET) upcoming += window.durationMs
-        }
-        return currentRemaining + upcoming
     }
 
     /** The selected track's [Format][androidx.media3.common.Format] in the first audio group, or `null`. */

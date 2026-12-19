@@ -26,6 +26,7 @@ class LyricsViewModel(application: Application) : AndroidViewModel(application) 
         scope = viewModelScope,
         findLrc = { recordingId -> findLrc(recordingId) },
         offsets = LyricsOffsetStore(File(application.filesDir, LyricsOffsetStore.FILE_NAME)),
+        jobs = (application as IshellApplication).jobs,
     )
 
     val state: StateFlow<LyricsState> = controller.state

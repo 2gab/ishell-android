@@ -94,6 +94,12 @@ sealed interface Command {
      */
     data class Stats(val period: StatsPeriod? = null, val topKind: StatsTopKind? = null) : Command
 
+    /** `:monitor` — opens mode `7` (docs/design.md §6.7). */
+    data object Monitor : Command
+
+    /** `:kill <n>` — stops the job with that number in mode 7's list, if it can be stopped. */
+    data class Kill(val job: Int) : Command
+
     /**
      * A known command with a bad argument, echoed vim-style as `"$error: $argument"`
      * (`E474: Invalid argument: stats fortnight`, `E471: Argument required: stats top`).
@@ -181,6 +187,8 @@ object CommandParser {
             "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
             "history" -> if (rest == "clear") Command.ClearHistory else null
             "stats" -> parseStats(rest)
+            "monitor" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
+            "kill" -> parseKill(rest)
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
             "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
             else -> null
@@ -217,6 +225,13 @@ object CommandParser {
         }
         val period = StatsPeriod.fromToken(words.first())
         return if (period != null && words.size == 1) Command.Stats(period = period) else invalid
+    }
+
+    /** `:kill <n>` (docs/design.md §6.7); whether job `n` exists is the job list's business, not the parser's. */
+    private fun parseKill(rest: String): Command {
+        if (rest.isEmpty()) return Command.BadArgument(ARGUMENT_REQUIRED, "kill")
+        val job = rest.takeIf { text -> text.all { it in '0'..'9' } }?.toIntOrNull()
+        return if (job != null) Command.Kill(job) else Command.BadArgument(INVALID_ARGUMENT, "kill $rest")
     }
 
     private const val INVALID_ARGUMENT = "E474: Invalid argument"

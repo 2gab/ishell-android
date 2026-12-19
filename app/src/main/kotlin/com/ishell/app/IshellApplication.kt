@@ -5,6 +5,7 @@ package com.ishell.app
 import android.app.Application
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.history.PlayHistoryRecorder
+import com.ishell.app.jobs.JobRegistry
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlayContextProvider
@@ -34,6 +35,9 @@ import java.io.File
 class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextProvider {
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Mode 7's job list (docs/design.md §6.7): app-wide, since jobs also run in the service and outlive screens. */
+    val jobs = JobRegistry()
 
     private val libraryDeferred: Deferred<IshellCore.Library> by lazy {
         applicationScope.async(Dispatchers.IO) {
@@ -75,6 +79,7 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
             enabled = { configStore.current.history },
             scope = applicationScope,
             logWarn = { message -> android.util.Log.w("PlayHistory", message) },
+            jobs = jobs,
         )
     }
 

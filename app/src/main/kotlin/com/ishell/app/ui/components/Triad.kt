@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -57,11 +59,14 @@ import com.ishell.app.R
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.modes.ModeRegistry
+import com.ishell.app.ui.fitPlaybackText
 import com.ishell.app.ui.formatMs
-import com.ishell.app.ui.truncateTitle
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
 
 /** Default resting eco before anything has happened yet (docs/design.md §6.1, matches 01-ishell.png). */
 val DEFAULT_ECHO = Echo(
@@ -96,6 +101,23 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
      */
     fun postEcho(newEcho: Echo) {
         echo = newEcho
+    }
+
+    /**
+     * Posts the first of [echoes] and keeps it up to date with the next ones
+     * for as long as it's the one showing: once any other echo takes its
+     * place, this returns and never brings it back.
+     */
+    suspend fun followEcho(echoes: Flow<Echo>) {
+        var shown: Echo? = null
+        echoes.takeWhile { next ->
+            val stillShowing = shown == null || echo == shown
+            if (stillShowing) {
+                postEcho(next)
+                shown = next
+            }
+            stillShowing
+        }.collect()
     }
 
     fun beginEditing() {
@@ -234,37 +256,32 @@ private fun StatusLine(
         // docs/design.md §5.1: the mini-equalizer PlayingIndicator replaces the old static `▶`/`■`
         // glyph here too, and the indicator simply isn't shown at all when nothing's loaded
         // (hasTrack == false) -- unlike the old PlaybackGlyph.Stopped square, there's no "stopped"
-        // state of the shared component, only Playing/Paused. The title is truncated to a fixed
-        // character count rather than measured against available width -- the status line's other
-        // slots (mode pills, time, volume) are all short and roughly constant-width, so a flat cap
-        // is enough without a layout pass, and ~12 chars is the §5.1 spec for portrait.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clearAndSetSemantics { contentDescription = playbackAnnouncement },
+        // state of the shared component, only Playing/Paused. What doesn't fit next to the mode
+        // numbers is dropped by [fitPlaybackText]; the text never wraps.
+        BoxWithConstraints(
+            contentAlignment = Alignment.CenterEnd,
+            modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = playbackAnnouncement },
         ) {
-            val textColor = if (hasTrack && !isPlaying) tokens.faint else tokens.fg
-            if (hasTrack) {
-                PlayingIndicator(
-                    state = if (isPlaying) PlayingState.Playing else PlayingState.Paused,
-                    modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp),
-                )
-                if (!isPlaying) {
-                    BasicText(
-                        text = " ‖",
-                        style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-                    )
-                }
-                trackTitle?.let {
-                    BasicText(
-                        text = " ${truncateTitle(it, 12)}",
-                        style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-                    )
-                }
-            }
-            BasicText(
-                text = " ${formatMs(positionMs)} $volumePercent%",
-                style = TextStyle(color = textColor, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+            val charWidth = with(LocalDensity.current) { density.textSp().toDp() } * 0.6f
+            val room = maxWidth - if (hasTrack) 10.dp else 0.dp
+            val pause = if (hasTrack && !isPlaying) " ‖" else ""
+            val text = fitPlaybackText(
+                title = trackTitle.takeIf { hasTrack },
+                time = formatMs(positionMs),
+                volume = "$volumePercent%",
+                maxChars = (room / charWidth).toInt() - pause.length,
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp())
+                if (hasTrack) {
+                    PlayingIndicator(
+                        state = if (isPlaying) PlayingState.Playing else PlayingState.Paused,
+                        modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp),
+                    )
+                }
+                if (pause.isNotEmpty()) BasicText(pause, maxLines = 1, softWrap = false, style = style.copy(color = tokens.faint))
+                BasicText(text, maxLines = 1, softWrap = false, style = style.copy(color = if (hasTrack && !isPlaying) tokens.faint else tokens.fg))
+            }
         }
     }
 }

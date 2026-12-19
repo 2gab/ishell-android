@@ -3,6 +3,8 @@
 package com.ishell.app.history
 
 import com.ishell.app.command.Echo
+import com.ishell.app.jobs.JobKind
+import com.ishell.app.jobs.JobRegistry
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.history.PlayCheckpointStore
 import com.ishell.player.history.PlayEndReason
@@ -42,9 +44,10 @@ class PlayHistoryRecorder(
     scope: CoroutineScope,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val logWarn: (String) -> Unit = {},
+    private val jobs: JobRegistry = JobRegistry(),
 ) : PlayHistorySink {
 
-    private val jobs = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val queue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
     private val _echoes = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
 
@@ -58,7 +61,7 @@ class PlayHistoryRecorder(
 
     init {
         scope.launch(dispatcher) {
-            for (job in jobs) {
+            for (job in queue) {
                 try {
                     job()
                 } catch (e: CancellationException) {
@@ -72,7 +75,7 @@ class PlayHistoryRecorder(
 
     override fun onCheckpoint(play: TrackedPlay) {
         if (!enabled()) return
-        enqueue { checkpoints.write(play) }
+        enqueue { listed(JobKind.HistoryCheckpoint) { checkpoints.write(play) } }
     }
 
     override fun onFinished(play: TrackedPlay) {
@@ -80,7 +83,7 @@ class PlayHistoryRecorder(
         val record = enabled()
         enqueue {
             checkpoints.clear()
-            if (record) record(play)
+            if (record) listed(JobKind.HistoryRecord) { record(play) }
         }
     }
 
@@ -92,7 +95,7 @@ class PlayHistoryRecorder(
     fun recoverPending() = enqueue {
         val pending = runCatching { checkpoints.read() }.getOrNull()
         checkpoints.clear()
-        if (pending != null && enabled()) record(pending.copy(endReason = PlayEndReason.Stopped))
+        if (pending != null && enabled()) listed(JobKind.HistoryRecord) { record(pending.copy(endReason = PlayEndReason.Stopped)) }
     }
 
     /** `:history clear` (mode `C`): every play, counted or not. Returns how many were deleted, or `null` on failure. */
@@ -122,8 +125,20 @@ class PlayHistoryRecorder(
         null
     }
 
+    /** Runs [work] as a row of mode 7's job list. */
+    private suspend fun listed(kind: JobKind, work: suspend () -> Unit) {
+        val job = jobs.start(kind)
+        var completed = false
+        try {
+            work()
+            completed = true
+        } finally {
+            job.finish(stopped = !completed)
+        }
+    }
+
     private fun enqueue(job: suspend () -> Unit) {
-        jobs.trySend(job)
+        queue.trySend(job)
     }
 
     private suspend fun record(play: TrackedPlay) {

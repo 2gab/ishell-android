@@ -60,6 +60,8 @@ import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.PlaylistViewModel
+import com.ishell.app.monitor.MonitorFormat
+import com.ishell.app.monitor.MonitorViewModel
 import com.ishell.app.queue.AddToResolution
 import com.ishell.app.queue.AddToResolver
 import com.ishell.app.stats.LibraryTarget
@@ -80,9 +82,11 @@ import com.ishell.app.ui.modes.ConfigChoicePicker
 import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigHistoryClearPicker
 import com.ishell.app.ui.modes.ConfigResetPicker
+import com.ishell.app.ui.modes.HomeMonitorPane
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.LyricsMode
+import com.ishell.app.ui.modes.MonitorMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.modes.StatsMode
@@ -92,6 +96,7 @@ import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.player.VizStyle
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
@@ -111,6 +116,7 @@ fun IshellApp(
     playlistViewModel: PlaylistViewModel = viewModel(),
     lyricsViewModel: LyricsViewModel = viewModel(),
     statsViewModel: StatsViewModel = viewModel(),
+    monitorViewModel: MonitorViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val configStore = remember(context) { (context.applicationContext as IshellApplication).configStore }
@@ -183,6 +189,15 @@ fun IshellApp(
         LaunchedEffect(mode) {
             if (mode == ModeRegistry.STATS) statsViewModel.enter() else statsViewModel.leave()
         }
+        // Mode 7 says what the app is doing when it opens, once per visit (not again on a rotation),
+        // and keeps that count equal to its `jobs` pane's until another echo replaces it.
+        var monitorAnnounced by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(mode) {
+            val onMonitor = mode == ModeRegistry.MONITOR
+            val announce = onMonitor && !monitorAnnounced
+            monitorAnnounced = onMonitor
+            if (announce) triadState.followEcho(monitorViewModel.jobs.map(MonitorFormat::jobsEcho))
+        }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
         }
@@ -241,7 +256,7 @@ fun IshellApp(
             else -> null
         }
 
-        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel) {
+        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel, context) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
@@ -313,6 +328,7 @@ fun IshellApp(
                     period?.let(statsViewModel::setPeriod)
                     topKind?.let(statsViewModel::setTopKind)
                 },
+                onKill = (context.applicationContext as IshellApplication).jobs::kill,
             )
         }
 
@@ -475,6 +491,15 @@ fun IshellApp(
                                 onOffsetReset = { triadState.applyEcho(router.resetLyricsOffset()) },
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            ModeRegistry.MONITOR -> MonitorMode(
+                                title = uiState.currentTitle,
+                                mediaId = uiState.currentMediaId,
+                                durationMs = uiState.durationMs,
+                                viewModel = monitorViewModel,
+                                // Holding a row is typing `:kill <n>`.
+                                onKill = { job -> triadState.applyEcho(router.kill(job)) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             ModeRegistry.STATS -> StatsMode(
                                 state = statsState,
                                 onSelectPeriod = { period -> triadState.applyEcho(router.statsPeriod(period)) },
@@ -513,6 +538,13 @@ fun IshellApp(
                                 onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
                                 libraryHasTracks = libraryUiState.artists.isNotEmpty(),
                                 onOpenLibrary = { triadState.applyEcho(router.switchToMode(4)) },
+                                monitorPane = { paneModifier ->
+                                    HomeMonitorPane(
+                                        viewModel = monitorViewModel,
+                                        onOpen = { triadState.applyEcho(router.switchToMode(ModeRegistry.MONITOR)) },
+                                        modifier = paneModifier,
+                                    )
+                                },
                                 vizStyle = vizStyle,
                                 onZoomViz = { vizFullscreen = true },
                                 lyrics = lyricsState,

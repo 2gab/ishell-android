@@ -274,6 +274,9 @@ desde a 4d, volume do player (modo `config` ainda por vir):
 esmaecidas, mais um `‖` e todo o texto (tempo/volume) também em `faint`.
 Nada tocando: o `PlayingIndicator` simplesmente não aparece (nem barras
 nem `‖`) — só o resto da linha de status.
+O texto nunca quebra linha: se não couber ao lado dos números dos modos
+(tela de 360dp, por exemplo), sai primeiro o volume, depois o título
+encurta e some; o tempo fica sempre.
 
 ## 6. Modos
 
@@ -301,17 +304,25 @@ linha de status). De cima para baixo:
   (o player continua sem paleta de capa, §6.2).
 - Lado a lado: painel `cava` (visualizador compacto) e painel `up next`
   (fila curta, faixa atual marcada com `PlayingIndicator` em vez de `▶`,
-  título em `accent`, igual à fila do modo 3 — atualizado na 4d; contagem/
-  tempo restante no rodapé do painel).
-- Lado a lado: painel `lyrics` e painel `monitor` (barras `fp`/`dl`/`buf`
-  — fingerprint, download, buffer — mais contadores do dia). O painel
+  título em `accent`, igual à fila do modo 3 — atualizado na 4d). Os dois
+  têm a mesma altura: `up next` lista quantas faixas couberem e, se sobrar
+  fila, a última linha é `+N · mm:ss` — quantas faixas **não** aparecem e
+  quanto elas duram (só `+N` se a duração de alguma não for conhecida). Com
+  a fila toda à vista, `fim da fila`, e o espaço vazio fica dentro do painel.
+- Lado a lado: painel `lyrics` e painel `monitor`. O painel
   `lyrics` ([`01b-status-paused.png`](design/01b-status-paused.png)) mostra
   a linha cantada em `faint`, a atual no `lyrics_style` escolhido (§6.6 —
   em `accent`, não em `selection` como no mockup, pela regra do §2), a
   próxima em `fg` e a seguinte em `dim`; sem letra, `sem letra` em
   `faint`; letra simples mostra as primeiras linhas em `dim`. Tocar no
-  painel (ou no `↗`) abre o modo `6`. Enquanto o modo `7` não existe, o
-  painel `lyrics` ocupa a linha inteira.
+  painel (ou no `↗`) abre o modo `6`. O painel `monitor` resume o modo `7`
+  (§6.7) em cinco linhas, com os mesmos valores e cores: `cpu` (pontos em toda a
+  largura que sobra, um por segundo, e %), `buf` (`■` em `accent` e segundos
+  à frente), `jobs` (`1 run · 1 wait`), `out`
+  (`speaker · ~82 ms`) e `today` (`2h14 · 31 plays`, do histórico local).
+  O `fp`/`dl` do mockup não existe: fingerprint e download não são da 1.0.
+  É lido a 1 Hz, só com a home na tela, e não captura áudio. Tocar nele (ou
+  no `↗`) abre o modo `7`.
 - Wallpaper de montanhas visível por trás, sob todos os painéis.
 - Tríade no rodapé: linha de status com o modo `1 ISHELL` destacado (com o
   glifo da marca dentro do próprio destaque — ver seção 9), eco
@@ -574,16 +585,83 @@ Sem letra sincronizada, `:lyrics offset` ecoa em `warn`
 
 ### 6.7 `monitor`
 
-Mockup: [`07-monitor.png`](design/07-monitor.png). Resolve o gap de
-`docs/roadmap.md` (nota atualizada na seção 6 de `roadmap.md` para apontar
-aqui). Painéis: `track`/`codec`/`fmt`/`size` +
-status de identidade (`mbid ✓ matched`, `acoustid 0.97`); `levels` (barras
-L/R + `rms`) e `waveform` (30s) lado a lado; `output` (cadeia
-`media3 → audiotrack → speaker`, `latency 82ms compensated`, barra de
-`buffer`, `cpu%`, drenagem de bateria `%/h`); `jobs` (tabela `pid`/`job`/
-`state`/`%`, com `state` colorido — `run` em `ok`, `wait` em `warn`
-(o mockup usa `selection`; ver seção 2), `done` em `dim` — e dica
-`hold: kill`).
+Mockup: [`07-monitor.png`](design/07-monitor.png). Visual do monitor
+inspirado no btop (gráficos braille e medidores de blocos); nenhum código,
+fonte ou imagem dele está aqui. Resolve o primeiro gap de
+`docs/roadmap.md`. Abre com o `7` da linha de status (entre o `6` e o `8`,
+dentro do swipe ← →), `:7`, `:monitor` ou pelo painel `monitor` da home. Ao
+entrar, o eco conta os jobs: `: jobs · 1 run · 3 done` (com `· 1 wait` no
+meio só quando algum espera). É a mesma contagem do painel `jobs`, e os
+dois mudam juntos até outro eco tomar o lugar.
+
+Regra geral: só aparece o que o app sabe de verdade. O que não dá para
+saber vira `—`; nada é consultado na rede e nada é lido por API escondida.
+
+Painéis como os do `stats` (cantos retos, 1px `border`, fundo `panel`), a
+6dp um do outro, com o rótulo em `faint` 10sp e as chaves em `accent`
+negrito. De cima para baixo:
+
+- **`audio · 30s`**: os picos dos últimos 30 s, espelhados em volta do
+  centro, numa grade de pontos (células de 2×4, como braille) **desenhada**
+  — nunca caracteres braille, que a fonte pode não ter. A cor muda com a
+  distância do centro: `deep` → `accent2` → `accent` → `ok` (em 25%, 50% e
+  70% da meia altura). É o painel que cresce: ocupa a sobra da tela. No
+  canto, o `fmt` da faixa; embaixo, `−30s · −15s · now`. Pausado, o gráfico
+  para onde estava.
+- **`levels`**: RMS de cada canal nos últimos 300 ms, de −60 a 0 dB, em
+  `■`: `ok` até 60%, `warn` até 85%, `err` acima. No canto, `rms` dos dois
+  canais e `peak` (a maior amostra), na mesma janela. Sem áudio passando,
+  tudo apagado e `—`.
+- **`track · <título>`**: `codec` e `fmt` vêm do `Format` do Media3.
+  `cbr`/`vbr` só aparecem quando o primeiro quadro do MP3 diz (`Info` ou
+  `Xing`/`VBRI`). `rate` é o bitrate do `Format` em kbps (`320k`); sem ele
+  (FLAC, por exemplo), é a média tamanho × 8 ÷ duração, com `~`. Os bits
+  (`16b`) só quando o formato informa — MP3 e afins não têm. `mbid` e
+  `acoustid` dizem se o **arquivo** traz o identificador: `✓ tag` em `ok`,
+  ou `—`. A busca online no AcoustID fica para a 1.1.
+- **`output`**: `media3→track→<rota>`, com a rota real
+  (`AudioTrack.getRoutedDevice()`): `speaker`, `wired`, `bt`, `usb`; outra
+  qualquer é `—`.
+  - `latency ~82 ms` é a distância entre o quadro que o mixer já consumiu
+    (`playbackHeadPosition`) e o que está saindo no alto-falante
+    (`AudioTrack.getTimestamp()`), as duas APIs públicas. Cobre mixer, HAL e
+    aparelho, e não o buffer do próprio Media3. Não é a estimativa que o
+    visualizador compensa (seção 7). Sem timestamp válido, `latency —`.
+  - `buffer ■■■■■□□□ 32s` é o que está carregado **à frente** da posição
+    (`bufferedPosition − currentPosition`), com os 8 `■` relativos ao alvo
+    do Media3 para arquivo local (50 s). Cair é normal: o Media3 carrega
+    até o alvo e só volta a carregar quando está quase no fim.
+  - `cpu` é o uso do processo do app dividido pelo número de núcleos, com
+    os últimos 12 s em pontos, na escala de 10, 25, 50 ou 100% (a primeira
+    em que tudo cabe).
+  - `bat` é a queda da bateria do **aparelho** em %/h (Android não dá a de
+    um app só). Aparece depois de 5 minutos de amostras, somando só o
+    tempo com o modo `7` ou a home na tela; antes disso, ou se o medidor
+    não se moveu, `bat —`.
+    Carregando, `bat +`.
+- **`jobs`** (borda `accent` de 2dp): os trabalhos em segundo plano que o
+  app tem mesmo: `library scan`, `lyrics load`, `playlist autosave`,
+  `history checkpoint` e `history record`. `id` é um número sequencial.
+  Ordem: `run`, `wait`, `done`, o mais novo primeiro; de cada tipo fica só
+  o último terminado. `run` em `ok`, `wait` em **`warn`** (nunca no amarelo
+  de `selection`, seção 2) e `done` em `dim`. A barra de 6 células segue a
+  porcentagem: `ok` rodando, `deep` terminado, pontinhos `faint` esperando.
+  As linhas têm a altura de lista da seção 8 (44dp), não os 32dp do mockup,
+  porque são alvo de toque. Embaixo, os totais: `1 run · 1 wait · 5`.
+  - `hold :kill`: segurar uma linha equivale a `:kill <n>`. Só o
+    `library scan` pode ser parado (eco `: kill 3`; a linha vira `done` com
+    a porcentagem a que chegou, e o que já entrou na biblioteca fica). Os
+    outros respondem `: job 4 não pode ser parado`, em `warn`, porque
+    interrompê-los perderia dados ou não economizaria nada.
+
+`audio` e `levels` usam a mesma captura de PCM do visualizador (seção 7),
+sem permissão nova, mas não dependem dele: funcionam com `viz off`. A
+captura só roda com o modo `7` na tela, a 10 Hz; o resto é lido a 1 Hz, e
+fora da tela tudo para.
+
+**Paisagem**: `audio` à esquerda, na altura toda; à direita, `levels`,
+`track` | `output` e `jobs`, numa coluna que rola quando os jobs não cabem.
+Em retrato, se faltar altura para `audio` ter 120dp, a tela toda rola.
 
 ### 6.8 `stats`
 
@@ -858,8 +936,9 @@ Estilo `cava`:
 - Ganho automático (`auto gain`).
 - Gravidade/queda suave (decay visível na diferença de altura entre barras
   vizinhas nos mockups, sem corte abrupto).
-- Compensação da latência de saída, sincronizado com o que se ouve (ver
-  `latency 82ms compensated` em [`07-monitor.png`](design/07-monitor.png)).
+- Compensação da latência de saída, sincronizado com o que se ouve (é uma
+  estimativa fixa do aparelho; a `latency` do modo `7`, §6.7, é medida e
+  não é a mesma conta).
 - Processa PCM só enquanto está visível na tela, por bateria
   ([ADR 0005](adr/0005-defaults.md)).
 

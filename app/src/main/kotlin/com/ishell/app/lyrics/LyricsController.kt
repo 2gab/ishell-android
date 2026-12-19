@@ -2,6 +2,8 @@
 
 package com.ishell.app.lyrics
 
+import com.ishell.app.jobs.JobKind
+import com.ishell.app.jobs.JobRegistry
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,7 @@ class LyricsController(
     private val findLrc: suspend (recordingId: String) -> LrcLookup,
     private val offsets: LyricsOffsetStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val jobs: JobRegistry = JobRegistry(),
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow(LyricsState())
@@ -119,9 +122,17 @@ class LyricsController(
         if (_state.value.mediaId != mediaId || _state.value.recordingId != recordingId) {
             _state.value = LyricsState(mediaId = mediaId, recordingId = recordingId, loading = true)
         }
-        val stored = withContext(io) { offsets.get(recordingId) }
-        val lookup = lrc?.takeIf { !rereadLrc && it.first == recordingId }?.second
-            ?: withContext(io) { findLrc(recordingId) }.also { lrc = recordingId to it }
+        val job = jobs.start(JobKind.LyricsLoad)
+        var completed = false
+        val (stored, lookup) = try {
+            val stored = withContext(io) { offsets.get(recordingId) }
+            val lookup = lrc?.takeIf { !rereadLrc && it.first == recordingId }?.second
+                ?: withContext(io) { findLrc(recordingId) }.also { lrc = recordingId to it }
+            completed = true
+            stored to lookup
+        } finally {
+            job.finish(stopped = !completed)
+        }
         // A newer track was asked for while this one was loading: drop this result.
         if (requested != mediaId to recordingId) return
         val tags = embedded?.takeIf { it.first == mediaId }?.second

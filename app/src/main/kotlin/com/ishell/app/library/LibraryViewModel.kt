@@ -16,8 +16,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ishell.app.IshellApplication
 import com.ishell.app.command.Echo
+import com.ishell.app.jobs.JobKind
+import com.ishell.app.jobs.JobRegistry
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val PREFS_NAME = "ishell_library"
 private const val KEY_LAST_SCAN_COMPLETED_AT_MS = "last_scan_completed_at_ms"
@@ -54,6 +58,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val scanEcho: SharedFlow<Echo> = _scanEcho
 
     private var scanJob: Job? = null
+
+    /** The running scan's row in mode 7's job list. */
+    private var scanRow: JobRegistry.Handle? = null
 
     init {
         viewModelScope.launch {
@@ -108,6 +115,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             var summary = LibraryScanner.scanMediaStore(getApplication(), library, ::reportProgress)
             for (source in library.sources()) {
                 if (source.kind != IshellCore.SourceKind.SafTree) continue
+                scanRow?.progress(0, 0) // Each source counts from zero; the previous one's 100% isn't this one's.
                 val safSummary = LibraryScanner.scanSafTree(getApplication(), library, source.root.toUri(), ::reportProgress)
                 summary = IshellCore.ScanSummary(
                     added = summary.added + safSummary.added,
@@ -129,8 +137,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         launchScan { LibraryScanner.scanSafTree(context, library(), treeUri, ::reportProgress) }
     }
 
-    private suspend fun reportProgress(scanned: Int, total: Int) {
+    /** Called from the scan's IO thread; the state it touches belongs to Main. */
+    private suspend fun reportProgress(scanned: Int, total: Int) = withContext(Dispatchers.Main.immediate) {
         _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned, total))
+        scanRow?.progress(scanned, total)
         _scanEcho.emit(Echo(commandText = ": scan $scanned/$total", announcement = "escaneando, $scanned de $total", isWarn = true))
     }
 
@@ -139,14 +149,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * same "old background job overwrites fresher state" class of bug
      * `PlayerViewModel.setPlaylist`'s eager-tag loader hit — see its own
      * KDoc): a new scan request always wins over one already running.
+     *
+     * The scan is the one job `:kill` can stop (docs/design.md §6.7): the
+     * library keeps what was already there plus the batches written so far,
+     * and the next scan starts from the beginning.
      */
-    private fun launchScan(block: suspend () -> IshellCore.ScanSummary) {
+    internal fun launchScan(block: suspend () -> IshellCore.ScanSummary) {
         val previous = scanJob
         scanJob = viewModelScope.launch {
             previous?.cancelAndJoin()
             _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned = 0, total = 0))
+            val self = coroutineContext[Job]
+            val row = jobs.start(JobKind.LibraryScan, onKill = { self?.cancel() })
+            scanRow = row
+            var completed = false
             try {
-                val summary = block()
+                // Reading each file's tags blocks: on Main it froze the screen for seconds at a
+                // time, long presses (mode 7's `hold: :kill`) included.
+                val summary = withContext(Dispatchers.IO) { block() }
+                completed = true
                 prefs.edit { putLong(KEY_LAST_SCAN_COMPLETED_AT_MS, System.currentTimeMillis()) }
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Done(summary))
                 _scanEcho.emit(
@@ -159,12 +180,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 loadSources()
                 refreshCurrentLevel()
             } catch (e: CancellationException) {
+                // Killed, not replaced by a newer scan (which sets its own state): nothing is scanning now.
+                _uiState.value = _uiState.value.copy(scanState = ScanState.Idle)
+                // What it had already indexed shows up.
+                viewModelScope.launch {
+                    loadArtists()
+                    loadSources()
+                }
                 throw e
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Failed(e.message ?: "scan failed"))
+            } finally {
+                row.finish(stopped = !completed)
             }
         }
     }
+
+    private val jobs: JobRegistry get() = (getApplication<Application>() as IshellApplication).jobs
 
     private suspend fun library(): IshellCore.Library = (getApplication<Application>() as IshellApplication).library()
 

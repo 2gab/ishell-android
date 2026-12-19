@@ -4,6 +4,9 @@ package com.ishell.app.queue
 
 import com.ishell.app.command.MoveDirection
 import com.ishell.app.config.IshellConfig
+import com.ishell.app.jobs.JobKind
+import com.ishell.app.jobs.JobRegistry
+import com.ishell.app.jobs.JobState
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -348,6 +351,33 @@ class QueueControllerTest {
         runCurrent()
         assertEquals("the burst collapses into exactly one commit, not one per edit", 1, store.calls.count { it == "commit" })
         assertEquals(5, player.items.size)
+    }
+
+    @Test
+    fun `the autosave is one job - waiting through the burst, done after the commit`() = runTest {
+        val jobs = JobRegistry()
+        fun states() = jobs.jobs.value.map { Triple(it.id, it.kind, it.state) }
+        val controller = QueueController(checkedOutDirty(emptyList()), ::fakeTrack, FakePlayer(), scope = this, jobs = jobs)
+
+        repeat(3) { i -> controller.queueAdd(fakeTrack("t$i")) }
+        assertEquals(listOf(Triple(1, JobKind.PlaylistAutosave, JobState.Wait)), states())
+        advanceUntilIdle()
+        assertEquals(listOf(Triple(1, JobKind.PlaylistAutosave, JobState.Done)), states())
+    }
+
+    @Test
+    fun `an autosave that a manual commit made pointless, or with nothing to commit, leaves the job list`() = runTest {
+        val jobs = JobRegistry()
+        val controller = QueueController(checkedOutDirty(), ::fakeTrack, FakePlayer(), scope = this, jobs = jobs)
+        controller.queueAdd(fakeTrack("a"))
+        controller.commit("feito à mão")
+        assertTrue(jobs.jobs.value.isEmpty())
+
+        val netZero = checkedOutDirty().apply { throwOnCommit = IshellCore.PlaylistError.NoChanges }
+        QueueController(netZero, ::fakeTrack, FakePlayer(), scope = this, jobs = jobs).queueAdd(fakeTrack("b"))
+        assertEquals(1, jobs.jobs.value.size)
+        advanceUntilIdle()
+        assertTrue(jobs.jobs.value.isEmpty())
     }
 
     @Test
