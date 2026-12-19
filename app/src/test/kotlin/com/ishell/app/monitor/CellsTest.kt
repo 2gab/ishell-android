@@ -91,4 +91,10 @@ class CellsTest {
     fun `a job's bar shows any progress, and only a finished one is full`() {
         assertEquals(listOf(0, 0, 1, 4, 5, 6), listOf(null, 0, 1, 64, 99, 100).map(DotGrid::progress))
     }
+
+    @Test
+    fun `the base line dots every other column with nothing heard yet`() {
+        assertEquals(listOf(0, 2, 4), DotGrid.baseline(listOf(0, 0, 0, 0, 0, 3, 1, 2)))
+        assertEquals(emptyList<Int>(), DotGrid.baseline(listOf(1, 1, 2, 5)))
+    }
 }

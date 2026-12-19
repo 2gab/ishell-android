@@ -106,37 +106,49 @@ fun MonitorMode(
 
     val density = IshellTheme.density
     val gap = density.space(6.dp)
-    val panes: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            LevelsPane(meter, Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                TrackPane(title, fields, Modifier.weight(TRACK_WEIGHT).fillMaxHeight())
-                OutputPane(output, Modifier.weight(2f - TRACK_WEIGHT).fillMaxHeight())
-            }
-            JobsPane(jobs, onKill, Modifier.fillMaxWidth())
+    val levelsTrackOutput: @Composable () -> Unit = {
+        LevelsPane(meter, Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            TrackPane(title, fields, Modifier.weight(TRACK_WEIGHT).fillMaxHeight())
+            OutputPane(output, Modifier.weight(2f - TRACK_WEIGHT).fillMaxHeight())
         }
     }
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
-    ) {
-        if (maxWidth > maxHeight) {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                AudioPane(meter, fields.fmt, Modifier.weight(1f).fillMaxHeight())
-                Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { panes() }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWide = maxWidth > maxHeight
+        val top = density.space(if (isWide) 8.dp else 16.dp)
+        val bottom = density.space(8.dp)
+        val viewport = maxHeight - top - bottom
+        val padding = Modifier.padding(top = top, start = 8.dp, end = 8.dp, bottom = bottom)
+        if (isWide) {
+            // Fits a 360dp-high phone without scrolling: `audio` over `jobs` (which scrolls by
+            // itself when it's long), and the other three. Only a large `font` scrolls the right side.
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = padding) {
+                Column(Modifier.weight(1f).height(viewport), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    AudioPane(meter, fields.fmt, Modifier.fillMaxWidth().weight(1f))
+                    JobsPane(jobs, onKill, Modifier.fillMaxWidth().heightIn(max = viewport * JOBS_MAX_SHARE), dense = true)
+                }
+                Column(
+                    Modifier.weight(WIDE_RIGHT_WEIGHT).heightIn(max = viewport).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) { levelsTrackOutput() }
             }
         } else {
-            val viewport = maxHeight
-            Box(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.verticalScroll(rememberScrollState()).then(padding)) {
                 GrowingStack(viewport = viewport, growing = 0, minGrowing = AUDIO_MIN_HEIGHT, gap = gap) {
                     AudioPane(meter, fields.fmt, Modifier.fillMaxSize())
-                    panes()
+                    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                        levelsTrackOutput()
+                        JobsPane(jobs, onKill, Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
     }
 }
+
+/** Landscape: the right column is a little wider, for `track` and `output` side by side; `jobs` never takes most of the left one. */
+private const val WIDE_RIGHT_WEIGHT = 1.3f
+private const val JOBS_MAX_SHARE = 0.55f
 
 /** `audio` still reads as a graph at this height; under it, the screen scrolls instead. */
 private val AUDIO_MIN_HEIGHT = 120.dp
@@ -217,6 +229,9 @@ private fun AudioPane(meter: State<MeterFrame>, fmt: String, modifier: Modifier)
                                 counts[band] = n
                             }
                         }
+                        val base = DotGrid.baseline(heights.value)
+                        val basePoints = FloatArray(base.size * 2) { if (it % 2 == 0) dotX(base[it / 2]) else size.height / 2 }
+                        drawDots(basePoints, basePoints.size, tokens.faint, paint)
                         colors.forEachIndexed { band, color -> drawDots(points[band], counts[band], color, paint) }
                     }
                 }
@@ -403,7 +418,7 @@ private fun GraphField(key: String, value: String, graph: @Composable () -> Unit
 // --- Jobs -------------------------------------------------------------------
 
 @Composable
-private fun JobsPane(jobs: List<JobRow>, onKill: (Int) -> Unit, modifier: Modifier) {
+private fun JobsPane(jobs: List<JobRow>, onKill: (Int) -> Unit, modifier: Modifier, /** Landscape: short rows, and no summary line (the echo line has it). */ dense: Boolean = false) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     Pane(
@@ -420,7 +435,7 @@ private fun JobsPane(jobs: List<JobRow>, onKill: (Int) -> Unit, modifier: Modifi
         },
         modifier = modifier,
     ) {
-        Column {
+        Column(if (dense) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
             val header = textStyle(tokens.faint, density.textSp())
             JobCells(
                 id = { BasicText("id", it, style = header.copy(textAlign = TextAlign.End)) },
@@ -429,8 +444,8 @@ private fun JobsPane(jobs: List<JobRow>, onKill: (Int) -> Unit, modifier: Modifi
                 bar = { Spacer(it) },
                 percent = { BasicText("%", it, style = header.copy(textAlign = TextAlign.End)) },
             )
-            jobs.forEach { job -> JobRowView(job, onKill = { onKill(job.id) }) }
-            Line(
+            jobs.forEach { job -> JobRowView(job, if (dense) DENSE_JOB_ROW else density.minLineHeightDp.dp, onKill = { onKill(job.id) }) }
+            if (!dense) Line(
                 buildAnnotatedString {
                     withStyle(SpanStyle(color = tokens.dim)) { append("${MonitorFormat.jobsActive(jobs)} · ") }
                     append(JobCounts.of(jobs).total.toString())
@@ -442,8 +457,10 @@ private fun JobsPane(jobs: List<JobRow>, onKill: (Int) -> Unit, modifier: Modifi
     }
 }
 
+private val DENSE_JOB_ROW = 24.dp
+
 @Composable
-private fun JobRowView(job: JobRow, onKill: () -> Unit) {
+private fun JobRowView(job: JobRow, minHeight: Dp, onKill: () -> Unit) {
     val tokens = IshellTheme.tokens
     val size = IshellTheme.density.textSp()
     val percent = job.percent?.toString() ?: MonitorFormat.UNKNOWN
@@ -451,7 +468,7 @@ private fun JobRowView(job: JobRow, onKill: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = IshellTheme.density.minLineHeightDp.dp)
+            .heightIn(min = minHeight)
             .combinedClickable(onClick = {}, onLongClick = onKill)
             .clearAndSetSemantics {
                 contentDescription = "job ${job.id}, ${job.kind.label}, ${job.state.token}, $percent%"

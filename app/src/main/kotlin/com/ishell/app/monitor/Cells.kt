@@ -67,6 +67,9 @@ object DotGrid {
         }
     }
 
+    /** The columns of [heights] with nothing heard yet that get a dot on the waveform's base line: one per cell, so it reads as dotted. */
+    fun baseline(heights: List<Int>): List<Int> = heights.indices.filter { heights[it] == 0 && it % COLUMNS == 0 }
+
     /** The waveform's color step for the [row]th dot from the middle (0 = innermost): 0..3, inside out. */
     fun band(row: Int, halfRows: Int): Int {
         val distance = (row + 0.5f) / halfRows
