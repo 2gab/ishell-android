@@ -200,6 +200,32 @@ data class IshellTokens(
             err = Color(0xFFFF3B3B),
         )
 
+        /**
+         * Discovery, the `veridis-quo` palette of 2gab-themes (2gab, GPL-3.0-or-later).
+         * Two colors are lightened until they read on `bg` (same hue): `faint`
+         * (`#675848`, 2.8:1) and `err` (`#C4405A`, 3.9:1). `deep` and `deepDark` are
+         * darker steps of `accent`.
+         */
+        val Discovery = IshellTokens(
+            bg = Color(0xFF0F0C11),
+            panelOpaque = Color(0xFF1C1620),
+            panel = Color(0xFF1C1620).copy(alpha = 0.8f),
+            border = Color(0xFF2C2534),
+            surface = Color(0xFF17121B),
+            fg = Color(0xFFD9CBBB),
+            dim = Color(0xFFA3907C),
+            faint = Color(0xFF6B5C4B), // lightened
+            accent = Color(0xFFC99A2E),
+            accent2 = Color(0xFF8CA3C7),
+            deep = Color(0xFF8A6B24),
+            deepDark = Color(0xFF4A3A1A),
+            selection = Color(0xFF3D3454),
+            selectionText = Color(0xFFD9CBBB),
+            warn = Color(0xFFE2591A),
+            ok = Color(0xFF9FBE84),
+            err = Color(0xFFC95269), // lightened
+        )
+
         /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
         fun forTheme(theme: IshellConfig.Theme): IshellTokens = when (theme) {
             IshellConfig.Theme.Ishell -> Ishell
@@ -209,6 +235,7 @@ data class IshellTokens(
             IshellConfig.Theme.Nord -> Nord
             IshellConfig.Theme.Dracula -> Dracula
             IshellConfig.Theme.Matrix -> Matrix
+            IshellConfig.Theme.Discovery -> Discovery
         }
     }
 }

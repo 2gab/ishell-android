@@ -41,6 +41,7 @@ data class IshellConfig(
         Nord("nord"),
         Dracula("dracula"),
         Matrix("matrix"),
+        Discovery("discovery"),
         ;
 
         companion object {
