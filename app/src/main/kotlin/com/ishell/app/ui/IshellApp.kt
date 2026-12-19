@@ -82,6 +82,7 @@ import com.ishell.app.ui.modes.ConfigChoicePicker
 import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigHistoryClearPicker
 import com.ishell.app.ui.modes.ConfigResetPicker
+import com.ishell.app.ui.modes.HomeMonitorPane
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.LyricsMode
@@ -534,6 +535,13 @@ fun IshellApp(
                                 onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
                                 libraryHasTracks = libraryUiState.artists.isNotEmpty(),
                                 onOpenLibrary = { triadState.applyEcho(router.switchToMode(4)) },
+                                monitorPane = { paneModifier ->
+                                    HomeMonitorPane(
+                                        viewModel = monitorViewModel,
+                                        onOpen = { triadState.applyEcho(router.switchToMode(ModeRegistry.MONITOR)) },
+                                        modifier = paneModifier,
+                                    )
+                                },
                                 vizStyle = vizStyle,
                                 onZoomViz = { vizFullscreen = true },
                                 lyrics = lyricsState,

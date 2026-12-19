@@ -52,6 +52,8 @@ fun Pane(
     labelClickDescription: String = label,
     /** What's drawn as the label: lowercase [label], unless it carries a name with a case of its own (mode 7's `track · <título>`). */
     labelText: String = label.lowercase(),
+    /** Mode 7's labels: `faint` and 10sp, quieter than the other modes' `dim` 11sp. */
+    quietLabel: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val tokens = IshellTheme.tokens
@@ -113,9 +115,9 @@ fun Pane(
                 .then(labelClick)
                 .padding(horizontal = 4.dp),
             style = TextStyle(
-                color = tokens.dim,
+                color = if (quietLabel) tokens.faint else tokens.dim,
                 fontFamily = IshellFontFamily,
-                fontSize = density.textSp(-2),
+                fontSize = density.textSp(if (quietLabel) -3 else -2),
             ),
         )
 

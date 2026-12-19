@@ -143,9 +143,14 @@ class MonitorInstrumentedTest {
                     scenario.onActivity { player.playFromLibrary(listOf(track), 0, force = true) }
                     withTimeoutOrNull(2_000) { player.uiState.first { it.isPlaying && it.currentTitle == track.title } }
                 }
+                await("the home's monitor pane") {
+                    findNode { it.startsWith("monitor: cpu ") && "cpu —" !in it && "buf —" !in it && "today —" !in it }
+                }
+                assertTrue("the home pane captures no audio", !MonitorMeterDisplay.isCapturing)
+
                 scenario.onActivity { modes.switchTo(ModeRegistry.MONITOR) }
 
-                val expected = "faixa Maré de Teste: codec mp3 cbr, rate 64 kbps, fmt 44.1k st, " +
+                val expected = "faixa Maré de Teste: codec mp3 cbr, rate 64k, fmt 44.1k st, " +
                     "size ${MonitorFormat.size(file.length())}, mbid ✓ tag, acoustid ✓ tag"
                 await("the track pane: $expected") { findNode { it == expected } }
                 await("a cpu reading") { findNode { it.startsWith("saída ") && "cpu —" !in it && "buffer —" !in it } }
@@ -153,7 +158,7 @@ class MonitorInstrumentedTest {
                 val frame = await("levels") { MonitorMeterDisplay.frame.value.takeIf { it.levels != null } }
                 val levels = frame.levels!!
                 assertTrue("left is the louder tone: $levels", levels.leftDb > levels.rightDb && levels.rightDb > -40f)
-                assertTrue(frame.waveform.isNotEmpty())
+                assertTrue(frame.waveform.peaks.isNotEmpty())
 
                 scenario.onActivity { modes.switchTo(ModeRegistry.HOME) }
                 await("the capture to stop") { true.takeIf { !MonitorMeterDisplay.isCapturing } }

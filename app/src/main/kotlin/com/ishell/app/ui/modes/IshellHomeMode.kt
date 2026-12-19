@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,8 +54,9 @@ private val CAVA_MIN_HEIGHT = 120.dp
 /**
  * Mode `1` — `ishell` home (docs/design.md §6.1), state 1.0: no identity
  * header (that's the 1.5 `profile` state). Panes, top to bottom: now
- * playing, [cava | up next], lyrics (`01b-status-paused.png`; it shares
- * its row with `monitor` once mode 7 exists).
+ * playing, [cava | up next], [lyrics (`01b-status-paused.png`) | monitor].
+ * [monitorPane] comes from outside because it observes its own samplers:
+ * their 1 Hz updates then recompose that pane alone.
  *
  * Panes are sized to their *content*, not stretched to fill the mode area
  * (visual review item 3): `cava` gets a fixed quarter of the available
@@ -69,6 +72,7 @@ fun IshellHomeMode(
     onOpenPlayer: () -> Unit,
     libraryHasTracks: Boolean,
     onOpenLibrary: () -> Unit,
+    monitorPane: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     vizStyle: VizStyle = VizStyle.Bars,
     onZoomViz: () -> Unit = {},
@@ -121,18 +125,27 @@ fun IshellHomeMode(
                 }
             }
 
-            Pane(
-                label = "lyrics",
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLyrics),
-                contentDescription = "lyrics, letra da faixa, toque para abrir o modo lyrics",
-                onOpenMode = onOpenLyrics,
-                openModeDescription = "abrir modo lyrics",
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LyricsPreview(uiState, lyrics, lyricsStyle)
+                Pane(
+                    label = "lyrics",
+                    modifier = Modifier.weight(LYRICS_WEIGHT).fillMaxHeight().clickable(onClick = onOpenLyrics),
+                    contentDescription = "lyrics, letra da faixa, toque para abrir o modo lyrics",
+                    onOpenMode = onOpenLyrics,
+                    openModeDescription = "abrir modo lyrics",
+                ) {
+                    LyricsPreview(uiState, lyrics, lyricsStyle)
+                }
+                monitorPane(Modifier.weight(1f - LYRICS_WEIGHT).fillMaxHeight())
             }
         }
     }
 }
+
+/** `lyrics` is narrower than `monitor`, as on the board (300 : 428). */
+private const val LYRICS_WEIGHT = 0.41f
 
 /** Lines shown by the home's `lyrics` pane: one sung, the current one, two next (01b). */
 private const val LYRICS_PREVIEW_LINES = 4
