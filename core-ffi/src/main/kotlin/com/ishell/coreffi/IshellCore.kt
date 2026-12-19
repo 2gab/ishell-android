@@ -267,6 +267,7 @@ object IshellCore {
         data object UnknownRecording : PlaylistError("unknown recording")
         data object DuplicateName : PlaylistError("a playlist with that name already exists")
         data object PlaylistCheckedOut : PlaylistError("playlist is checked out; use worktreeInsert and commit instead")
+        data object InvalidRange : PlaylistError("time range starts after it ends")
     }
 
     /**
@@ -657,5 +658,6 @@ object IshellCore {
         is PlaylistException.UnknownRecording -> PlaylistError.UnknownRecording
         is PlaylistException.DuplicateName -> PlaylistError.DuplicateName
         is PlaylistException.PlaylistCheckedOut -> PlaylistError.PlaylistCheckedOut
+        is PlaylistException.InvalidRange -> PlaylistError.InvalidRange
     }
 }
