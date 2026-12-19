@@ -25,6 +25,7 @@ class StatsViewModel(application: Application, savedStateHandle: SavedStateHandl
 
     private val controller = StatsController(
         stats = { app.listeningStats() },
+        playlists = { app.playlistStats() },
         historyChanges = app.playHistory.changes,
         historyEnabled = { app.configStore.current.history },
         scope = viewModelScope,
@@ -41,6 +42,7 @@ class StatsViewModel(application: Application, savedStateHandle: SavedStateHandl
 
     fun enter() = controller.enter()
     fun leave() = controller.leave()
+    fun playlistsChanged() = controller.playlistsChanged()
     fun skipEntryEcho() = controller.skipEntryEcho()
     fun setPeriod(period: StatsPeriod) = controller.setPeriod(period)
     fun setTopKind(kind: StatsTopKind) = controller.setTopKind(kind)

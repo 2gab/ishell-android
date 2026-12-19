@@ -210,6 +210,7 @@ fun IshellApp(
         }
         LaunchedEffect(worktree) {
             playlistViewModel.onWorktreeChanged(worktree)
+            statsViewModel.playlistsChanged()
         }
         LaunchedEffect(readOnlyCommitLabel) {
             playlistViewModel.onReadOnlyCommitChanged(readOnlyCommitLabel)

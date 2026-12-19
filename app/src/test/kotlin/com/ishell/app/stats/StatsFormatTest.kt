@@ -2,6 +2,7 @@
 
 package com.ishell.app.stats
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -60,4 +61,30 @@ class StatsFormatTest {
     }
 
     private val ptBr = Locale.forLanguageTag("pt-BR")
+
+    @Test
+    fun `the daily average is rounded, and never 0 when there were plays`() {
+        assertEquals("19/d", StatsFormat.perDay(18.7))
+        assertEquals("1/d", StatsFormat.perDay(0.5))
+        assertEquals("<1/d", StatsFormat.perDay(0.2))
+        assertEquals("0/d", StatsFormat.perDay(0.0))
+    }
+
+    @Test
+    fun `what each period is compared with`() {
+        val today = LocalDate.of(2026, 12, 14)
+        assertEquals(
+            listOf("vs 7d antes", "vs 30d antes", "vs 2025"),
+            listOf(StatsPeriod.Week, StatsPeriod.Month, StatsPeriod.Year).map { StatsFormat.versusLabel(it, today) },
+        )
+    }
+
+    @Test
+    fun `weekdays and legend follow the locale`() {
+        val days = listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY)
+        assertEquals(listOf("seg", "qua", "sex"), days.map { StatsFormat.weekdayLabel(it, ptBr) })
+        assertEquals(listOf("mon", "wed", "fri"), days.map { StatsFormat.weekdayLabel(it, Locale.US) })
+        assertEquals("menos" to "mais", StatsFormat.legend(ptBr))
+        assertEquals("less" to "more", StatsFormat.legend(Locale.US))
+    }
 }

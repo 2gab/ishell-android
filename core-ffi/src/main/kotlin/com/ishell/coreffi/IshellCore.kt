@@ -303,12 +303,24 @@ object IshellCore {
     }
 
     /**
+     * What happened to every playlist in a range. [commits] includes [merges];
+     * [branches] are playlists created, deleted ones too; [added]/[removed]
+     * are tracks.
+     */
+    data class PlaylistActivity(val commits: Int, val merges: Int, val branches: Int, val added: Int, val removed: Int)
+
+    /** [PlaylistStore]'s read-only query for the stats mode (docs/design.md §6.8), split like [ListeningStatsApi]. */
+    interface PlaylistStatsApi {
+        suspend fun playlistActivity(range: TimeRange): PlaylistActivity
+    }
+
+    /**
      * Suspending facade over the generated `PlaylistStoreHandle` — same
      * shape/reasoning as [Library]: every method hops to [Dispatchers.IO]
      * and generated types never escape this class's boundary. Obtained via
      * [Library.openPlaylistStore], sharing that library's connection.
      */
-    class PlaylistStore internal constructor(private val inner: uniffi.ishell_core_ffi.PlaylistStoreHandle) : PlaylistStoreApi {
+    class PlaylistStore internal constructor(private val inner: uniffi.ishell_core_ffi.PlaylistStoreHandle) : PlaylistStoreApi, PlaylistStatsApi {
 
         override suspend fun worktree(): Worktree = io { inner.worktree().toPublic() }
 
@@ -342,6 +354,12 @@ object IshellCore {
         override suspend fun log(playlistId: String): List<CommitRow> = io { inner.log(playlistId).map { it.toPublic() } }
 
         override suspend fun diff(a: PlaylistRef, b: PlaylistRef): Diff = io { inner.diff(a.toUniffi(), b.toUniffi()).toPublic() }
+
+        override suspend fun playlistActivity(range: TimeRange): PlaylistActivity = io {
+            inner.playlistActivity(range.toUniffi()).let {
+                PlaylistActivity(it.commits.toInt(), it.merges.toInt(), it.branches.toInt(), it.added.toInt(), it.removed.toInt())
+            }
+        }
 
         private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
             try {
@@ -430,6 +448,9 @@ object IshellCore {
         val available: Boolean,
     )
 
+    /** A track the user skipped at least twice before it counted as a play. [recordingId] is `null` once the file left the library. */
+    data class RecordingSkips(val recordingId: String?, val title: String, val artist: String, val skips: Int)
+
     /**
      * The history's read-only queries for the stats mode (docs/design.md §6.8),
      * split from [ListeningHistoryApi] so the stats code can be faked on the JVM
@@ -445,6 +466,9 @@ object IshellCore {
         suspend fun topArtists(range: TimeRange, limit: Int): List<ArtistPlays>
         suspend fun topAlbums(range: TimeRange, limit: Int): List<AlbumPlays>
         suspend fun topRecordings(range: TimeRange, limit: Int): List<RecordingPlays>
+
+        /** Most skips first; only [EndReason.Skipped] plays that don't count, of tracks of 30 s or more. */
+        suspend fun mostSkipped(range: TimeRange, limit: Int): List<RecordingSkips>
     }
 
     /** Suspending facade over the generated `ListeningHistoryHandle` — same shape as [PlaylistStore]. Obtained via [Library.openListeningHistory]. */
@@ -486,6 +510,10 @@ object IshellCore {
             inner.topRecordings(range.toUniffi(), limit.toUInt()).map {
                 RecordingPlays(it.recordingId, it.title, it.artist, it.album, it.playCount.toInt(), it.listeningMs, it.available)
             }
+        }
+
+        override suspend fun mostSkipped(range: TimeRange, limit: Int): List<RecordingSkips> = io {
+            inner.mostSkipped(range.toUniffi(), limit.toUInt()).map { RecordingSkips(it.recordingId, it.title, it.artist, it.skips.toInt()) }
         }
 
         private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {

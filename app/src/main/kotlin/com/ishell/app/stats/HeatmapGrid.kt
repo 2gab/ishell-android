@@ -43,9 +43,8 @@ class HeatmapGrid(val today: LocalDate, val weeks: Int, val firstDayOfWeek: DayO
     }
 
     /**
-     * The axis' month labels as `column to month (1–12)`: every other month,
-     * counted back from [today]'s (as on the board: `jun aug oct dec`), each at
-     * the column holding its 1st day — the leftmost month at column 0 when it
+     * The axis' month labels as `column to month (1–12)`, each at the column
+     * holding its 1st day — the leftmost month at column 0 when it
      * began before the grid. A label closer than [minGapColumns] to the
      * previous one is dropped, so two labels never collide.
      */
@@ -53,11 +52,8 @@ class HeatmapGrid(val today: LocalDate, val weeks: Int, val firstDayOfWeek: DayO
         val labels = mutableListOf<Pair<Int, Int>>()
         var month = firstDay.withDayOfMonth(1)
         while (!month.isAfter(today)) {
-            val monthsBack = ChronoUnit.MONTHS.between(month, today.withDayOfMonth(1))
-            if (monthsBack % 2 == 0L) {
-                val column = if (month.isBefore(firstDay)) 0 else columnOf(month)
-                if (column != null) labels += column to month.monthValue
-            }
+            val column = if (month.isBefore(firstDay)) 0 else columnOf(month)
+            if (column != null) labels += column to month.monthValue
             month = month.plusMonths(1)
         }
         // Later labels win: the current month's is never the one dropped.
@@ -68,6 +64,9 @@ class HeatmapGrid(val today: LocalDate, val weeks: Int, val firstDayOfWeek: DayO
         }
         return kept.toList()
     }
+
+    /** The weekdays named beside the grid, GitHub style: rows 2, 4 and 6 (as `row index to day`). */
+    fun weekdayRows(): List<Pair<Int, DayOfWeek>> = listOf(1, 3, 5).map { it to firstDayOfWeek.plus(it.toLong()) }
 
     companion object {
         const val PORTRAIT_WEEKS = 26

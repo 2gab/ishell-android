@@ -63,11 +63,12 @@ class StatsInstrumentedTest {
     }
 
     /** The app's wiring of mode 8, minus Compose: the router switches modes, entering 8 starts the controller. */
-    private class Mode8(history: IshellCore.ListeningStatsApi, now: Long, offset: Int, val scope: CoroutineScope) {
+    private class Mode8(history: IshellCore.ListeningStatsApi, playlists: IshellCore.PlaylistStatsApi, now: Long, offset: Int, val scope: CoroutineScope) {
         var mode = ModeRegistry.HOME
         val echoes: MutableList<Echo> = Collections.synchronizedList(mutableListOf())
         val controller = StatsController(
             stats = { history },
+            playlists = { playlists },
             historyChanges = MutableStateFlow(0L),
             historyEnabled = { true },
             scope = scope,
@@ -148,7 +149,7 @@ class StatsInstrumentedTest {
                 library.finishScan(scan)
             }
 
-            val mode8 = Mode8(history, now, offset, scope)
+            val mode8 = Mode8(history, library.openPlaylistStore(), now, offset, scope)
 
             // Tapping the 8 runs `:8`: mode 8 opens on the session's period (the year) and echoes today.
             assertEquals(": 8", mode8.router.switchToMode(ModeRegistry.STATS).commandText)
@@ -205,7 +206,7 @@ class StatsInstrumentedTest {
         val library = IshellCore.openLibrary(dbFile.absolutePath)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val mode8 = Mode8(library.openListeningHistory(), now, offset, scope)
+            val mode8 = Mode8(library.openListeningHistory(), library.openPlaylistStore(), now, offset, scope)
             assertEquals(": stats", mode8.router.dispatch(":stats").commandText)
             val snapshot = mode8.awaitSnapshot(StatsPeriod.Year)
             assertEquals(": toque play — o histórico começa aqui", mode8.awaitEcho().commandText)
@@ -213,8 +214,65 @@ class StatsInstrumentedTest {
             assertEquals(24, snapshot.hours.size)
             assertTrue(snapshot.days.isEmpty())
             assertTrue(snapshot.top.values.all { it.isEmpty() })
+            assertTrue(snapshot.skipped.isEmpty())
+            assertEquals(IshellCore.PlaylistActivity(0, 0, 0, 0, 0), snapshot.git)
+            assertNull(snapshot.versus)
             assertEquals("0m", StatsFormat.totalTime(snapshot.summary.listeningMs))
             assertEquals("0d · best 0", StatsFormat.streak(snapshot.streak.current, snapshot.streak.best))
+        } finally {
+            scope.cancel()
+            dbFile.delete()
+        }
+    }
+
+    @Test
+    fun git_and_most_skipped_follow_the_period() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbFile = File(context.cacheDir, "stats-git-test-${System.nanoTime()}.sqlite3")
+        val library = IshellCore.openLibrary(dbFile.absolutePath)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            library.beginScan(IshellCore.SourceDescriptor(IshellCore.SourceKind.MediaStore, "external")).let { scan ->
+                library.upsertBatch(
+                    scan,
+                    listOf("Ruído Branco", "Intro Longa", "Remix Ruim").map { track("content://fixture/$it", it, "Fita Cassete", "Lado B", 200_000) },
+                )
+                library.finishScan(scan)
+            }
+            val ids = library.tracks("Fita Cassete", "Lado B").associate { it.title to it.id }
+
+            // One playlist, then 3 tracks added and 1 removed: the core dates these commits itself, now.
+            val playlists = library.openPlaylistStore()
+            val mix = playlists.createPlaylist("mix", IshellCore.PlaylistSource.Empty)
+            playlists.checkout(mix.id, force = false)
+            playlists.worktreeInsert(null, ids.values.toList())
+            playlists.commit("")
+            playlists.worktreeRemove(playlists.worktree().items.first().itemId)
+            playlists.commit("")
+
+            // So mode 8 is opened ten days later: the playlists are out of its week, inside its month.
+            val day = 86_400_000L
+            val later = System.currentTimeMillis() + 10 * day
+            val history = library.openListeningHistory()
+            suspend fun end(title: String, startedAt: Long, reason: IshellCore.EndReason) {
+                history.recordPlay(IshellCore.PlayRecord(ids.getValue(title), startedAt, startedAt + 9_000, 9_000, 200_000, reason, null))
+            }
+            repeat(3) { end("Ruído Branco", later - (it + 1) * day, IshellCore.EndReason.Skipped) }
+            repeat(2) { end("Intro Longa", later - (it + 20) * day, IshellCore.EndReason.Skipped) }
+            repeat(5) { end("Remix Ruim", later - (it + 1) * day, IshellCore.EndReason.Stopped) }
+
+            val mode8 = Mode8(history, playlists, later, offset, scope)
+            mode8.router.dispatch(":stats week")
+            val week = mode8.awaitSnapshot(StatsPeriod.Week)
+            assertEquals(IshellCore.PlaylistActivity(0, 0, 0, 0, 0), week.git)
+            assertEquals(listOf("Ruído Branco" to 3), week.skipped.map { it.label to it.skips })
+            assertEquals(LibraryTarget.Track(ids.getValue("Ruído Branco")), week.skipped.single().target)
+
+            mode8.router.statsPeriod(StatsPeriod.Month)
+            val month = mode8.awaitSnapshot(StatsPeriod.Month)
+            assertEquals(IshellCore.PlaylistActivity(commits = 3, merges = 0, branches = 1, added = 3, removed = 1), month.git)
+            // "Remix Ruim" was only ever stopped, never skipped.
+            assertEquals(listOf("Ruído Branco" to 3, "Intro Longa" to 2), month.skipped.map { it.label to it.skips })
         } finally {
             scope.cancel()
             dbFile.delete()
