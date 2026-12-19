@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.monitor.DotGrid
+import com.ishell.app.stats.StatsMath
 import com.ishell.app.ui.theme.IshellTheme
 
 /**
@@ -84,6 +85,37 @@ fun DotSparkline(values: List<Double>, color: Color, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * One cell per entry of [heights], spread over the width [modifier] gives it
+ * and lit from the bottom up; an entry of 0 shows its lowest dots in [emptyColor].
+ */
+@Composable
+fun DotColumns(heights: List<Int>, color: Color, modifier: Modifier = Modifier, emptyColor: Color = Color.Transparent) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    Canvas(modifier.height(DotCell.HEIGHT)) {
+        if (heights.isEmpty()) return@Canvas
+        with(DotCell) {
+            val stretch = size.width / (WIDTH.toPx() * heights.size)
+            fun draw(cells: List<IndexedValue<Int>>, spanColor: Color) {
+                val points = FloatArray(cells.sumOf { it.value } * DotGrid.COLUMNS * 2)
+                var n = 0
+                for ((index, height) in cells) {
+                    for (column in index * DotGrid.COLUMNS until (index + 1) * DotGrid.COLUMNS) {
+                        for (row in DotGrid.ROWS - height until DotGrid.ROWS) {
+                            points[n++] = dotX(column) * stretch
+                            points[n++] = dotY(row)
+                        }
+                    }
+                }
+                drawDots(points, n, spanColor, paint)
+            }
+            val (empty, lit) = heights.withIndex().partition { it.value == 0 }
+            if (emptyColor != Color.Transparent) draw(empty.map { IndexedValue(it.index, 1) }, emptyColor)
+            draw(lit, color)
+        }
+    }
+}
+
 /** [cells] full cells of dots, the first [lit] in [color] and the others in [offColor]. */
 @Composable
 fun DotBar(lit: Int, cells: Int, color: Color, offColor: Color, modifier: Modifier = Modifier) {
@@ -129,6 +161,20 @@ fun BlockRow(lit: Int, cells: Int, color: Color, modifier: Modifier = Modifier) 
                 size = Size(BLOCK_SIZE.toPx(), size.height),
             )
         }
+    }
+}
+
+/** As many `■` as fit in the width [modifier] gives it, lit for [value] out of [max] ([StatsMath.blocks]). */
+@Composable
+fun BlockMeterBar(value: Int, max: Int, color: Color, modifier: Modifier = Modifier) {
+    val off = IshellTheme.tokens.surface
+    Canvas(modifier.height(BLOCK_SIZE)) {
+        val block = BLOCK_SIZE.toPx()
+        val cells = ((size.width - block) / BLOCK_PITCH.toPx()).toInt() + 1
+        // Whatever is left over widens the gaps, so the meter ends exactly at its edge.
+        val pitch = if (cells > 1) (size.width - block) / (cells - 1) else 0f
+        val lit = StatsMath.blocks(value, max, cells)
+        repeat(cells) { index -> drawRect(if (index < lit) color else off, topLeft = Offset(index * pitch, 0f), size = Size(block, block)) }
     }
 }
 
