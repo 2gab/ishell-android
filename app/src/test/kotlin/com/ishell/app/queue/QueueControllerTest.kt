@@ -256,11 +256,11 @@ class QueueControllerTest {
         val controller = QueueController(FakeStore(), ::fakeTrack, player)
 
         controller.playFromLibrary(listOf(fakeTrack("a"), fakeTrack("b"), fakeTrack("c")), startIndex = 1)
-        assertEquals(listOf(false, true, false), player.items.map { it.picked })
+        assertEquals(listOf(false, true, false), player.items.map { it.pickId != null })
 
         // The same queue restored later wasn't picked by anyone.
         controller.restore()
-        assertTrue(player.items.none { it.picked })
+        assertTrue(player.items.all { it.pickId == null })
     }
 
     @Test

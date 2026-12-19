@@ -32,10 +32,10 @@ data class TrackedPlay(
  * The queue item [PlayTracker] is following. [itemKey] identifies the
  * *queue entry* (the worktree `item_id`, unique even for a track queued
  * twice); [recordingId] is `null` for anything the core's library doesn't
- * know, which is never recorded. [picked]: the user chose this very track,
- * replacing the queue with it (see [PlayEndings]).
+ * know, which is never recorded. [pickId]: set when the user chose this very
+ * track, replacing the queue with it; every choice has its own (see [PlayEndings]).
  */
-data class TrackedItem(val itemKey: String, val recordingId: String?, val fallbackDurationMs: Long? = null, val picked: Boolean = false)
+data class TrackedItem(val itemKey: String, val recordingId: String?, val fallbackDurationMs: Long? = null, val pickId: Long? = null)
 
 /** Two clocks: wall time for `started_at`/`ended_at`, a monotonic one for measuring how long audio actually played. */
 interface PlayClock {

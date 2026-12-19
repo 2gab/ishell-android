@@ -50,8 +50,8 @@ data class QueueMediaItem(
     val recordingId: String? = null,
     /** The library's duration, the play tracker's fallback until the player knows the real one. */
     val durationMs: Long? = null,
-    /** The track the user tapped, on a queue it replaced ([QueueController.playFromLibrary]): what it cuts off was skipped (docs/design.md §6.8). */
-    val picked: Boolean = false,
+    /** On the track the user tapped, on a queue it replaced ([QueueController.playFromLibrary]), unique to that tap: what it cuts off was skipped (docs/design.md §6.8). */
+    val pickId: Long? = null,
 )
 
 /**
@@ -636,7 +636,7 @@ class QueueController(
         preservePositionMs: Long = 0L,
         pickedItemId: String? = null,
     ) {
-        val items = resolveMediaItems(worktree).map { if (it.itemId == pickedItemId) it.copy(picked = true) else it }
+        val items = resolveMediaItems(worktree).map { if (it.itemId == pickedItemId) it.copy(pickId = System.nanoTime()) else it }
         val startIndex = items.indexOfFirst { it.itemId == preserveCurrentItemId }.let { if (it >= 0) it else 0 }
         queuePlayer.setMediaItems(items, startIndex, preservePositionMs)
         queuePlayer.prepare()

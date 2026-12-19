@@ -583,7 +583,7 @@ private fun QueueMediaItem.toMediaItem(): MediaItem = MediaItem.Builder()
                 Bundle().apply {
                     recordingId?.let { putString(PlayItemExtras.RECORDING_ID, it) }
                     durationMs?.let { putLong(PlayItemExtras.DURATION_MS, it) }
-                    if (picked) putBoolean(PlayItemExtras.PICKED, true)
+                    pickId?.let { putLong(PlayItemExtras.PICK_ID, it) }
                 },
             )
             .build(),

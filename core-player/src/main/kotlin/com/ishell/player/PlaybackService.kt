@@ -244,8 +244,8 @@ object PlayItemExtras {
     const val RECORDING_ID = "com.ishell.recording_id"
     const val DURATION_MS = "com.ishell.duration_ms"
 
-    /** On the one track the user chose when it replaced the queue; tells choosing a track from checking out a playlist. */
-    const val PICKED = "com.ishell.picked"
+    /** On the one track the user chose when it replaced the queue, different for every choice; tells choosing a track from checking out a playlist. */
+    const val PICK_ID = "com.ishell.pick_id"
 }
 
 private fun MediaItem.toTrackedItem(): TrackedItem {
@@ -254,6 +254,6 @@ private fun MediaItem.toTrackedItem(): TrackedItem {
         itemKey = mediaId,
         recordingId = extras?.getString(PlayItemExtras.RECORDING_ID)?.takeIf { it.isNotBlank() },
         fallbackDurationMs = extras?.getLong(PlayItemExtras.DURATION_MS, 0L)?.takeIf { it > 0 },
-        picked = extras?.getBoolean(PlayItemExtras.PICKED, false) == true,
+        pickId = extras?.getLong(PlayItemExtras.PICK_ID, 0L)?.takeIf { it != 0L },
     )
 }

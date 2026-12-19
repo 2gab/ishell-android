@@ -14,15 +14,16 @@ enum class ItemTransition { Auto, Repeat, Seek, QueueChanged }
  */
 class PlayEndings {
     private var current: TrackedItem? = null
-    private var lastPickedKey: String? = null
+    private var lastPickId: Long? = null
 
     /** The player is now on [next]; `null` when it's still the same queue entry, so the play goes on. */
     fun onTransition(next: TrackedItem?, transition: ItemTransition): PlayEndReason? {
         val previous = current
         if (transition == ItemTransition.QueueChanged && next != null && next.itemKey == previous?.itemKey) return null
-        // The mark stays on the entry while it's in the queue: it only means a pick the first time.
-        val justPicked = next != null && next.picked && next.itemKey != lastPickedKey
-        if (justPicked) lastPickedKey = next.itemKey
+        // The id stays on the entry while it's in the queue: it only means a pick the first time. The entry's
+        // key can't tell: the core keeps it when the same track is picked again from the same album.
+        val justPicked = next?.pickId != null && next.pickId != lastPickId
+        if (justPicked) lastPickId = next.pickId
         current = next
         return when (transition) {
             ItemTransition.Auto, ItemTransition.Repeat -> PlayEndReason.Completed

@@ -10,7 +10,7 @@ class PlayEndingsTest {
 
     private val endings = PlayEndings()
 
-    private fun item(key: String, recording: String = "rec-$key", picked: Boolean = false) = TrackedItem(key, recording, picked = picked)
+    private fun item(key: String, recording: String = "rec-$key", pick: Long? = null) = TrackedItem(key, recording, pickId = pick)
 
     @Test
     fun `next, previous and a tap on the queue are skips`() {
@@ -21,29 +21,36 @@ class PlayEndingsTest {
 
     @Test
     fun `choosing another track in the library is a skip`() {
-        endings.onTransition(item("a", picked = true), ItemTransition.QueueChanged)
-        assertEquals(PlayEndReason.Skipped, endings.onTransition(item("b", picked = true), ItemTransition.QueueChanged))
+        endings.onTransition(item("a", pick = 1), ItemTransition.QueueChanged)
+        assertEquals(PlayEndReason.Skipped, endings.onTransition(item("b", pick = 2), ItemTransition.QueueChanged))
+    }
+
+    @Test
+    fun `going back to a track picked before is a new pick, though its queue entry is the same`() {
+        endings.onTransition(item("a", pick = 1), ItemTransition.QueueChanged)
+        endings.onTransition(item("b"), ItemTransition.Auto)
+        assertEquals(PlayEndReason.Skipped, endings.onTransition(item("a", pick = 2), ItemTransition.QueueChanged))
     }
 
     @Test
     fun `choosing the track that is already playing is not`() {
         endings.onTransition(item("a", recording = "rec"), ItemTransition.QueueChanged)
-        assertEquals(PlayEndReason.Stopped, endings.onTransition(item("a2", recording = "rec", picked = true), ItemTransition.QueueChanged))
+        assertEquals(PlayEndReason.Stopped, endings.onTransition(item("a2", recording = "rec", pick = 1), ItemTransition.QueueChanged))
     }
 
     @Test
     fun `the track removed, another playlist or an emptied queue stop it`() {
-        endings.onTransition(item("a", picked = true), ItemTransition.QueueChanged)
+        endings.onTransition(item("a", pick = 1), ItemTransition.QueueChanged)
         assertEquals(PlayEndReason.Stopped, endings.onTransition(item("b"), ItemTransition.QueueChanged))
         assertEquals(PlayEndReason.Stopped, endings.onTransition(null, ItemTransition.QueueChanged))
     }
 
     @Test
     fun `falling back on an entry picked earlier is not a new pick`() {
-        endings.onTransition(item("a", picked = true), ItemTransition.QueueChanged)
+        endings.onTransition(item("a", pick = 1), ItemTransition.QueueChanged)
         endings.onTransition(item("b"), ItemTransition.Auto)
         // "b" is removed and the player lands on "a" again.
-        assertEquals(PlayEndReason.Stopped, endings.onTransition(item("a", picked = true), ItemTransition.QueueChanged))
+        assertEquals(PlayEndReason.Stopped, endings.onTransition(item("a", pick = 1), ItemTransition.QueueChanged))
     }
 
     @Test
