@@ -67,6 +67,7 @@ import com.ishell.app.monitor.MonitorViewModel
 import com.ishell.app.queue.AddToResolution
 import com.ishell.app.queue.AddToResolver
 import com.ishell.app.stats.LibraryTarget
+import com.ishell.app.stats.StatsClock
 import com.ishell.app.stats.StatsViewModel
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
@@ -80,6 +81,7 @@ import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.rememberTriadState
+import com.ishell.app.ui.modes.AboutInfo
 import com.ishell.app.ui.modes.ConfigChoicePicker
 import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigHistoryClearPicker
@@ -153,6 +155,9 @@ fun IshellApp(
             if (mode == ModeRegistry.HOME) {
                 value = RecentPlays.last(app.listeningHistory(), System.currentTimeMillis(), HomeQueue.PAST, uiState.currentRecordingId)
             }
+        }
+        val allTimePlays by produceState<Int?>(null, historyChanges, mode == ModeRegistry.CONFIG) {
+            if (mode == ModeRegistry.CONFIG) value = app.listeningStats().summary(StatsClock.ALL_TIME).playCount
         }
         val triadState = rememberTriadState()
         val scope = rememberCoroutineScope()
@@ -530,7 +535,16 @@ fun IshellApp(
                                 config = config,
                                 saveState = saveState,
                                 filePath = "${context.filesDir.name}/${ConfigStore.FILE_NAME}",
-                                aboutLine = "ishell ${BuildConfig.VERSION_NAME} · core ${BuildConfig.CORE_COMMIT}",
+                                about = AboutInfo(
+                                    version = BuildConfig.VERSION_NAME,
+                                    core = BuildConfig.CORE_COMMIT,
+                                    androidRelease = Build.VERSION.RELEASE,
+                                    theme = config.theme.token,
+                                    tracks = libraryUiState.artists.sumOf { it.trackCount },
+                                    plays = allTimePlays,
+                                ),
+                                aboutRequested = aboutRequested,
+                                onAboutShown = { aboutRequested = false },
                                 onOpenChoice = { option ->
                                     // theme/viz have their own `:theme`/`:viz`, echoed like typing them (c2/c3).
                                     if (option.key == ConfigOptions.theme.key || option.key == ConfigOptions.viz.key) {

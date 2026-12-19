@@ -3,9 +3,11 @@
 package com.ishell.app.ui.ascii
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +77,10 @@ fun AsciiLogoText(size: AsciiLogoSize, width: Dp, modifier: Modifier = Modifier)
         text = text,
         softWrap = false,
         style = style,
-        modifier = modifier.size(width, cell * CELL_ASPECT * logo.lines.size).clearAndSetSemantics {},
+        modifier = modifier
+            .size(width, cell * CELL_ASPECT * logo.lines.size)
+            // Line heights round to whole pixels: measured in exactly this height, the last line could be dropped.
+            .wrapContentHeight(Alignment.Top, unbounded = true)
+            .clearAndSetSemantics {},
     )
 }

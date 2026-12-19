@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -70,9 +71,13 @@ import com.ishell.app.ui.components.ThemePaletteRow
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import kotlinx.coroutines.flow.first
 
 /** Keys are padded to this many columns so every `=` lines up (the font is monospaced), like a hand-aligned config.toml: the longest key plus one space. */
 private val KEY_COLUMNS = ConfigOptions.all.maxOf { it.key.length } + 1
+
+/** `[sobre]`'s place in the list, counting back from its end: only `✕ restaurar padrões` comes after it. */
+private const val ABOUT_FROM_END = 2
 
 /**
  * Mode `C` (config, docs/design.md §6.9, mockup `c1-config.png`): the
@@ -90,7 +95,10 @@ fun ConfigMode(
     config: IshellConfig,
     saveState: SaveState,
     filePath: String,
-    aboutLine: String,
+    about: AboutInfo,
+    /** `:about` (or a tap on the home's logo) asked for `[sobre]`: scrolls to it, then [onAboutShown]. */
+    aboutRequested: Boolean,
+    onAboutShown: () -> Unit,
     onOpenChoice: (ConfigOption.Choice<*>) -> Unit,
     onStep: (option: ConfigOption.Ranged, up: Boolean) -> Unit,
     onToggle: (option: ConfigOption.Toggle, on: Boolean) -> Unit,
@@ -101,6 +109,12 @@ fun ConfigMode(
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val listState = rememberLazyListState()
+    LaunchedEffect(aboutRequested) {
+        if (!aboutRequested) return@LaunchedEffect
+        val items = snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        listState.scrollToItem(items - ABOUT_FROM_END)
+        onAboutShown()
+    }
 
     Column(
         modifier = modifier.padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
@@ -140,13 +154,12 @@ fun ConfigMode(
                 item { ToggleRow(ConfigOptions.history, config, onToggle) }
                 item { DangerRow("✕ apagar histórico", onClickLabel = "apagar histórico", onClick = onRequestClearHistory) }
 
-                item { SectionHeader("sobre") }
+                // One item, label included, so `:about` can scroll to it ([ABOUT_FROM_END]).
                 item {
-                    BasicText(
-                        text = aboutLine,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = density.space(8.dp)),
-                        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-                    )
+                    Column {
+                        SectionHeader("sobre", hint = ":about")
+                        AboutPanel(about, Modifier.padding(start = 8.dp, top = density.space(4.dp), end = 8.dp, bottom = density.space(12.dp)))
+                    }
                 }
                 item { DangerRow("✕ restaurar padrões", onClickLabel = "restaurar padrões", onClick = onRequestReset) }
             }
@@ -212,11 +225,14 @@ private fun ConfigHeader(filePath: String, saveState: SaveState) {
 }
 
 @Composable
-private fun SectionHeader(name: String) {
+private fun SectionHeader(name: String, hint: String? = null) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     BasicText(
-        text = "[$name]",
+        text = buildAnnotatedString {
+            append("[$name]")
+            hint?.let { withStyle(SpanStyle(color = tokens.faint)) { append(" · $it") } }
+        },
         modifier = Modifier
             .padding(start = 8.dp, top = density.space(12.dp), bottom = density.space(4.dp))
             .semantics { heading() },
