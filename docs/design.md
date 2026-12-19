@@ -274,6 +274,9 @@ desde a 4d, volume do player (modo `config` ainda por vir):
 esmaecidas, mais um `‖` e todo o texto (tempo/volume) também em `faint`.
 Nada tocando: o `PlayingIndicator` simplesmente não aparece (nem barras
 nem `‖`) — só o resto da linha de status.
+O texto nunca quebra linha: se não couber ao lado dos números dos modos
+(tela de 360dp, por exemplo), sai primeiro o volume, depois o título
+encurta e some; o tempo fica sempre.
 
 ## 6. Modos
 
