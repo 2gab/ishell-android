@@ -22,8 +22,8 @@ versão para a próxima — não uma data-limite.
 | H1 — histórico de escuta no `ishell-core` (gravação bruta, regra `counts_as_play`, consultas de stats) | feito |
 | H2 — histórico no app: `PlayTracker` no serviço de reprodução, plays no preview da library e no player, `[history]` no modo `C` | feito |
 | `lyrics` (modo `6`): letras locais (`.lrc` ao lado do áudio, `SYLT`/`USLT`/Vorbis/MP4 embutidas), offset por gravação, estilos `cursor`/`typewriter` ([docs/design.md, seção 6.6](./design.md#66-lyrics)); a busca online (LRCLIB) ficou para a 1.1 | feito |
-| `stats` (modo `8`), sobre o histórico | próximo |
-| `monitor` (modo `7`) | depois |
+| `stats` (modo `8`), sobre o histórico: período, mapa de calor, totais, top, por hora ([docs/design.md, seção 6.8](./design.md#68-stats)) | feito |
+| `monitor` (modo `7`) | próximo |
 | Polimento | depois |
 | Release 1.0 | depois |
 

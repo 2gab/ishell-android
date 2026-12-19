@@ -44,6 +44,11 @@ fun Pane(
     zoomDescription: String = "zoom no painel $label",
     /** Extra content on the label's own line, e.g. `[3] playlists`'s `[+ nova]` button (docs/design.md §6.3 review item 6) — placed before the open/zoom glyphs, never on its own row. */
     cornerContent: (@Composable () -> Unit)? = null,
+    /** The focused pane's 2dp `accent` border (as mode C's list, or `08-stats.png`'s heatmap) instead of the 1px `border`. */
+    accentBorder: Boolean = false,
+    /** Makes the label itself a button (mode 8's `top artists` → `top albums`); [labelClickDescription] is what TalkBack reads. */
+    onLabelClick: (() -> Unit)? = null,
+    labelClickDescription: String = label,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val tokens = IshellTheme.tokens
@@ -53,7 +58,7 @@ fun Pane(
         modifier = modifier
             .semantics { this.contentDescription = contentDescription }
             .background(tokens.panel)
-            .border(1.dp, tokens.border),
+            .border(if (accentBorder) 2.dp else 1.dp, if (accentBorder) tokens.accent else tokens.border),
     ) {
         // Content lives in its own padded inner box so it never fights the
         // label for vertical space: the label is positioned independently,
@@ -84,11 +89,23 @@ fun Pane(
         // patch (it used to be `panelOpaque`) shows up as a lighter/darker box over the
         // translucent `panel` (`panes` < 100%) and over the wallpaper. Nothing needs hiding
         // there anyway -- the label sits inside the border, and the content starts below it.
+        // A clickable label's touch area stays on the label line (it never reaches into the
+        // content's first row, which has taps of its own).
+        val labelClick = onLabelClick?.let { onClick ->
+            Modifier
+                .clickable(onClick = onClick)
+                .semantics(mergeDescendants = true) {
+                    this.contentDescription = labelClickDescription
+                    role = androidx.compose.ui.semantics.Role.Button
+                }
+                .padding(end = 12.dp)
+        } ?: Modifier
         BasicText(
             text = label.lowercase(),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .absoluteOffset(x = 6.dp, y = 1.dp)
+                .then(labelClick)
                 .padding(horizontal = 4.dp),
             style = TextStyle(
                 color = tokens.dim,

@@ -3,6 +3,8 @@
 package com.ishell.app.command
 
 import com.ishell.app.modes.ModeRegistry
+import com.ishell.app.stats.StatsPeriod
+import com.ishell.app.stats.StatsTopKind
 
 /** One `:` command (docs/design.md §3), already parsed. */
 sealed interface Command {
@@ -85,6 +87,18 @@ sealed interface Command {
 
     /** `:dup <nome-novo>` — duplicates the checked-out (or named) playlist at its current head, without switching to the copy (docs/design.md §6.3). */
     data class DuplicatePlaylist(val newName: String) : Command
+
+    /**
+     * `:stats` opens mode `8` (docs/design.md §6.8); `:stats week|month|year|all`
+     * also picks the period, `:stats top artists|albums|tracks` what `top` ranks.
+     */
+    data class Stats(val period: StatsPeriod? = null, val topKind: StatsTopKind? = null) : Command
+
+    /**
+     * A known command with a bad argument, echoed vim-style as `"$error: $argument"`
+     * (`E474: Invalid argument: stats fortnight`, `E471: Argument required: stats top`).
+     */
+    data class BadArgument(val error: String, val argument: String) : Command
 }
 
 /** `up`/`down` — the only two directions `:mv` understands (docs/design.md §5.1). */
@@ -166,6 +180,7 @@ object CommandParser {
             "add-to" -> rest.ifBlank { null }?.let { Command.AddTo(it) }
             "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
             "history" -> if (rest == "clear") Command.ClearHistory else null
+            "stats" -> parseStats(rest)
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
             "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
             else -> null
@@ -187,6 +202,25 @@ object CommandParser {
         val value = digits.toLong()
         return Command.LyricsOffset(ms = if (sign == "-") -value else value, relative = sign.isNotEmpty())
     }
+
+    /** `:stats`, `:stats <period>`, `:stats top <kind>` (docs/design.md §6.8); anything else is `E474`/`E471`. */
+    private fun parseStats(rest: String): Command {
+        val words = rest.split(' ', '\t').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return Command.Stats()
+        val invalid = Command.BadArgument(INVALID_ARGUMENT, "stats ${words.joinToString(" ")}")
+        if (words.first() == "top") {
+            return when (words.size) {
+                1 -> Command.BadArgument(ARGUMENT_REQUIRED, "stats top")
+                2 -> StatsTopKind.fromToken(words[1])?.let { Command.Stats(topKind = it) } ?: invalid
+                else -> invalid
+            }
+        }
+        val period = StatsPeriod.fromToken(words.first())
+        return if (period != null && words.size == 1) Command.Stats(period = period) else invalid
+    }
+
+    private const val INVALID_ARGUMENT = "E474: Invalid argument"
+    private const val ARGUMENT_REQUIRED = "E471: Argument required"
 
     private fun parseVolume(rest: String): Command? =
         rest.toIntOrNull()?.takeIf { it in 0..100 }?.let { Command.SetVolume(it) }

@@ -35,6 +35,7 @@ import uniffi.ishell_core_ffi.ScannedTrack as UniffiScannedTrack
 import uniffi.ishell_core_ffi.SourceDescriptor as UniffiSourceDescriptor
 import uniffi.ishell_core_ffi.SourceKind as UniffiSourceKind
 import uniffi.ishell_core_ffi.SourceRow as UniffiSourceRow
+import uniffi.ishell_core_ffi.TimeRange as UniffiTimeRange
 import uniffi.ishell_core_ffi.TrackRow as UniffiTrackRow
 import uniffi.ishell_core_ffi.Worktree as UniffiWorktree
 
@@ -394,14 +395,97 @@ object IshellCore {
         suspend fun deleteAllHistory(): Int
     }
 
+    /** `[fromUnixMs, toUnixMs)` of a play's start, Unix ms UTC. */
+    data class TimeRange(val fromUnixMs: Long, val toUnixMs: Long)
+
+    /** Counted plays and raw listening time (every `playedMs`, skips included) for a range. */
+    data class ListeningSummary(val playCount: Int, val listeningMs: Long)
+
+    /** Runs of local days with a counted play: [current] ends today (or yesterday, if today has none yet). */
+    data class ListeningStreak(val current: Int, val best: Int)
+
+    /** One local day ([day] is `YYYY-MM-DD` in the requested offset) with at least one event. */
+    data class DayPlays(val day: String, val playCount: Int, val listeningMs: Long)
+
+    /** One local hour (0–23); a play belongs wholly to the hour it started in. */
+    data class HourPlays(val hour: Int, val playCount: Int, val listeningMs: Long)
+
+    data class ArtistPlays(val artist: String, val playCount: Int, val listeningMs: Long)
+
+    data class AlbumPlays(val album: String, val artist: String, val playCount: Int, val listeningMs: Long)
+
+    /**
+     * A recording's plays, by the history's own snapshot of its tags. [recordingId]
+     * is `null` once the file left the library (the plays stay); [available] is
+     * whether the recording can still be played.
+     */
+    data class RecordingPlays(
+        val recordingId: String?,
+        val title: String,
+        val artist: String,
+        val album: String?,
+        val playCount: Int,
+        val listeningMs: Long,
+        val available: Boolean,
+    )
+
+    /**
+     * The history's read-only queries for the stats mode (docs/design.md §6.8),
+     * split from [ListeningHistoryApi] so the stats code can be faked on the JVM
+     * without the recorder's fakes having to implement them. Times are always
+     * raw, counts follow [countsAsPlay]; `top*` leave out groups with no counted play.
+     */
+    interface ListeningStatsApi {
+        suspend fun summary(range: TimeRange): ListeningSummary
+        suspend fun newRecordings(range: TimeRange): Int
+        suspend fun listeningStreak(nowUnixMs: Long, utcOffsetMinutes: Int): ListeningStreak
+        suspend fun playsByDay(range: TimeRange, utcOffsetMinutes: Int): List<DayPlays>
+        suspend fun playsByHour(range: TimeRange, utcOffsetMinutes: Int): List<HourPlays>
+        suspend fun topArtists(range: TimeRange, limit: Int): List<ArtistPlays>
+        suspend fun topAlbums(range: TimeRange, limit: Int): List<AlbumPlays>
+        suspend fun topRecordings(range: TimeRange, limit: Int): List<RecordingPlays>
+    }
+
     /** Suspending facade over the generated `ListeningHistoryHandle` — same shape as [PlaylistStore]. Obtained via [Library.openListeningHistory]. */
-    class ListeningHistory internal constructor(private val inner: uniffi.ishell_core_ffi.ListeningHistoryHandle) : ListeningHistoryApi {
+    class ListeningHistory internal constructor(private val inner: uniffi.ishell_core_ffi.ListeningHistoryHandle) : ListeningHistoryApi, ListeningStatsApi {
 
         override suspend fun recordPlay(play: PlayRecord): String = io { inner.recordPlay(play.toUniffi()) }
 
         override suspend fun recordingStats(recordingId: String): RecordingStats = io { inner.recordingStats(recordingId).toPublic() }
 
         override suspend fun deleteAllHistory(): Int = io { inner.deleteAllHistory().toInt() }
+
+        override suspend fun summary(range: TimeRange): ListeningSummary = io {
+            inner.summary(range.toUniffi()).let { ListeningSummary(it.playCount.toInt(), it.listeningMs) }
+        }
+
+        override suspend fun newRecordings(range: TimeRange): Int = io { inner.newRecordings(range.toUniffi()).toInt() }
+
+        override suspend fun listeningStreak(nowUnixMs: Long, utcOffsetMinutes: Int): ListeningStreak = io {
+            inner.listeningStreak(nowUnixMs, utcOffsetMinutes).let { ListeningStreak(it.current.toInt(), it.best.toInt()) }
+        }
+
+        override suspend fun playsByDay(range: TimeRange, utcOffsetMinutes: Int): List<DayPlays> = io {
+            inner.playsByDay(range.toUniffi(), utcOffsetMinutes).map { DayPlays(it.day, it.playCount.toInt(), it.listeningMs) }
+        }
+
+        override suspend fun playsByHour(range: TimeRange, utcOffsetMinutes: Int): List<HourPlays> = io {
+            inner.playsByHour(range.toUniffi(), utcOffsetMinutes).map { HourPlays(it.hour.toInt(), it.playCount.toInt(), it.listeningMs) }
+        }
+
+        override suspend fun topArtists(range: TimeRange, limit: Int): List<ArtistPlays> = io {
+            inner.topArtists(range.toUniffi(), limit.toUInt()).map { ArtistPlays(it.artist, it.playCount.toInt(), it.listeningMs) }
+        }
+
+        override suspend fun topAlbums(range: TimeRange, limit: Int): List<AlbumPlays> = io {
+            inner.topAlbums(range.toUniffi(), limit.toUInt()).map { AlbumPlays(it.album, it.artist, it.playCount.toInt(), it.listeningMs) }
+        }
+
+        override suspend fun topRecordings(range: TimeRange, limit: Int): List<RecordingPlays> = io {
+            inner.topRecordings(range.toUniffi(), limit.toUInt()).map {
+                RecordingPlays(it.recordingId, it.title, it.artist, it.album, it.playCount.toInt(), it.listeningMs, it.available)
+            }
+        }
 
         private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
             try {
@@ -428,6 +512,8 @@ object IshellCore {
         endReason = endReason.toUniffi(),
         contextPlaylistId = contextPlaylistId,
     )
+
+    private fun TimeRange.toUniffi() = UniffiTimeRange(fromMs = fromUnixMs, toMs = toUnixMs)
 
     private fun UniffiRecordingStats.toPublic() = RecordingStats(playCount = playCount.toInt(), lastPlayedAtUnixMs = lastPlayedAt)
 

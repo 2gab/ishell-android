@@ -352,7 +352,8 @@ private fun TrackColumn(
     modifier: Modifier = Modifier,
 ) {
     Pane(label = "tracks", modifier = modifier, contentDescription = "faixas") {
-        val listState = rememberLazyListState()
+        // Opens on the selected track: a track opened from elsewhere (mode 8's `top`) is in view.
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = ((selectedIndex ?: 0) - 2).coerceAtLeast(0))
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(tracks.size, key = { tracks[it].id }) { index ->

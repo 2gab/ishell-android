@@ -144,16 +144,16 @@ class StatusLineNavTest {
 
     @Test
     fun `mode C is on the status line after the last mode but outside the swipe cycle`() {
-        assertEquals(listOf("1", "2", "3", "4", "6", "c"), ModeRegistry.statusLine.map { it.token })
+        assertEquals(listOf("1", "2", "3", "4", "6", "8", "c"), ModeRegistry.statusLine.map { it.token })
         assertEquals(4, StatusLineNav.nextMode(3))
-        assertEquals("swipe from 6 wraps to 1, never into C", 1, StatusLineNav.nextMode(6))
-        assertEquals(6, StatusLineNav.previousMode(1))
+        assertEquals("swipe from 8 wraps to 1, never into C", 1, StatusLineNav.nextMode(8))
+        assertEquals(8, StatusLineNav.previousMode(1))
     }
 
     @Test
     fun `swiping from mode C goes back into the implemented cycle at its ends`() {
         assertEquals(1, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = -200f, velocityX = 0f, density = 1f))
-        assertEquals(6, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = 200f, velocityX = 0f, density = 1f))
+        assertEquals(8, StatusLineNav.swipeTarget(ModeRegistry.CONFIG, dx = 200f, velocityX = 0f, density = 1f))
     }
 
     @Test
@@ -173,12 +173,20 @@ class StatusLineNavTest {
     }
 
     @Test
-    fun `lyrics (6) is in the swipe cycle, between library and the wrap to home`() {
+    fun `lyrics (6) is in the swipe cycle, between library and stats`() {
         val implemented = ModeRegistry.implemented.map { it.number }
-        assertEquals(listOf(1, 2, 3, 4, 6), implemented)
+        assertEquals(listOf(1, 2, 3, 4, 6, 8), implemented)
         assertEquals(6, StatusLineNav.nextMode(4))
-        assertEquals(1, StatusLineNav.nextMode(6))
-        assertEquals(6, StatusLineNav.previousMode(1))
-        assertEquals(listOf("1", "2", "3", "4", "6", "c"), ModeRegistry.statusLine.map { it.token })
+        assertEquals(8, StatusLineNav.nextMode(6))
+        assertEquals(6, StatusLineNav.previousMode(8))
+    }
+
+    @Test
+    fun `stats (8) sits between 6 and c, and swiping from it wraps to home`() {
+        assertEquals(listOf("1", "2", "3", "4", "6", "8", "c"), ModeRegistry.statusLine.map { it.token })
+        assertEquals(1, StatusLineNav.nextMode(8))
+        assertEquals(8, StatusLineNav.swipeTarget(6, dx = -200f, velocityX = 0f, density = 1f))
+        assertEquals(6, StatusLineNav.swipeTarget(8, dx = 200f, velocityX = 0f, density = 1f))
+        assertEquals("modo stats", CommandRouter(NoopActions(), ModeRegistry::exists, {}).switchToMode(8).announcement)
     }
 }

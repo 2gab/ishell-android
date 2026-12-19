@@ -62,6 +62,8 @@ import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.PlaylistViewModel
 import com.ishell.app.queue.AddToResolution
 import com.ishell.app.queue.AddToResolver
+import com.ishell.app.stats.LibraryTarget
+import com.ishell.app.stats.StatsViewModel
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerContext
@@ -83,6 +85,7 @@ import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.LyricsMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
+import com.ishell.app.ui.modes.StatsMode
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.components.ThemePaletteRow
 import com.ishell.app.ui.components.currentLyricsLine
@@ -107,6 +110,7 @@ fun IshellApp(
     libraryViewModel: LibraryViewModel = viewModel(),
     playlistViewModel: PlaylistViewModel = viewModel(),
     lyricsViewModel: LyricsViewModel = viewModel(),
+    statsViewModel: StatsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val configStore = remember(context) { (context.applicationContext as IshellApplication).configStore }
@@ -129,6 +133,7 @@ fun IshellApp(
         val readOnlyCommitLabel by playerViewModel.readOnlyCommitLabel.collectAsState()
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val lyricsState by lyricsViewModel.state.collectAsState()
+        val statsState by statsViewModel.state.collectAsState()
         val triadState = rememberTriadState()
         val scope = rememberCoroutineScope()
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -170,6 +175,13 @@ fun IshellApp(
         }
         LaunchedEffect(playlistViewModel) {
             playlistViewModel.playlistEcho.collect { echo -> triadState.postEcho(echo) }
+        }
+        LaunchedEffect(statsViewModel) {
+            statsViewModel.echoes.collect { echo -> triadState.postEcho(echo) }
+        }
+        // Mode 8 reads the history only while it's on screen (docs/design.md §6.8).
+        LaunchedEffect(mode) {
+            if (mode == ModeRegistry.STATS) statsViewModel.enter() else statsViewModel.leave()
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
@@ -229,7 +241,7 @@ fun IshellApp(
             else -> null
         }
 
-        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel) {
+        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
@@ -295,7 +307,36 @@ fun IshellApp(
                     if (relative) lyricsViewModel.adjustOffset(ms) else lyricsViewModel.setOffset(ms)
                 },
                 onRequestClearHistory = { historyClearOpen = true },
+                onStats = { period, topKind ->
+                    // `:stats <arg>` keeps its own echo instead of the entry summary.
+                    if (period != null || topKind != null) statsViewModel.skipEntryEcho()
+                    period?.let(statsViewModel::setPeriod)
+                    topKind?.let(statsViewModel::setTopKind)
+                },
             )
+        }
+
+        // Mode 8's `top` rows (docs/design.md §6.8): open the artist/album (a track: its album,
+        // the track focused) in mode 4. Plays of files no longer in the library open nothing.
+        fun openTopRow(target: LibraryTarget?) {
+            val gone = Echo(": arquivo não está mais na biblioteca", "arquivo não está mais na biblioteca", isWarn = true)
+            if (target == null) {
+                triadState.applyEcho(gone)
+                return
+            }
+            scope.launch {
+                val opened = when (target) {
+                    is LibraryTarget.Artist -> libraryViewModel.revealArtist(target.name)
+                    is LibraryTarget.Album -> libraryViewModel.revealAlbum(target.artist, target.album)
+                    is LibraryTarget.Track -> libraryViewModel.revealTrack(target.recordingId)
+                }
+                if (opened) {
+                    router.switchToMode(4)
+                    triadState.applyEcho(libraryViewModel.uiState.value.openedEcho)
+                } else {
+                    triadState.applyEcho(gone)
+                }
+            }
         }
 
         // docs/design.md §4: back always returns to mode 1; from mode 1, back
@@ -432,6 +473,14 @@ fun IshellApp(
                                 },
                                 onOffsetStep = { delta -> triadState.applyEcho(router.lyricsOffset(delta)) },
                                 onOffsetReset = { triadState.applyEcho(router.resetLyricsOffset()) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            ModeRegistry.STATS -> StatsMode(
+                                state = statsState,
+                                onSelectPeriod = { period -> triadState.applyEcho(router.statsPeriod(period)) },
+                                onCycleTop = { triadState.applyEcho(router.statsTop(statsState.topKind.next())) },
+                                onOpenTopRow = { row -> openTopRow(row.target) },
+                                onEcho = triadState::applyEcho,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             ModeRegistry.CONFIG -> ConfigMode(
