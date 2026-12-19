@@ -59,3 +59,6 @@ fun formatRelativeTime(nowMs: Long, thenMs: Long): String {
         else -> "${days / 30}mo"
     }
 }
+
+/** [formatRelativeTime] as the home's `queue` writes it, minutes as `12m`: a column of its own, where `min` would take the title's room. */
+fun formatPlayedAgo(nowMs: Long, playedAtMs: Long): String = formatRelativeTime(nowMs, playedAtMs).replace("min", "m")

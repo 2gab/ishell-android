@@ -110,6 +110,9 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
     /** Mode 8's read-only queries, on the same history the recorder writes to. */
     suspend fun listeningStats(): IshellCore.ListeningStatsApi = listeningHistoryDeferred.await()
 
+    /** The same history, with each recording's last play (the home's `queue`). */
+    suspend fun listeningHistory(): IshellCore.ListeningHistory = listeningHistoryDeferred.await()
+
     /** Mode 8's `playlists · git`. */
     suspend fun playlistStats(): IshellCore.PlaylistStatsApi = playlistStoreDeferred.await()
 }
