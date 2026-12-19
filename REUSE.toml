@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Licenses of the files that can carry neither an SPDX header nor a .license
+# file next to them (https://reuse.software/spec-3.3/): the resource merger
+# refuses any file in res/ that isn't .xml or .png.
+version = 1
+
+# The ishell logo is not GPL.
+[[annotations]]
+path = [
+    "app/src/main/res/drawable-hdpi/ic_launcher_foreground.png",
+    "app/src/main/res/drawable-hdpi/ic_launcher_monochrome.png",
+    "app/src/main/res/drawable-mdpi/ic_launcher_foreground.png",
+    "app/src/main/res/drawable-mdpi/ic_launcher_monochrome.png",
+    "app/src/main/res/drawable-nodpi/ic_ishell_mark.png",
+    "app/src/main/res/drawable-xhdpi/ic_launcher_foreground.png",
+    "app/src/main/res/drawable-xhdpi/ic_launcher_monochrome.png",
+    "app/src/main/res/drawable-xxhdpi/ic_launcher_foreground.png",
+    "app/src/main/res/drawable-xxhdpi/ic_launcher_monochrome.png",
+    "app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png",
+    "app/src/main/res/drawable-xxxhdpi/ic_launcher_monochrome.png",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Gabriel da Silva"
+SPDX-License-Identifier = "LicenseRef-ishell-trademark"
