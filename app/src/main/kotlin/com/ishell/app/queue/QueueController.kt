@@ -161,6 +161,10 @@ class QueueController(
     private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
     val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
 
+    /** When the pending autosave fires, in [clock]'s time; `null` while none is waiting (the home's `autosave em Ns`). */
+    private val _autosaveAtMs = MutableStateFlow<Long?>(null)
+    val autosaveAtMs: StateFlow<Long?> = _autosaveAtMs.asStateFlow()
+
     /** Set when a dirty [playFromLibrary] is blocked; a second call before this deadline forces through (docs/design.md §6.3 item 2). */
     private var blockedReplaceDeadlineMs: Long? = null
 
@@ -176,6 +180,8 @@ class QueueController(
         _worktreeState.value = worktree
         _ghostRemovals.value = emptyList()
         _readOnlyCommitLabel.value = null
+        // Changes the last process left uncommitted: its timer died with it.
+        scheduleAutosave(worktree)
     }
 
     /**
@@ -371,9 +377,12 @@ class QueueController(
      * triggers: leaving mode 3, the app going to background, and (via
      * [checkoutPlaylist]/[checkoutCommitRef] calling [autosaveCommitIfDirty]
      * directly) switching playlists. A thin public wrapper so UI call sites
-     * don't need their own mutex handling.
+     * don't need their own mutex handling. Nothing happens with autosave off.
      */
-    suspend fun autosaveNow() = mutex.withLock { autosaveCommitIfDirty() }
+    suspend fun autosaveNow() = mutex.withLock { if (autosaveEnabled()) autosaveCommitIfDirty() }
+
+    /** `autosave` was switched in mode `C`: off drops the pending timer, on starts one for what's already uncommitted. */
+    suspend fun onAutosaveToggled() = mutex.withLock { scheduleAutosave(store.worktree()) }
 
     /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out (core does the checkout itself). Returns whether it succeeded, so the new-playlist picker (docs/design.md §6.3) knows whether to close itself or keep showing a [IshellCore.PlaylistError.DuplicateName] echo. */
     suspend fun createBranch(name: String): Boolean = mutex.withLock {
@@ -509,8 +518,7 @@ class QueueController(
      * nothing dirty to group.
      */
     private fun scheduleAutosave(worktree: IshellCore.Worktree) {
-        autosaveJob?.cancel()
-        autosaveJob = null
+        cancelAutosaveTimer()
         if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) {
             takeAutosaveRow()?.drop()
             return
@@ -518,6 +526,7 @@ class QueueController(
         val delayMs = autosaveDelayMs()
         // A burst of edits is one waiting job, however often the timer restarts.
         val row = autosaveRow ?: jobs.start(JobKind.PlaylistAutosave, JobState.Wait).also { autosaveRow = it }
+        _autosaveAtMs.value = clock() + delayMs
         autosaveJob = scope.launch {
             delay(delayMs)
             // Clear the reference to *this* job before calling autosaveCommitIfDirty -- its
@@ -536,6 +545,7 @@ class QueueController(
     private fun cancelAutosaveTimer() {
         autosaveJob?.cancel()
         autosaveJob = null
+        _autosaveAtMs.value = null
     }
 
     /**

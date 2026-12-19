@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
@@ -117,6 +118,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
     val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
+
+    private val _autosaveAtMs = MutableStateFlow<Long?>(null)
+    val autosaveAtMs: StateFlow<Long?> = _autosaveAtMs.asStateFlow()
 
     private val _playbackEcho = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
     val playbackEcho: SharedFlow<Echo> = _playbackEcho
@@ -282,6 +286,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             launch { queue.playbackEcho.collect { echo -> _playbackEcho.emit(echo) } }
             launch { queue.ghostRemovals.collect { ghosts -> _ghostRemovals.value = ghosts } }
             launch { queue.readOnlyCommitLabel.collect { label -> _readOnlyCommitLabel.value = label } }
+            launch { queue.autosaveAtMs.collect { at -> _autosaveAtMs.value = at } }
+            launch { app.configStore.config.map { it.autosave }.distinctUntilChanged().drop(1).collect { queue.onAutosaveToggled() } }
             // Restores the Media3 queue from the worktree at startup -- position/index
             // intentionally restart from zero (not preserved across process death), a
             // one-time startup simplification documented on QueueController.restore.
