@@ -175,6 +175,31 @@ data class IshellTokens(
             err = Color(0xFFFF5555), // red
         )
 
+        /**
+         * Green phosphor, inspired by iruzo/matrix-nvim (MIT, © iruzo): `accent`, `deep` and
+         * `deepDark` are its own greens, the rest is ishell's. `warn` and `err` stay orange
+         * and red, so they never read as one more green.
+         */
+        val Matrix = IshellTokens(
+            bg = Color(0xFF020702),
+            panelOpaque = Color(0xFF061206),
+            panel = Color(0xFF061206).copy(alpha = 0.8f),
+            border = Color(0xFF0F2A12),
+            surface = Color(0xFF0A1D0C),
+            fg = Color(0xFFB6F5C0),
+            dim = Color(0xFF5FBF6F),
+            faint = Color(0xFF2F6B38),
+            accent = Color(0xFF00FF41), // matrix-nvim
+            accent2 = Color(0xFF22B14C),
+            deep = Color(0xFF008F11), // matrix-nvim
+            deepDark = Color(0xFF003B00), // matrix-nvim
+            selection = Color(0xFFB6F5C0),
+            selectionText = Color(0xFF020702),
+            warn = Color(0xFFFF9F1C),
+            ok = Color(0xFF00FF41), // matrix-nvim
+            err = Color(0xFFFF3B3B),
+        )
+
         /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
         fun forTheme(theme: IshellConfig.Theme): IshellTokens = when (theme) {
             IshellConfig.Theme.Ishell -> Ishell
@@ -183,6 +208,7 @@ data class IshellTokens(
             IshellConfig.Theme.Catppuccin -> Catppuccin
             IshellConfig.Theme.Nord -> Nord
             IshellConfig.Theme.Dracula -> Dracula
+            IshellConfig.Theme.Matrix -> Matrix
         }
     }
 }
