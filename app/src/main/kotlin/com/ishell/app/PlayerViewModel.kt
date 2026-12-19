@@ -66,6 +66,8 @@ data class PlayerUiState(
     val queueSize: Int = 0,
     val currentIndex: Int = 0,
     val queueTitles: List<String> = emptyList(),
+    /** Same order as [queueTitles]: the `item_id` each is played by. */
+    val queueItemIds: List<String> = emptyList(),
     /** Same order as [queueTitles], from the library; `null` where it has no duration. */
     val queueDurationsMs: List<Long?> = emptyList(),
     /** Rounded to the nearest percent from [volumeIndex]/[volumeMaxIndex] (docs/design.md §6.2 4d-fix) — display only; the `Stepper`/cover-drag gesture step [volumeIndex] directly, one `STREAM_MUSIC` step at a time, not this. */
@@ -224,6 +226,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             queueSize = availableTitles.size,
             currentIndex = player.currentMediaItemIndex,
             queueTitles = availableTitles,
+            queueItemIds = available.map { it.itemId },
             queueDurationsMs = available.map { it.durationMs },
             nextTitle = nextTitleFor(player, availableTitles),
         )
@@ -339,6 +342,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     /** The action row's `▶ tocar` (docs/design.md §5.1) — jumps playback to the selected queue item. */
     fun playSelectedQueueItem(itemId: String) {
         viewModelScope.launch { queueController?.playSelected(itemId) }
+    }
+
+    /** A played track of the home's `queue` (docs/design.md §6.1). */
+    fun playAgain(recordingId: String) {
+        viewModelScope.launch { queueController?.playAgain(recordingId) }
     }
 
     /** The action row's `↑`/`↓ mover` (docs/design.md §5.1). */

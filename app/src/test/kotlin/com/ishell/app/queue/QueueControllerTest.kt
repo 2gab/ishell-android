@@ -45,7 +45,8 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
         calls += "worktreeInsert"
         val start = worktreeValue.items.size
         val newItems = recordingIds.mapIndexed { i, id -> fakeItem(id, start + i) }
-        worktreeValue = worktreeValue.copy(items = worktreeValue.items + newItems, dirty = true)
+        val at = worktreeValue.items.indexOfFirst { it.itemId == afterItemId } + 1
+        worktreeValue = worktreeValue.copy(items = worktreeValue.items.take(at) + newItems + worktreeValue.items.drop(at), dirty = true)
     }
 
     override suspend fun worktreeRemove(itemId: String) {
@@ -618,6 +619,49 @@ class QueueControllerTest {
         val echo = controller.playbackEcho.replayCache.last()
         assertEquals(": play", echo.commandText)
         assertTrue(echo.isError)
+    }
+
+    private fun queued(vararg recordingIds: String, current: Int): Pair<FakeStore, FakePlayer> {
+        val items = recordingIds.mapIndexed { i, id -> fakeItem(id, i) }
+        val store = FakeStore().apply { worktreeValue = worktreeValue.copy(items = items) }
+        val player = FakePlayer().apply {
+            this.items += items.map { QueueMediaItem(it.itemId, "content://${it.recordingId}", it.title, null, null, null, null, null) }
+            this.current = items[current].itemId
+        }
+        return store to player
+    }
+
+    @Test
+    fun `playAgain jumps to the closest entry of a track still in the queue`() = runBlocking {
+        val (store, player) = queued("a", "b", "c", "a", current = 2)
+        val controller = QueueController(store, ::fakeTrack, player)
+        controller.playAgain("a")
+        assertEquals("item-a-3", player.current)
+        assertTrue(player.playCalled)
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertEquals(": play title-a", controller.playbackEcho.replayCache.last().commandText)
+    }
+
+    @Test
+    fun `playAgain puts a track that left the queue after the current one, keeping the rest`() = runBlocking {
+        val (store, player) = queued("a", "b", "c", current = 1)
+        val controller = QueueController(store, ::fakeTrack, player)
+        controller.playAgain("old")
+        assertEquals(listOf("a", "b", "old", "c"), store.worktreeValue.items.map { it.recordingId })
+        assertEquals(store.worktreeValue.items.map { it.itemId }, player.items.map { it.itemId })
+        assertEquals("item-old-3", player.current)
+        assertTrue(player.playCalled)
+        assertEquals(": play title-old", controller.playbackEcho.replayCache.last().commandText)
+    }
+
+    @Test
+    fun `playAgain of a track gone from the library is an error and changes nothing`() = runBlocking {
+        val (store, player) = queued("a", current = 0)
+        val controller = QueueController(store, { null }, player)
+        controller.playAgain("gone")
+        assertFalse(player.playCalled)
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
     }
 
     @Test
