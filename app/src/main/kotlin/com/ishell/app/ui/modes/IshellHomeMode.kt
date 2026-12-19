@@ -64,7 +64,10 @@ import kotlin.math.roundToInt
 private val CAVA_HEIGHT = 228.dp
 
 /** Their floor on a short screen, so `cava` never collapses to an unreadable strip. */
-private val CAVA_MIN_HEIGHT = 120.dp
+private val CAVA_MIN_HEIGHT = 110.dp
+
+/** Under this height (a 360×640 phone has ~500dp here) the panes move closer, so the four rows still fit. */
+private val SHORT_SCREEN = 560.dp
 
 /** Same, in landscape, where they share the height with `lyrics`/`monitor`. */
 private val CAVA_MIN_HEIGHT_WIDE = 88.dp
@@ -150,7 +153,7 @@ fun IshellHomeMode(
     BoxWithConstraints(modifier = modifier) {
         val isWide = maxWidth > maxHeight
         val top = density.space(if (isWide) 8.dp else 16.dp)
-        val gap = density.space(if (isWide) 8.dp else 16.dp)
+        val gap = density.space(if (isWide || maxHeight < SHORT_SCREEN) 8.dp else 16.dp)
         val bottom = density.space(8.dp)
         val viewport = maxHeight - top - bottom
         Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, start = 8.dp, end = 8.dp, bottom = bottom)) {
