@@ -3,6 +3,7 @@
 package com.ishell.app.command
 
 import com.ishell.app.config.ConfigCommands
+import com.ishell.app.jobs.KillResult
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.stats.StatsPeriod
 import com.ishell.app.stats.StatsTopKind
@@ -124,6 +125,8 @@ class CommandRouter(
      * argument was given, before the router switches to mode `8`.
      */
     private val onStats: (period: StatsPeriod?, topKind: StatsTopKind?) -> Unit = { _, _ -> },
+    /** `:kill <n>` (docs/design.md §6.7) — `JobRegistry.kill` in the app. */
+    private val onKill: (job: Int) -> KillResult = { KillResult.Unknown },
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -183,6 +186,8 @@ class CommandRouter(
     fun clearHistory(): Echo = dispatch("history clear")
     fun statsPeriod(period: StatsPeriod): Echo = dispatch("stats ${period.token}")
     fun statsTop(kind: StatsTopKind): Echo = dispatch("stats top ${kind.token}")
+
+    fun kill(job: Int): Echo = dispatch("kill $job")
 
     private fun run(command: Command, trimmedInput: String): Echo = when (command) {
         is Command.SwitchMode -> {
@@ -340,6 +345,17 @@ class CommandRouter(
                     else -> Echo(": stats", "modo stats")
                 }
             }
+        }
+        Command.Monitor -> {
+            if (switchMode(ModeRegistry.MONITOR)) Echo(": monitor", "modo monitor") else unknownCommandEcho(trimmedInput)
+        }
+        is Command.Kill -> when (onKill(command.job)) {
+            KillResult.Killed -> Echo(": kill ${command.job}", "job ${command.job} parado")
+            KillResult.NotKillable -> {
+                val text = "job ${command.job} não pode ser parado"
+                Echo(": $text", text, isWarn = true)
+            }
+            KillResult.Unknown -> Echo("E474: Invalid argument: kill ${command.job}", "não existe o job ${command.job}", isError = true)
         }
         is Command.BadArgument -> Echo(
             commandText = "${command.error}: ${command.argument}",
