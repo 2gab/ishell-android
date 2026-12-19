@@ -74,23 +74,27 @@ class PcmLevelsTest {
     }
 
     @Test
-    fun `the waveform keeps one peak per second of the last 30`() {
+    fun `peak is the highest sample of either side`() {
+        meter.add(pcm16(rate / 10, 2) { f, c -> if (f == 10 && c == 1) -0.7f else 0.1f }, C.ENCODING_PCM_16BIT, 2, rate)
+        val levels = StereoLevels.of(blocks)!!
+        assertEquals(-3.1f, levels.peakDb, 0.01f)
+        assertTrue(levels.rmsDb < -15f)
+    }
+
+    @Test
+    fun `the waveform keeps every 100 ms peak of the last 30 s and counts them all`() {
         val window = WaveformWindow()
-        assertTrue(window.snapshot().isEmpty())
-        // Second n peaks at n/100, in the middle of the second.
-        fun second(n: Int) = repeat(10) { window.add(if (it == 5) n / 100f else 0f) }
-        second(1)
-        second(2)
-        assertEquals(listOf(0.01f, 0.02f), window.snapshot())
-        window.add(0.9f) // The second under way already shows.
-        assertEquals(listOf(0.01f, 0.02f, 0.9f), window.snapshot())
-        repeat(9) { window.add(0f) }
-        for (n in 4..40) second(n)
+        assertEquals(Waveform(), window.snapshot())
+        window.add(0.1f)
+        window.add(0.9f)
+        assertEquals(Waveform(listOf(0.1f, 0.9f), 2), window.snapshot())
+        repeat(400) { window.add(it / 400f) }
         val full = window.snapshot()
-        assertEquals(30, full.size)
-        assertEquals(0.11f, full.first(), 0f)
-        assertEquals(0.40f, full.last(), 0f)
+        assertEquals(300, full.peaks.size)
+        assertEquals(402L, full.endBlock)
+        assertEquals(100 / 400f, full.peaks.first(), 0f)
+        assertEquals(399 / 400f, full.peaks.last(), 0f)
         window.clear()
-        assertTrue(window.snapshot().isEmpty())
+        assertEquals(Waveform(), window.snapshot())
     }
 }

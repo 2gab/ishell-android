@@ -53,11 +53,11 @@ class MonitorMeterTest {
             }
             val frame = withTimeout(5_000) { MonitorMeterDisplay.frame.first { it.levels != null } }
             assertEquals(-6.02f, frame.levels!!.rmsDb, 0.01f)
-            assertEquals(0.5f, frame.waveform.last(), 0.001f)
+            assertEquals(0.5f, frame.waveform.peaks.last(), 0.001f)
 
             meter.setPlaying(false)
             val paused = withTimeout(5_000) { MonitorMeterDisplay.frame.first { it.levels == null } }
-            assertTrue("the waveform stays where it stopped", paused.waveform.isNotEmpty())
+            assertTrue("the waveform stays where it stopped", paused.waveform.peaks.isNotEmpty())
 
             feeder.cancelAndJoin()
             watcher.cancelAndJoin()

@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
 
-/** What mode 7's `levels` and `waveform` draw; [levels] is `null` with no audio to measure. */
-data class MeterFrame(val levels: StereoLevels? = null, val waveform: List<Float> = emptyList())
+/** What mode 7's `levels` and `audio` draw; [levels] is `null` with no audio to measure. */
+data class MeterFrame(val levels: StereoLevels? = null, val waveform: Waveform = Waveform())
 
 /**
  * Process-wide latest [MeterFrame], as `VisualizerDisplay` is for the bars.

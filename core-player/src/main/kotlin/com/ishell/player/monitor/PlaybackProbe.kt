@@ -6,8 +6,10 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioTimestamp
 import android.media.AudioTrack
+import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutput
@@ -62,10 +64,20 @@ object PlaybackProbe {
         track = null
     }
 
-    /** Media3's `bufferedPercentage`: how much of the item is loaded. Hops to the player's thread for that one read. */
-    suspend fun bufferedPercent(): Int? = withContext(Dispatchers.Main.immediate) {
-        player?.takeIf { it.currentMediaItem != null }?.bufferedPercentage
+    /**
+     * How much of the item is loaded ahead of what's playing (`bufferedPosition −
+     * currentPosition`). Hops to the player's thread for that one read.
+     */
+    suspend fun bufferedAheadMs(): Long? = withContext(Dispatchers.Main.immediate) {
+        player?.takeIf { it.currentMediaItem != null }?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0) }
     }
+
+    /**
+     * How far ahead Media3 loads a local file before it pauses loading: its own default,
+     * which the service keeps. It then plays most of that down before loading again.
+     */
+    @get:OptIn(UnstableApi::class)
+    val targetBufferMs: Long get() = DefaultLoadControl.DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS.toLong()
 
     fun readOutput(): OutputReading {
         val current = track?.get() ?: return OutputReading()

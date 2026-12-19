@@ -71,8 +71,8 @@ class LevelBlocks(private val emit: (LevelBlock) -> Unit) {
     }
 }
 
-/** RMS levels in dB full scale. */
-data class StereoLevels(val leftDb: Float, val rightDb: Float, val rmsDb: Float) {
+/** Levels in dB full scale: RMS per side and of both ([rmsDb]), and the highest sample ([peakDb]). */
+data class StereoLevels(val leftDb: Float, val rightDb: Float, val rmsDb: Float, val peakDb: Float) {
     companion object {
         /** Silence, and the empty end of the bars. */
         const val FLOOR_DB = -60f
@@ -82,7 +82,7 @@ data class StereoLevels(val leftDb: Float, val rightDb: Float, val rmsDb: Float)
             if (blocks.isEmpty()) return null
             val left = blocks.sumOf { it.leftMeanSquare } / blocks.size
             val right = blocks.sumOf { it.rightMeanSquare } / blocks.size
-            return StereoLevels(toDb(left), toDb(right), toDb((left + right) / 2))
+            return StereoLevels(toDb(left), toDb(right), toDb((left + right) / 2), toDb(blocks.maxOf { it.peak.toDouble() * it.peak }))
         }
 
         /** Mean square → dBFS, clamped to [FLOOR_DB]`..0` (a full-scale square wave is 0 dB, a sine −3). */
@@ -95,34 +95,33 @@ data class StereoLevels(val leftDb: Float, val rightDb: Float, val rmsDb: Float)
 }
 
 /**
- * The last [seconds] of audio as one peak per second, the current second
- * last and still growing. Only audio that played counts: paused time adds
- * nothing.
+ * The audio of the last [WaveformWindow.SECONDS], one peak (`0..1`) per
+ * [LevelBlock], oldest first; shorter until the window fills. [endBlock] is
+ * how many blocks were heard in all, so a drawing that groups blocks into
+ * columns can keep each block in the same column while the window slides.
  */
-class WaveformWindow(private val seconds: Int = SECONDS) {
+data class Waveform(val peaks: List<Float> = emptyList(), val endBlock: Long = 0)
+
+/** Collects a [Waveform]. Only audio that played counts: paused time adds nothing. */
+class WaveformWindow {
     private val peaks = ArrayDeque<Float>()
-    private var blocksInLast = LevelBlocks.BLOCKS_PER_SECOND
+    private var endBlock = 0L
 
     fun add(peak: Float) {
-        if (blocksInLast >= LevelBlocks.BLOCKS_PER_SECOND) {
-            if (peaks.size == seconds) peaks.removeFirst()
-            peaks.addLast(peak)
-            blocksInLast = 1
-        } else {
-            peaks[peaks.lastIndex] = max(peaks.last(), peak)
-            blocksInLast++
-        }
+        if (peaks.size == BLOCKS) peaks.removeFirst()
+        peaks.addLast(peak)
+        endBlock++
     }
 
-    /** Oldest first; shorter than the window until it fills. */
-    fun snapshot(): List<Float> = peaks.toList()
+    fun snapshot() = Waveform(peaks.toList(), endBlock)
 
     fun clear() {
         peaks.clear()
-        blocksInLast = LevelBlocks.BLOCKS_PER_SECOND
+        endBlock = 0
     }
 
     companion object {
         const val SECONDS = 30
+        const val BLOCKS = SECONDS * LevelBlocks.BLOCKS_PER_SECOND
     }
 }
