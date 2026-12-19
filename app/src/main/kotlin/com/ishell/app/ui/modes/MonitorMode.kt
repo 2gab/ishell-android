@@ -315,12 +315,14 @@ private val LEVEL_BLOCK = 7.2.dp
 /** These two share a row, so on a narrow phone their values are one size down (as on the board). */
 private const val FIELD_DELTA = -1
 
-/** `acoustid` plus a gap: the widest key. */
-private const val FIELD_KEY_WIDTH = 9
+/** `acoustid`, the widest key; the gap after it is 5dp, so `44.1k 16b st` fits on a 360dp screen. */
+private const val FIELD_KEY_CHARS = 8
 
 @Composable
 private fun FieldKey(key: String) = BasicText(
-    key.padEnd(FIELD_KEY_WIDTH),
+    key,
+    Modifier.width(charsWidth(FIELD_KEY_CHARS, FIELD_DELTA) + 5.dp),
+    softWrap = false,
     maxLines = 1,
     style = textStyle(IshellTheme.tokens.accent, IshellTheme.density.textSp(FIELD_DELTA), weight = FontWeight.Bold),
 )
