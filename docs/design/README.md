@@ -22,6 +22,8 @@ delas é esta nota, conforme `CLAUDE.md`.
   do visualizador e confirmação de restaurar padrões. Usam fonte
   substituta e a linha de status antiga; valem layout e cores
   ([`../design.md`](../design.md), seção 6.9).
+- `c5-config-about.png`: a seção `[sobre]` do modo `C`. Ela aparece no topo
+  só para destaque; no app continua sendo a última seção.
 - `brand/ishell_icon_1024.png`: logo com fundo (token `bg`).
 - `brand/ishell_mark_1024.png`: só a marca, fundo transparente.
 
