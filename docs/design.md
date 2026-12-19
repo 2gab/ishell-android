@@ -756,11 +756,12 @@ conta:
   tocada não grava nada). `played_ms` é o tempo em que o áudio estava de
   fato tocando (relógio monotônico): pausa e buffering não contam, seek
   para frente não conta o trecho pulado, voltar e reouvir conta. A sessão
-  termina com `end_reason`: `completed` (fim natural, transição automática,
-  fim da fila; com `repeat one` cada volta completa é um play separado),
-  `skipped` (next/prev, outra faixa escolhida, a faixa atual removida da
-  fila), `stopped` (stop, fila limpa, serviço encerrado, app morto),
-  `error` (erro do player). `context_playlist_id` é a playlist em checkout
+  termina com `end_reason`: `completed` (a faixa tocou até o fim, também a
+  última da fila; com `repeat one` cada volta completa é um play separado), `skipped` (só
+  quando o usuário pula: próxima, anterior ou outra faixa escolhida; é o
+  que alimenta o `mais puladas`), `stopped` (interrompida: stop, fila limpa,
+  a faixa atual removida da fila, checkout de outra playlist, serviço
+  encerrado, app morto), `error` (erro do player). `context_playlist_id` é a playlist em checkout
   quando a sessão abriu. Uma reconstrução da fila que mantém a mesma
   entrada tocando não divide a sessão.
 - **Gravação**: `record_play` fora da main thread, numa fila única e

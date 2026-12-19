@@ -251,6 +251,19 @@ class QueueControllerTest {
     }
 
     @Test
+    fun `only the track tapped in the library is marked as picked`() = runBlocking {
+        val player = FakePlayer()
+        val controller = QueueController(FakeStore(), ::fakeTrack, player)
+
+        controller.playFromLibrary(listOf(fakeTrack("a"), fakeTrack("b"), fakeTrack("c")), startIndex = 1)
+        assertEquals(listOf(false, true, false), player.items.map { it.picked })
+
+        // The same queue restored later wasn't picked by anyone.
+        controller.restore()
+        assertTrue(player.items.none { it.picked })
+    }
+
+    @Test
     fun `playFromLibrary detaches a clean checked-out playlist before replacing, leaving it untouched`() = runBlocking {
         val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
         val store = FakeStore().apply {

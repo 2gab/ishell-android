@@ -7,10 +7,10 @@ enum class PlayEndReason {
     /** The track reached its natural end (an automatic transition, `repeat one` looping, or the end of the queue). */
     Completed,
 
-    /** The user moved away from the track: next/prev, another track picked, the current item removed. */
+    /** The user skipped the track: next, previous, or another track chosen. Nothing else (see [PlayEndings]). */
     Skipped,
 
-    /** Playback stopped without moving to another track: stop, the queue cleared, the service shut down, or the app killed. */
+    /** The track was interrupted without being skipped: stop, the track removed, another playlist checked out, the service shut down, or the app killed. */
     Stopped,
 
     /** The player failed on this track. */
@@ -32,9 +32,10 @@ data class TrackedPlay(
  * The queue item [PlayTracker] is following. [itemKey] identifies the
  * *queue entry* (the worktree `item_id`, unique even for a track queued
  * twice); [recordingId] is `null` for anything the core's library doesn't
- * know, which is never recorded.
+ * know, which is never recorded. [picked]: the user chose this very track,
+ * replacing the queue with it (see [PlayEndings]).
  */
-data class TrackedItem(val itemKey: String, val recordingId: String?, val fallbackDurationMs: Long? = null)
+data class TrackedItem(val itemKey: String, val recordingId: String?, val fallbackDurationMs: Long? = null, val picked: Boolean = false)
 
 /** Two clocks: wall time for `started_at`/`ended_at`, a monotonic one for measuring how long audio actually played. */
 interface PlayClock {

@@ -27,7 +27,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.ishell.player.history.PlayClock
+import com.ishell.player.history.ItemTransition
 import com.ishell.player.history.PlayEndReason
+import com.ishell.player.history.PlayEndings
 import com.ishell.player.history.PlayHistorySink
 import com.ishell.player.history.PlayTracker
 import com.ishell.player.history.TrackedItem
@@ -54,6 +56,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
     private lateinit var playTracker: PlayTracker
+    private val playEndings = PlayEndings()
 
     override fun onCreate() {
         super.onCreate()
@@ -122,19 +125,14 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     val next = mediaItem?.toTrackedItem()
-                    val reasonForPrevious = when (reason) {
-                        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> PlayEndReason.Completed
-                        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> PlayEndReason.Skipped
-                        else -> {
-                            // PLAYLIST_CHANGED: the queue was replaced or edited. The same entry still
-                            // current (QueueController's rebuild keeps it, position included) is the
-                            // same session; another entry is the user picking something else; none
-                            // left is the queue cleared.
-                            if (next != null && next.itemKey == currentItemKey) return
-                            if (next == null) PlayEndReason.Stopped else PlayEndReason.Skipped
-                        }
+                    val transition = when (reason) {
+                        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> ItemTransition.Auto
+                        Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> ItemTransition.Repeat
+                        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> ItemTransition.Seek
+                        else -> ItemTransition.QueueChanged
                     }
-                    currentItemKey = next?.itemKey
+                    // null: QueueController rebuilt the queue around the same entry, the same session goes on.
+                    val reasonForPrevious = playEndings.onTransition(next, transition) ?: return
                     playTracker.onItemChanged(next, reasonForPrevious)
                     publishTech(player.currentTracks)
                     player.duration.takeIf { it != C.TIME_UNSET }?.let(playTracker::onDurationKnown)
@@ -143,14 +141,13 @@ class PlaybackService : MediaSessionService() {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     when (playbackState) {
                         Player.STATE_READY -> player.duration.takeIf { it != C.TIME_UNSET }?.let(playTracker::onDurationKnown)
-                        // End of the queue with repeat off: the last track finished on its own.
-                        Player.STATE_ENDED -> playTracker.end(PlayEndReason.Completed)
-                        Player.STATE_IDLE -> playTracker.end(if (player.playerError != null) PlayEndReason.Error else PlayEndReason.Stopped)
+                        Player.STATE_ENDED -> playTracker.end(playEndings.onQueueEnded())
+                        Player.STATE_IDLE -> playTracker.end(playEndings.onPlayerStopped(failed = player.playerError != null))
                     }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    playTracker.end(PlayEndReason.Error)
+                    playTracker.end(playEndings.onPlayerStopped(failed = true))
                 }
 
                 // Embedded lyrics (docs/design.md §6.6) ride on the selected audio format's
@@ -168,7 +165,6 @@ class PlaybackService : MediaSessionService() {
                 }
             },
         )
-        currentItemKey = player.currentMediaItem?.mediaId
 
         // Crash/kill insurance: the open session's state is written out every
         // CHECKPOINT_INTERVAL_MS, so an app killed mid-track still records it (as
@@ -183,9 +179,6 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player).build()
     }
-
-    /** The queue entry currently loaded, to tell a rebuilt queue (same entry) from a new pick — see onMediaItemTransition. */
-    private var currentItemKey: String? = null
 
     /** Mode 7's `track` pane: the selected audio format, tags included — a MediaController gets neither the tags nor the uri. */
     private fun publishTech(tracks: Tracks) {
@@ -250,6 +243,9 @@ interface PlayContextProvider {
 object PlayItemExtras {
     const val RECORDING_ID = "com.ishell.recording_id"
     const val DURATION_MS = "com.ishell.duration_ms"
+
+    /** On the one track the user chose when it replaced the queue; tells choosing a track from checking out a playlist. */
+    const val PICKED = "com.ishell.picked"
 }
 
 private fun MediaItem.toTrackedItem(): TrackedItem {
@@ -258,5 +254,6 @@ private fun MediaItem.toTrackedItem(): TrackedItem {
         itemKey = mediaId,
         recordingId = extras?.getString(PlayItemExtras.RECORDING_ID)?.takeIf { it.isNotBlank() },
         fallbackDurationMs = extras?.getLong(PlayItemExtras.DURATION_MS, 0L)?.takeIf { it > 0 },
+        picked = extras?.getBoolean(PlayItemExtras.PICKED, false) == true,
     )
 }
