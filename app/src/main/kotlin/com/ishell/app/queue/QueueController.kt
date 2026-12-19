@@ -4,6 +4,9 @@ package com.ishell.app.queue
 
 import com.ishell.app.command.Echo
 import com.ishell.app.command.MoveDirection
+import com.ishell.app.jobs.JobKind
+import com.ishell.app.jobs.JobRegistry
+import com.ishell.app.jobs.JobState
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -115,9 +119,12 @@ class QueueController(
     private val autosaveDelayMs: () -> Long = { DEFAULT_AUTOSAVE_DEBOUNCE_MS },
     /** Hosts the autosave debounce timer (see [scheduleAutosave]) — pass the owning `ViewModel`'s `viewModelScope` in production so the timer dies with it; a test passes its own `TestScope` to drive the delay with virtual time. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Where the autosave shows up as a job (mode 7): `wait` while the debounce runs, `run` while it commits. */
+    private val jobs: JobRegistry = JobRegistry(),
 ) {
     private val mutex = Mutex()
     private var autosaveJob: Job? = null
+    private var autosaveRow: JobRegistry.Handle? = null
 
     private val _worktreeState = MutableStateFlow(IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false))
     val worktreeState: StateFlow<IshellCore.Worktree> = _worktreeState.asStateFlow()
@@ -346,6 +353,7 @@ class QueueController(
     suspend fun commit(message: String?) = mutex.withLock {
         try {
             cancelAutosaveTimer()
+            takeAutosaveRow()?.drop() // `:w` does the waiting autosave's work.
             val row = store.commit(message.orEmpty())
             _worktreeState.value = store.worktree()
             _ghostRemovals.value = emptyList()
@@ -501,8 +509,13 @@ class QueueController(
     private fun scheduleAutosave(worktree: IshellCore.Worktree) {
         autosaveJob?.cancel()
         autosaveJob = null
-        if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) return
+        if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) {
+            takeAutosaveRow()?.drop()
+            return
+        }
         val delayMs = autosaveDelayMs()
+        // A burst of edits is one waiting job, however often the timer restarts.
+        val row = autosaveRow ?: jobs.start(JobKind.PlaylistAutosave, JobState.Wait).also { autosaveRow = it }
         autosaveJob = scope.launch {
             delay(delayMs)
             // Clear the reference to *this* job before calling autosaveCommitIfDirty -- its
@@ -510,8 +523,13 @@ class QueueController(
             // running it would self-cancel, aborting before the commit ever runs.
             autosaveJob = null
             mutex.withLock { autosaveCommitIfDirty() }
+        }.also { timer ->
+            // The owning ViewModel went away with the timer pending: nothing is waiting anymore.
+            timer.invokeOnCompletion { if (!scope.isActive) row.drop() }
         }
     }
+
+    private fun takeAutosaveRow(): JobRegistry.Handle? = autosaveRow.also { autosaveRow = null }
 
     private fun cancelAutosaveTimer() {
         autosaveJob?.cancel()
@@ -533,17 +551,27 @@ class QueueController(
      */
     private suspend fun autosaveCommitIfDirty() {
         cancelAutosaveTimer()
+        val waiting = takeAutosaveRow()
         val worktree = store.worktree()
-        if (worktree.checkedOut == null || !worktree.dirty) return
+        if (worktree.checkedOut == null || !worktree.dirty) {
+            waiting?.drop()
+            return
+        }
+        val row = waiting?.also { it.running() } ?: jobs.start(JobKind.PlaylistAutosave)
+        var saved = false
         try {
-            val row = store.commit("")
+            val commit = store.commit("")
+            saved = true
             _worktreeState.value = store.worktree()
             _ghostRemovals.value = emptyList()
-            _playbackEcho.emit(Echo(": w (auto)", "commit automático ${row.short}: +${row.added} -${row.removed}"))
+            _playbackEcho.emit(Echo(": w (auto)", "commit automático ${commit.short}: +${commit.added} -${commit.removed}"))
         } catch (_: IshellCore.PlaylistError.NoChanges) {
             // Net-zero burst -- nothing to group.
+            row.drop()
         } catch (e: IshellCore.PlaylistError) {
             _playbackEcho.emit(e.toEcho())
+        } finally {
+            row.finish(stopped = !saved)
         }
     }
 

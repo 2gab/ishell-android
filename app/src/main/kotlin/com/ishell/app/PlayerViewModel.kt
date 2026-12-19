@@ -262,6 +262,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 // Shares this ViewModel's own scope so the debounce timer dies with it, rather
                 // than owning an independent one QueueController would need to cancel itself.
                 scope = viewModelScope,
+                jobs = app.jobs,
             )
             queueController = queue
             launch {
