@@ -43,6 +43,8 @@ import com.ishell.app.BuildConfig
 import com.ishell.app.IshellApplication
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.history.RecentPlay
+import com.ishell.app.history.RecentPlays
 import com.ishell.app.command.Echo
 import com.ishell.app.command.MoveDirection
 import com.ishell.app.config.ConfigCommands
@@ -82,7 +84,10 @@ import com.ishell.app.ui.modes.ConfigChoicePicker
 import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigHistoryClearPicker
 import com.ishell.app.ui.modes.ConfigResetPicker
+import com.ishell.app.ui.modes.HomeGitPane
 import com.ishell.app.ui.modes.HomeMonitorPane
+import com.ishell.app.ui.modes.HomeQueue
+import com.ishell.app.ui.modes.HomeQueuePane
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.LyricsMode
@@ -140,6 +145,15 @@ fun IshellApp(
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val lyricsState by lyricsViewModel.state.collectAsState()
         val statsState by statsViewModel.state.collectAsState()
+        val autosaveAtMs by playerViewModel.autosaveAtMs.collectAsState()
+        val app = remember(context) { context.applicationContext as IshellApplication }
+        val historyChanges by app.playHistory.changes.collectAsState()
+        // The past of the home's `queue`: read again after each recorded play, and when the track changes.
+        val recentPlays by produceState(emptyList<RecentPlay>(), historyChanges, uiState.currentRecordingId, mode == ModeRegistry.HOME) {
+            if (mode == ModeRegistry.HOME) {
+                value = RecentPlays.last(app.listeningHistory(), System.currentTimeMillis(), HomeQueue.PAST, uiState.currentRecordingId)
+            }
+        }
         val triadState = rememberTriadState()
         val scope = rememberCoroutineScope()
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -247,6 +261,8 @@ fun IshellApp(
         var configChoiceKey by rememberSaveable { mutableStateOf<String?>(null) }
         var configResetOpen by rememberSaveable { mutableStateOf(false) }
         var historyClearOpen by rememberSaveable { mutableStateOf(false) }
+        // `:about`: mode C scrolls to its [sobre] and clears this.
+        var aboutRequested by rememberSaveable { mutableStateOf(false) }
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
         }
@@ -329,6 +345,7 @@ fun IshellApp(
                     period?.let(statsViewModel::setPeriod)
                     topKind?.let(statsViewModel::setTopKind)
                 },
+                onAbout = { aboutRequested = true },
                 onKill = (context.applicationContext as IshellApplication).jobs::kill,
             )
         }
@@ -539,6 +556,27 @@ fun IshellApp(
                                 onOpenPlayer = { triadState.applyEcho(router.switchToMode(2)) },
                                 libraryHasTracks = libraryUiState.artists.isNotEmpty(),
                                 onOpenLibrary = { triadState.applyEcho(router.switchToMode(4)) },
+                                onOpenAbout = { triadState.applyEcho(router.about()) },
+                                queuePane = { paneModifier ->
+                                    HomeQueuePane(
+                                        uiState = uiState,
+                                        recentPlays = recentPlays,
+                                        // The echo, `: play <title>`, comes from the queue once it's playing.
+                                        onPlayAgain = { play -> playerViewModel.playAgain(play.recordingId) },
+                                        onPlayQueued = playerViewModel::playSelectedQueueItem,
+                                        modifier = paneModifier,
+                                    )
+                                },
+                                gitPane = { paneModifier ->
+                                    HomeGitPane(
+                                        worktree = worktree,
+                                        playlists = playlistUiState,
+                                        autosave = config.autosave,
+                                        autosaveAtMs = autosaveAtMs,
+                                        onOpen = { triadState.applyEcho(router.switchToMode(3)) },
+                                        modifier = paneModifier,
+                                    )
+                                },
                                 monitorPane = { paneModifier ->
                                     HomeMonitorPane(
                                         viewModel = monitorViewModel,

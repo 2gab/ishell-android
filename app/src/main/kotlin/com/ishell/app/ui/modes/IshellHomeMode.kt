@@ -4,9 +4,9 @@ package com.ishell.app.ui.modes
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,56 +14,81 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.ishell.app.PlayerUiState
+import com.ishell.app.formatCodecSummary
 import com.ishell.app.lyrics.Lyrics
 import com.ishell.app.lyrics.LyricsState
 import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.app.lyrics.LyricsTimeline
+import com.ishell.app.ui.VisualizerCanvas
+import com.ishell.app.ui.ascii.AsciiLogoSize
+import com.ishell.app.ui.ascii.AsciiLogoText
+import com.ishell.app.ui.components.GrowingStack
 import com.ishell.app.ui.components.LYRICS_LINE_INDENT
-import com.ishell.app.ui.components.currentLyricsLine
-import com.ishell.app.ui.components.lyricsLineColor
-import com.ishell.app.ui.components.rememberAnimationsDisabled
-import com.ishell.app.ui.components.rememberCursorBlink
-import com.ishell.app.ui.components.rememberLyricsClock
-import com.ishell.app.formatCodecSummary
-import com.ishell.app.ui.components.PlayingIndicator
-import com.ishell.app.ui.components.PlayingState
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.ThemePaletteRow
 import com.ishell.app.ui.components.TrackCover
-import com.ishell.app.ui.VisualizerCanvas
+import com.ishell.app.ui.components.currentLyricsLine
+import com.ishell.app.ui.components.lyricsLineColor
+import com.ishell.app.ui.components.paneVerticalChrome
+import com.ishell.app.ui.components.rememberAnimationsDisabled
+import com.ishell.app.ui.components.rememberCursorBlink
+import com.ishell.app.ui.components.rememberLyricsClock
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VizStyle
+import kotlin.math.roundToInt
 
-/** `cava`'s floor so it never collapses to an unreadable strip in landscape (same idea as `PlayerMode`'s own floor). */
+/** `cava` and `queue` as tall as on the board; whatever is left below the panes is wallpaper. */
+private val CAVA_HEIGHT = 228.dp
+
+/** Their floor on a short screen, so `cava` never collapses to an unreadable strip. */
 private val CAVA_MIN_HEIGHT = 120.dp
 
+/** Same, in landscape, where they share the height with `lyrics`/`monitor`. */
+private val CAVA_MIN_HEIGHT_WIDE = 88.dp
+
+/** `lyrics` is narrower than `monitor`, as on the board (304 : 440). */
+private const val LYRICS_WEIGHT = 0.41f
+
+/** Text lines in `lyrics` and `monitor`: odd, so the current lyrics line has as many above as below. */
+private const val LYRICS_LINES = 5
+
+/** In landscape: as many as `monitor` has. */
+private const val LYRICS_LINES_WIDE = 4
+
 /**
- * Mode `1` — `ishell` home (docs/design.md §6.1), state 1.0: no identity
- * header (that's the 1.5 `profile` state). Panes, top to bottom: now
- * playing, [cava | up next], [lyrics (`01b-status-paused.png`) | monitor].
- * [monitorPane] comes from outside because it observes its own samplers:
- * their 1 Hz updates then recompose that pane alone.
+ * Mode `1` — `ishell` home (docs/design.md §6.1). Panes, top to bottom: now
+ * playing, [cava | queue], [lyrics | monitor], playlist · git. In landscape,
+ * two columns: now playing and playlist · git, then the other four.
+ * [monitorPane] and [gitPane] come from outside because they observe their
+ * own clocks: those updates then recompose that pane alone.
  *
- * Panes are sized to their *content*, not stretched to fill the mode area
- * (visual review item 3): `cava` gets a fixed quarter of the available
- * height (floored at [CAVA_MIN_HEIGHT] so it never collapses to a sliver in
- * landscape) and `up next` the same height, listing what fits ([UpNext]). Whatever's left below
- * shows the wallpaper through — this composable never paints that area
- * itself, so [com.ishell.app.ui.components.MountainWallpaper], drawn as an
- * earlier sibling in `IshellApp`, shows through untouched.
+ * Panes are sized to their *content*, not stretched to fill the mode area:
+ * whatever's left below shows the wallpaper through — this composable never
+ * paints that area itself, so [com.ishell.app.ui.components.MountainWallpaper],
+ * drawn as an earlier sibling in `IshellApp`, shows through untouched. Only
+ * when they can't fit (a short screen with a large `font`) does it scroll.
  */
 @Composable
 fun IshellHomeMode(
@@ -71,7 +96,10 @@ fun IshellHomeMode(
     onOpenPlayer: () -> Unit,
     libraryHasTracks: Boolean,
     onOpenLibrary: () -> Unit,
+    onOpenAbout: () -> Unit,
+    queuePane: @Composable (Modifier) -> Unit,
     monitorPane: @Composable (Modifier) -> Unit,
+    gitPane: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     vizStyle: VizStyle = VizStyle.Bars,
     onZoomViz: () -> Unit = {},
@@ -80,87 +108,93 @@ fun IshellHomeMode(
     onOpenLyrics: () -> Unit = {},
 ) {
     val density = IshellTheme.density
-    BoxWithConstraints(modifier = modifier) {
-        val cavaHeight = (maxHeight * 0.25f).coerceAtLeast(CAVA_MIN_HEIGHT)
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                // Extra top clearance: a pane's label straddles its own top
-                // border by -9dp (see Pane's KDoc) -- without it, the first
-                // pane's label would poke up into the status bar inset
-                // (visual review item 4).
-                .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
-            verticalArrangement = Arrangement.spacedBy(density.space(16.dp)),
-        ) {
-            NowPlayingPane(
-                uiState = uiState,
-                onOpenPlayer = onOpenPlayer,
-                libraryHasTracks = libraryHasTracks,
-                onOpenLibrary = onOpenLibrary,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val nowPlaying: @Composable () -> Unit = {
+        NowPlayingPane(uiState, onOpenPlayer, libraryHasTracks, onOpenLibrary, onOpenAbout, Modifier.fillMaxWidth())
+    }
+    val cavaAndQueue: @Composable () -> Unit = {
+        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pane(
+                label = "cava",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentDescription = "cava, visualizador de áudio",
+                onZoom = onZoomViz,
             ) {
-                Pane(
-                    label = "cava",
-                    modifier = Modifier.weight(1f).height(cavaHeight),
-                    contentDescription = "cava, visualizador de áudio",
-                    onZoom = onZoomViz,
-                ) {
-                    VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
-                }
-
-                Pane(
-                    label = "up next",
-                    modifier = Modifier.weight(1f).height(cavaHeight),
-                    contentDescription = "up next, próximas faixas na fila",
-                ) {
-                    UpNextList(uiState)
-                }
+                VisualizerCanvas(style = vizStyle, modifier = Modifier.fillMaxSize())
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            queuePane(Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+    val lyricsAndMonitor: @Composable (lines: Int) -> Unit = { lines ->
+        Row(
+            modifier = Modifier.fillMaxWidth().height(textLineHeight() * lines + paneVerticalChrome()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Pane(
+                label = "lyrics",
+                modifier = Modifier.weight(LYRICS_WEIGHT).fillMaxHeight().clickable(onClick = onOpenLyrics),
+                contentDescription = "lyrics, letra da faixa, toque para abrir o modo lyrics",
+                onOpenMode = onOpenLyrics,
+                openModeDescription = "abrir modo lyrics",
             ) {
-                Pane(
-                    label = "lyrics",
-                    modifier = Modifier.weight(LYRICS_WEIGHT).fillMaxHeight().clickable(onClick = onOpenLyrics),
-                    contentDescription = "lyrics, letra da faixa, toque para abrir o modo lyrics",
-                    onOpenMode = onOpenLyrics,
-                    openModeDescription = "abrir modo lyrics",
-                ) {
-                    LyricsPreview(uiState, lyrics, lyricsStyle)
+                LyricsPreview(uiState, lyrics, lyricsStyle)
+            }
+            monitorPane(Modifier.weight(1f - LYRICS_WEIGHT).fillMaxHeight())
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        val isWide = maxWidth > maxHeight
+        val top = density.space(if (isWide) 8.dp else 16.dp)
+        val gap = density.space(if (isWide) 8.dp else 16.dp)
+        val bottom = density.space(8.dp)
+        val viewport = maxHeight - top - bottom
+        Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, start = 8.dp, end = 8.dp, bottom = bottom)) {
+            if (isWide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        nowPlaying()
+                        gitPane(Modifier.fillMaxWidth())
+                    }
+                    GrowingStack(viewport, growing = 0, minGrowing = CAVA_MIN_HEIGHT_WIDE, gap = gap, modifier = Modifier.weight(0.55f), maxGrowing = CAVA_HEIGHT) {
+                        cavaAndQueue()
+                        lyricsAndMonitor(LYRICS_LINES_WIDE)
+                    }
                 }
-                monitorPane(Modifier.weight(1f - LYRICS_WEIGHT).fillMaxHeight())
+            } else {
+                GrowingStack(viewport, growing = 1, minGrowing = CAVA_MIN_HEIGHT, gap = gap, maxGrowing = CAVA_HEIGHT) {
+                    nowPlaying()
+                    cavaAndQueue()
+                    lyricsAndMonitor(LYRICS_LINES)
+                    gitPane(Modifier.fillMaxWidth())
+                }
             }
         }
     }
 }
 
-/** `lyrics` is narrower than `monitor`, as on the board (300 : 428). */
-private const val LYRICS_WEIGHT = 0.41f
-
-/** Lines shown by the home's `lyrics` pane: one sung, the current one, two next (01b). */
-private const val LYRICS_PREVIEW_LINES = 4
+@Composable
+private fun textLineHeight(): Dp {
+    val style = TextStyle(fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp())
+    val measurer = rememberTextMeasurer()
+    val height = remember(measurer, style) { measurer.measure("Ag", style).size.height }
+    return with(LocalDensity.current) { height.toDp() }
+}
 
 /**
- * The home's `lyrics` pane content (docs/design.md §6.1/§6.6): the sung
- * line in faint, the current one in the chosen `lyrics_style`, the next
- * ones in fg then dim; `sem letra` in faint when there is nothing to show.
- * Plain lyrics show their first lines, dim (no time to follow).
+ * The home's `lyrics` pane content (docs/design.md §6.1/§6.6): the current
+ * line in the chosen `lyrics_style`, whole (it wraps) and vertically
+ * centered, with as many sung lines above (faint) and next ones below (fg
+ * then dim) as fit entirely; `sem letra` in faint when there is nothing to
+ * show. Plain lyrics show their first lines, dim (no time to follow).
  */
 @Composable
 private fun LyricsPreview(uiState: PlayerUiState, state: LyricsState, requestedStyle: LyricsStyle) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val textStyle = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp())
-    Column(modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val lines = (maxHeight / textLineHeight()).roundToInt().coerceAtLeast(1)
         when (val lyrics = state.loaded?.lyrics) {
             is Lyrics.Synced -> {
                 val animationsOff = rememberAnimationsDisabled()
@@ -168,35 +202,74 @@ private fun LyricsPreview(uiState: PlayerUiState, state: LyricsState, requestedS
                 val clock by rememberLyricsClock(uiState.positionMs, uiState.isPlaying, smooth = style == LyricsStyle.Typewriter && !animationsOff)
                 val blink by rememberCursorBlink(enabled = !animationsOff && style == LyricsStyle.Cursor)
                 val current = LyricsTimeline.currentLineIndex(lyrics.lines, clock, state.totalOffsetMs)
-                val first = (current - 1).coerceAtLeast(0).coerceAtMost((lyrics.lines.size - LYRICS_PREVIEW_LINES).coerceAtLeast(0))
-                for (index in first until minOf(first + LYRICS_PREVIEW_LINES, lyrics.lines.size)) {
-                    val line = lyrics.lines[index]
-                    if (index == current) {
+                // Before the first line is sung, it's the one centered, still as a next one.
+                val center = current.coerceIn(0, lyrics.lines.lastIndex.coerceAtLeast(0))
+                val sideLine: @Composable (Int) -> Unit = { index ->
+                    BasicText(
+                        text = LYRICS_LINE_INDENT + lyrics.lines[index].text.ifBlank { "·" },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = textStyle.copy(color = lyricsLineColor(index, current, tokens, nextInFg = 1)),
+                    )
+                }
+                val above = (center - 1 downTo 0).take(lines / 2)
+                val below = (center + 1..lyrics.lines.lastIndex).take(lines / 2)
+                CenteredLines(above = above.size, modifier = Modifier.fillMaxSize()) {
+                    if (center == current) {
+                        val line = lyrics.lines[center]
                         val filled = if (style == LyricsStyle.Typewriter) {
-                            LyricsTimeline.filledChars(line, lyrics.lines.getOrNull(index + 1)?.timeMs, clock, state.totalOffsetMs, stepped = animationsOff)
+                            LyricsTimeline.filledChars(line, lyrics.lines.getOrNull(center + 1)?.timeMs, clock, state.totalOffsetMs, stepped = animationsOff)
                         } else {
                             null
                         }
                         BasicText(
                             text = currentLyricsLine(line.text, style, filled, blink, tokens),
-                            maxLines = 1,
+                            maxLines = lines,
                             overflow = TextOverflow.Ellipsis,
                             style = textStyle,
                         )
                     } else {
-                        BasicText(
-                            text = LYRICS_LINE_INDENT + line.text.ifBlank { "·" },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = textStyle.copy(color = lyricsLineColor(index, current, tokens, nextInFg = 1)),
-                        )
+                        sideLine(center)
                     }
+                    above.forEach { sideLine(it) }
+                    below.forEach { sideLine(it) }
                 }
             }
-            is Lyrics.Plain -> lyrics.lines.filter { it.isNotBlank() }.take(LYRICS_PREVIEW_LINES).forEach { line ->
-                BasicText(line, maxLines = 1, overflow = TextOverflow.Ellipsis, style = textStyle.copy(color = tokens.dim))
+            is Lyrics.Plain -> Column {
+                lyrics.lines.filter { it.isNotBlank() }.take(lines).forEach { line ->
+                    BasicText(line, maxLines = 1, overflow = TextOverflow.Ellipsis, style = textStyle.copy(color = tokens.dim))
+                }
             }
             null -> BasicText(if (state.loading) "" else "sem letra", style = textStyle.copy(color = tokens.faint))
+        }
+    }
+}
+
+/**
+ * The first child centered in the height; the next [above] ones stacked up
+ * from it, nearest first, and the rest down. A line that wouldn't fit whole
+ * isn't drawn, nor is anything past it.
+ */
+@Composable
+private fun CenteredLines(above: Int, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val lines = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val center = lines.firstOrNull() ?: return@layout
+            val centerTop = ((constraints.maxHeight - center.height) / 2).coerceAtLeast(0)
+            center.place(0, centerTop)
+            var top = centerTop
+            for (line in lines.drop(1).take(above)) {
+                top -= line.height
+                if (top < 0) break
+                line.place(0, top)
+            }
+            var bottom = centerTop + center.height
+            for (line in lines.drop(1 + above)) {
+                if (bottom + line.height > constraints.maxHeight) break
+                line.place(0, bottom)
+                bottom += line.height
+            }
         }
     }
 }
@@ -207,6 +280,7 @@ private fun NowPlayingPane(
     onOpenPlayer: () -> Unit,
     libraryHasTracks: Boolean,
     onOpenLibrary: () -> Unit,
+    onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
@@ -227,43 +301,78 @@ private fun NowPlayingPane(
         onOpenMode = if (hasTrack) onOpenPlayer else null,
         openModeDescription = "abrir modo player",
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                TrackCover(
-                    coverArt = uiState.coverArt,
-                    seed = uiState.currentTitle?.hashCode() ?: 0,
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clickable(enabled = hasTrack) { onOpenPlayer() },
-                )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            TrackCover(
+                coverArt = uiState.coverArt,
+                seed = uiState.currentTitle?.hashCode() ?: 0,
+                modifier = Modifier
+                    .size(COVER_SIZE)
+                    .clickable(enabled = hasTrack) { onOpenPlayer() },
+            )
 
-                Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
-                    BasicText(
-                        text = uiState.currentTitle ?: "no track loaded",
-                        style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(3)),
+            Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+                val titleStyle = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp(3))
+                val bodyStyle = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp())
+                val title = uiState.currentTitle ?: "no track loaded"
+                val rows = if (hasTrack) {
+                    listOf(
+                        "artist" to (uiState.currentArtist ?: "—"),
+                        "album" to (uiState.currentAlbum ?: "—"),
+                        "time" to "${formatMs(uiState.positionMs)} / ${formatMs(uiState.durationMs)}",
+                        "codec" to formatCodecSummary(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz),
+                        "queue" to "${uiState.currentIndex + 1} / ${uiState.queueSize}",
                     )
-                    if (hasTrack) {
-                        MetaRow("artist", uiState.currentArtist ?: "—")
-                        MetaRow("album", uiState.currentAlbum ?: "—")
-                        MetaRow("time", "${formatMs(uiState.positionMs)} / ${formatMs(uiState.durationMs)}")
-                        MetaRow("codec", formatCodecSummary(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz))
-                        MetaRow("queue", "${uiState.currentIndex + 1} / ${uiState.queueSize}")
-                    } else {
-                        BasicText(
-                            text = if (libraryHasTracks) "nada tocando · :4 abre a library" else "library vazia · :4 para adicionar música",
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .clickable { onOpenLibrary() },
-                            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+                } else {
+                    emptyList()
+                }
+                val hint = if (libraryHasTracks) "nada tocando · :4 abre a library" else "library vazia · :4 para adicionar música"
+                val measurer = rememberTextMeasurer()
+                BoxWithConstraints {
+                    // The logo only takes room no text wants: the widest line, unwrapped, decides.
+                    val textWidth = with(LocalDensity.current) {
+                        val widest = maxOf(
+                            measurer.measure(title, titleStyle, softWrap = false).size.width,
+                            (if (hasTrack) rows.map { (label, value) -> label.padEnd(META_LABEL_COLUMNS) + value } else listOf(hint))
+                                .maxOf { measurer.measure(it, bodyStyle, softWrap = false).size.width },
                         )
+                        widest.toDp()
+                    }
+                    val logoWidth = (maxWidth - textWidth - LOGO_GAP).coerceAtMost(LOGO_WIDTH)
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            BasicText(text = title, style = titleStyle)
+                            rows.forEach { (label, value) -> MetaRow(label, value) }
+                            if (!hasTrack) {
+                                BasicText(text = hint, modifier = Modifier.padding(top = 8.dp).clickable { onOpenLibrary() }, style = bodyStyle)
+                            }
+                        }
+                        if (logoWidth >= LOGO_MIN_WIDTH) {
+                            Box(
+                                modifier = Modifier
+                                    .clickable(onClick = onOpenAbout)
+                                    .semantics {
+                                        contentDescription = "logo do ishell, toque para abrir o sobre"
+                                        role = Role.Button
+                                    },
+                            ) {
+                                AsciiLogoText(AsciiLogoSize.Small, width = logoWidth)
+                            }
+                        }
                     }
                 }
+                ThemePaletteRow(tokens = tokens, modifier = Modifier.fillMaxWidth().padding(top = density.space(8.dp)), barHeight = 7.dp)
             }
-
-            ThemePaletteRow(tokens = tokens, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         }
     }
 }
+
+/** As on the board. */
+private val COVER_SIZE = 80.dp
+
+/** The logo's width on the board; with less room it shrinks, down to [LOGO_MIN_WIDTH], where it stops being legible and goes away. */
+private val LOGO_WIDTH = 108.dp
+private val LOGO_MIN_WIDTH = 84.dp
+private val LOGO_GAP = 8.dp
 
 /** "artist " — the longest label plus one space. */
 private const val META_LABEL_COLUMNS = 7
@@ -283,39 +392,5 @@ private fun MetaRow(label: String, value: String) {
             text = value,
             style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
-    }
-}
-
-@Composable
-private fun UpNextList(uiState: PlayerUiState) {
-    val tokens = IshellTheme.tokens
-    val density = IshellTheme.density
-    val style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp())
-    val measurer = rememberTextMeasurer()
-    val lineHeight = remember(measurer, style) { measurer.measure("Ag", style).size.height }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val upNext = UpNext.of(uiState.queueTitles, uiState.queueDurationsMs, uiState.currentIndex, lines = constraints.maxHeight / lineHeight)
-        Column(modifier = Modifier.fillMaxWidth()) {
-            upNext.titles.forEachIndexed { index, title ->
-                val isCurrent = index == 0
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isCurrent) {
-                        val playbackState = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused
-                        PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
-                        BasicText(" ", style = style)
-                    } else {
-                        BasicText("  ", style = style)
-                    }
-                    BasicText(
-                        text = title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = style.copy(color = if (isCurrent) tokens.accent else tokens.fg),
-                    )
-                }
-            }
-            upNext.footer?.let { BasicText(it, maxLines = 1, style = style.copy(color = tokens.dim, fontSize = density.textSp(-1))) }
-        }
     }
 }
