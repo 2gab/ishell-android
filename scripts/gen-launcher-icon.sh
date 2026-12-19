@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Regenerates the adaptive launcher icon's foreground/monochrome PNGs (one
-# per density) from docs/design/brand/ishell_mark_1024.png. Reproducible:
-# deterministic ffmpeg filter graph, no randomness, same input bytes always
-# produce the same output bytes.
+# Regenerates every PNG made from docs/design/brand/ishell_mark_1024.png: the
+# adaptive launcher icon's foreground/monochrome (one per density) and
+# drawable-nodpi/ic_ishell_mark.png. Reproducible: deterministic ffmpeg filter
+# graph, no randomness, same input bytes always produce the same output bytes.
+#
+# This script is GPL; the PNGs it reads and writes are the ishell logo and are
+# not (see the .license file next to each of them).
 #
 # minSdk is 26 (the API level that introduced adaptive icons), so there is no
 # legacy/pre-adaptive icon to also generate here.
@@ -15,41 +18,48 @@ cd "$(dirname "$0")/.."
 SRC="docs/design/brand/ishell_mark_1024.png"
 RES_DIR="app/src/main/res"
 
-# Mark's bounding box inside the 1024x1024 source (measured once with
-# `ffmpeg -i "$SRC" -vf alphaextract,cropdetect=24:1:0 ...` — see the PR
-# description). The source asset is a fixed, versioned file; recompute this
-# only if docs/design/brand/ishell_mark_1024.png itself changes.
-BBOX_W=784
-BBOX_H=576
-BBOX_X=120
-BBOX_Y=228
+# The whole mark (spiral and three waves, the faintest one included) inside
+# the 1024x1024 source: bounding box (111,130)-(913,894), smallest enclosing
+# circle centered at (548,534) with radius 443. Recompute only if the source
+# file changes.
+#
+# An adaptive icon is a 108dp canvas whose safe zone is the centered circle
+# 66dp across (docs/design.md §9). The enclosing circle is scaled to 62dp, so
+# the mark keeps 2dp from the edge of the safe zone under any launcher mask:
+# the canvas is 2 * 443 * 108 / 62 = 1543 source pixels, mark's circle centered.
+CANVAS=1543
+PAD_X=$((CANVAS / 2 - 548))
+PAD_Y=$((CANVAS / 2 - 534))
 
-# Adaptive icon canvas is 108dp; the safe zone is a centered 66dp square
-# (docs/design.md §9) -- the mark's bounding box is scaled so its longer
-# side equals 66/108 of the canvas, then centered on transparent padding.
-# canvas = 108 * scale, mark = canvas * 66/108, both exact integers for
-# every density below.
-declare -A DENSITY_SCALE=( [mdpi]=1 [hdpi]=1.5 [xhdpi]=2 [xxhdpi]=3 [xxxhdpi]=4 )
+# Scaled with premultiplied alpha, so transparent pixels don't darken the edges.
+scaled() { echo "premultiply=inplace=1,scale=$1:flags=area,unpremultiply=inplace=1,format=rgba"; }
 
-for density in "${!DENSITY_SCALE[@]}"; do
-  scale=${DENSITY_SCALE[$density]}
-  canvas=$(awk -v s="$scale" 'BEGIN { printf "%d", 108 * s }')
-  mark=$(awk -v c="$canvas" 'BEGIN { printf "%d", c * 66 / 108 }')
+declare -A DENSITY_PX=( [mdpi]=108 [hdpi]=162 [xhdpi]=216 [xxhdpi]=324 [xxxhdpi]=432 )
+
+for density in "${!DENSITY_PX[@]}"; do
+  px=${DENSITY_PX[$density]}
   dir="$RES_DIR/drawable-$density"
   mkdir -p "$dir"
 
   fg="$dir/ic_launcher_foreground.png"
   ffmpeg -y -loglevel error -i "$SRC" -vf \
-    "crop=${BBOX_W}:${BBOX_H}:${BBOX_X}:${BBOX_Y},scale=w=${mark}:h=${mark}:force_original_aspect_ratio=decrease,pad=${canvas}:${canvas}:(ow-iw)/2:(oh-ih)/2:color=0x00000000" \
+    "format=gbrap,pad=${CANVAS}:${CANVAS}:${PAD_X}:${PAD_Y}:color=0x00000000,$(scaled "$px:$px")" \
     -frames:v 1 -update 1 "$fg"
 
-  # Monochrome (Android 13+ themed icons): same alpha silhouette, flattened
-  # to a single opaque tone -- the system discards the color and tints by
-  # alpha, so the exact tone chosen here doesn't matter.
+  # Monochrome (Android 13+ themed icons): the same silhouette in one opaque
+  # tone. The system tints by alpha, so the waves' transparency is flattened
+  # first -- otherwise the outer ones would all but vanish.
   mono="$dir/ic_launcher_monochrome.png"
-  ffmpeg -y -loglevel error -i "$fg" -f lavfi -i "color=c=black:s=${canvas}x${canvas}" \
-    -filter_complex "[0]alphaextract[a];[1][a]alphamerge" \
+  ffmpeg -y -loglevel error -i "$SRC" -vf \
+    "format=gbrap,pad=${CANVAS}:${CANVAS}:${PAD_X}:${PAD_Y}:color=0x00000000,lutrgb=r=0:g=0:b=0:a='clip(val*4,0,255)',$(scaled "$px:$px")" \
     -frames:v 1 -update 1 "$mono"
 
-  echo "generated $fg and $mono (${canvas}x${canvas}, mark ${mark}x${mark})"
+  echo "generated $fg and $mono (${px}x${px})"
 done
+
+# The mark alone, whole, with 8 source pixels around its bounding box.
+mark="$RES_DIR/drawable-nodpi/ic_ishell_mark.png"
+ffmpeg -y -loglevel error -i "$SRC" -vf \
+  "format=gbrap,crop=818:780:103:122,$(scaled "192:-1")" \
+  -frames:v 1 -update 1 "$mark"
+echo "generated $mark"
