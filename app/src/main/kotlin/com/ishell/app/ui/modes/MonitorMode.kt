@@ -34,7 +34,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -47,7 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -66,6 +64,7 @@ import com.ishell.app.ui.components.DotBar
 import com.ishell.app.ui.components.DotCell
 import com.ishell.app.ui.components.DotLeader
 import com.ishell.app.ui.components.DotSparkline
+import com.ishell.app.ui.components.GrowingStack
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
@@ -130,7 +129,7 @@ fun MonitorMode(
         } else {
             val viewport = maxHeight
             Box(Modifier.verticalScroll(rememberScrollState())) {
-                GrowingFirst(viewport = viewport, minFirst = AUDIO_MIN_HEIGHT, gap = gap) {
+                GrowingStack(viewport = viewport, growing = 0, minGrowing = AUDIO_MIN_HEIGHT, gap = gap) {
                     AudioPane(meter, fields.fmt, Modifier.fillMaxSize())
                     panes()
                 }
@@ -141,21 +140,6 @@ fun MonitorMode(
 
 /** `audio` still reads as a graph at this height; under it, the screen scrolls instead. */
 private val AUDIO_MIN_HEIGHT = 120.dp
-
-/** Two children stacked: the second as tall as its content, the first filling what's left of [viewport] (never under [minFirst]). */
-@Composable
-private fun GrowingFirst(viewport: Dp, minFirst: Dp, gap: Dp, content: @Composable () -> Unit) {
-    Layout(content) { (first, second), constraints ->
-        val rest = second.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-        val gapPx = gap.roundToPx()
-        val height = (viewport.roundToPx() - rest.height - gapPx).coerceAtLeast(minFirst.roundToPx())
-        val grown = first.measure(Constraints.fixed(constraints.maxWidth, height))
-        layout(constraints.maxWidth, height + gapPx + rest.height) {
-            grown.place(0, 0)
-            rest.place(0, height + gapPx)
-        }
-    }
-}
 
 private fun textStyle(color: Color, size: TextUnit, align: TextAlign = TextAlign.Unspecified, weight: FontWeight? = null) =
     TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = size, textAlign = align, fontWeight = weight)
@@ -348,7 +332,7 @@ private fun TrackPane(title: String?, fields: TrackFields, modifier: Modifier) {
     Pane(
         label = "track · $name",
         // `Pane` lowercases its labels; a track title keeps its own case.
-        labelText = "track · $name",
+        labelText = AnnotatedString("track · $name"),
         quietLabel = true,
         contentDescription = "faixa $name: codec ${fields.codec}, rate ${fields.rate}, fmt ${fields.fmt}, size ${fields.size}, " +
             "mbid $mbid, acoustid $acoustid",
