@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,9 +47,6 @@ import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.VizStyle
 
-/** `up next` never shows more than this many queued titles (docs/design.md §6.1). */
-private const val MAX_UP_NEXT_LINES = 8
-
 /** `cava`'s floor so it never collapses to an unreadable strip in landscape (same idea as `PlayerMode`'s own floor). */
 private val CAVA_MIN_HEIGHT = 120.dp
 
@@ -61,7 +60,7 @@ private val CAVA_MIN_HEIGHT = 120.dp
  * Panes are sized to their *content*, not stretched to fill the mode area
  * (visual review item 3): `cava` gets a fixed quarter of the available
  * height (floored at [CAVA_MIN_HEIGHT] so it never collapses to a sliver in
- * landscape), `up next` wraps its (capped) line count. Whatever's left below
+ * landscape) and `up next` the same height, listing what fits ([UpNext]). Whatever's left below
  * shows the wallpaper through — this composable never paints that area
  * itself, so [com.ishell.app.ui.components.MountainWallpaper], drawn as an
  * earlier sibling in `IshellApp`, shows through untouched.
@@ -118,7 +117,7 @@ fun IshellHomeMode(
 
                 Pane(
                     label = "up next",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(cavaHeight),
                     contentDescription = "up next, próximas faixas na fila",
                 ) {
                     UpNextList(uiState)
@@ -291,41 +290,32 @@ private fun MetaRow(label: String, value: String) {
 private fun UpNextList(uiState: PlayerUiState) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    val upcoming = uiState.queueTitles.drop(uiState.currentIndex).take(MAX_UP_NEXT_LINES)
-    val remaining = (uiState.queueSize - uiState.currentIndex - 1).coerceAtLeast(0)
+    val style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp())
+    val measurer = rememberTextMeasurer()
+    val lineHeight = remember(measurer, style) { measurer.measure("Ag", style).size.height }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        upcoming.forEachIndexed { index, title ->
-            val isCurrent = index == 0
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isCurrent) {
-                    val playbackState = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused
-                    PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
-                    BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
-                } else {
-                    BasicText("  ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val upNext = UpNext.of(uiState.queueTitles, uiState.queueDurationsMs, uiState.currentIndex, lines = constraints.maxHeight / lineHeight)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            upNext.titles.forEachIndexed { index, title ->
+                val isCurrent = index == 0
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isCurrent) {
+                        val playbackState = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused
+                        PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
+                        BasicText(" ", style = style)
+                    } else {
+                        BasicText("  ", style = style)
+                    }
+                    BasicText(
+                        text = title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = style.copy(color = if (isCurrent) tokens.accent else tokens.fg),
+                    )
                 }
-                BasicText(
-                    text = title,
-                    style = TextStyle(
-                        color = if (isCurrent) tokens.accent else tokens.fg,
-                        fontFamily = IshellFontFamily,
-                        fontSize = density.textSp(),
-                    ),
-                )
             }
-        }
-        if (uiState.queueSize > 0) {
-            val footer = if (remaining == 0) {
-                "fim da fila"
-            } else {
-                "+$remaining · ${formatMs(uiState.queueRemainingMs)}"
-            }
-            BasicText(
-                text = footer,
-                modifier = Modifier.padding(top = 4.dp),
-                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
-            )
+            upNext.footer?.let { BasicText(it, maxLines = 1, style = style.copy(color = tokens.dim, fontSize = density.textSp(-1))) }
         }
     }
 }
