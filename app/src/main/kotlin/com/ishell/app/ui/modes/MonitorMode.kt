@@ -55,8 +55,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ishell.app.jobs.JobRow
 import com.ishell.app.jobs.JobState
 import com.ishell.app.monitor.BlockMeter
-import com.ishell.app.monitor.CPU_HISTORY
 import com.ishell.app.monitor.DotGrid
+import com.ishell.app.monitor.JobCounts
 import com.ishell.app.monitor.MonitorFormat
 import com.ishell.app.monitor.MonitorViewModel
 import com.ishell.app.monitor.OutputState
@@ -111,8 +111,8 @@ fun MonitorMode(
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             LevelsPane(meter, Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                TrackPane(title, fields, Modifier.weight(1f).fillMaxHeight())
-                OutputPane(output, Modifier.weight(1f).fillMaxHeight())
+                TrackPane(title, fields, Modifier.weight(TRACK_WEIGHT).fillMaxHeight())
+                OutputPane(output, Modifier.weight(2f - TRACK_WEIGHT).fillMaxHeight())
             }
             JobsPane(jobs, onKill, Modifier.fillMaxWidth())
         }
@@ -315,22 +315,26 @@ private val LEVEL_BLOCK = 7.2.dp
 /** These two share a row, so on a narrow phone their values are one size down (as on the board). */
 private const val FIELD_DELTA = -1
 
-/** `acoustid`, the widest key; the gap after it is 5dp, so `44.1k 16b st` fits on a 360dp screen. */
-private const val FIELD_KEY_CHARS = 8
+/** The widest key of each pane (`acoustid`, `latency`) plus one character of space before the values. */
+private const val TRACK_KEY_CHARS = 9
+private const val OUTPUT_KEY_CHARS = 8
 
+/** Out of 2: the few dp more than half that let `acoustid` + a space + `44.1k 16b st` fit on a 360dp screen. */
+private const val TRACK_WEIGHT = 1.02f
+
+/** Padded with spaces, not to a dp width: the gap is then a whole character at any font size. */
 @Composable
-private fun FieldKey(key: String) = BasicText(
-    key,
-    Modifier.width(charsWidth(FIELD_KEY_CHARS, FIELD_DELTA) + 5.dp),
+private fun FieldKey(key: String, chars: Int) = BasicText(
+    key.padEnd(chars),
     softWrap = false,
     maxLines = 1,
     style = textStyle(IshellTheme.tokens.accent, IshellTheme.density.textSp(FIELD_DELTA), weight = FontWeight.Bold),
 )
 
 @Composable
-private fun Field(key: String, value: String, color: Color = IshellTheme.tokens.fg) {
+private fun Field(key: String, value: String, color: Color = IshellTheme.tokens.fg, keyChars: Int = TRACK_KEY_CHARS) {
     Row {
-        FieldKey(key)
+        FieldKey(key, keyChars)
         BasicText(value, maxLines = 1, overflow = TextOverflow.Ellipsis, style = textStyle(color, IshellTheme.density.textSp(FIELD_DELTA)))
     }
 }
@@ -387,12 +391,12 @@ private fun OutputPane(state: OutputState, modifier: Modifier) {
                 },
                 sizeDelta = FIELD_DELTA,
             )
-            Field("latency", latency)
+            Field("latency", latency, keyChars = OUTPUT_KEY_CHARS)
             GraphField("buffer", buffer) {
                 BlockRow(BlockMeter.buffer(state.bufferAheadMs, PlaybackProbe.targetBufferMs), BlockMeter.BUFFER_BLOCKS, tokens.accent)
             }
-            GraphField("cpu", cpu) { DotSparkline(DotGrid.sparkline(state.cpuHistory, CPU_HISTORY), tokens.ok) }
-            Field("bat", battery)
+            GraphField("cpu", cpu) { DotSparkline(state.cpuHistory, DotGrid.BAR_CELLS, tokens.ok) }
+            Field("bat", battery, keyChars = OUTPUT_KEY_CHARS)
         }
     }
 }
@@ -401,7 +405,7 @@ private fun OutputPane(state: OutputState, modifier: Modifier) {
 @Composable
 private fun GraphField(key: String, value: String, graph: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        FieldKey(key)
+        FieldKey(key, OUTPUT_KEY_CHARS)
         graph()
         BasicText(
             value,
@@ -445,7 +449,7 @@ private fun JobsPane(jobs: List<JobRow>, onKill: (Int) -> Unit, modifier: Modifi
             Line(
                 buildAnnotatedString {
                     withStyle(SpanStyle(color = tokens.dim)) { append("${MonitorFormat.jobsActive(jobs)} · ") }
-                    append(jobs.size.toString())
+                    append(JobCounts.of(jobs).total.toString())
                 },
                 Modifier.align(Alignment.End),
                 sizeDelta = CORNER_DELTA,

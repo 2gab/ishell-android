@@ -51,20 +51,34 @@ object DotCell {
     }
 }
 
-/** A one-cell-high graph: [heights] dots lit from the bottom of each column. */
+/** A one-cell-high graph of the last percentages in [values] ([DotGrid.sparkline]), [cells] wide. */
 @Composable
-fun DotSparkline(heights: List<Int>, color: Color, modifier: Modifier = Modifier) {
+fun DotSparkline(values: List<Double>, cells: Int, color: Color, modifier: Modifier = Modifier) =
+    DotSparkline(values, color, modifier.width(DotCell.WIDTH * cells))
+
+/** The same, with as many cells as fit in the width [modifier] gives it; columns with no sample yet get one dot in [emptyColor]. */
+@Composable
+fun DotSparkline(values: List<Double>, color: Color, modifier: Modifier = Modifier, emptyColor: Color = Color.Transparent) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-    Canvas(modifier.width(DotCell.WIDTH * (heights.size / DotGrid.COLUMNS)).height(DotCell.HEIGHT)) {
+    Canvas(modifier.height(DotCell.HEIGHT)) {
         with(DotCell) {
+            // Rounded: a width of exactly n cells may come out a fraction of a pixel short.
+            val heights = DotGrid.sparkline(values, ((size.width + 1f) / WIDTH.toPx()).toInt() * DotGrid.COLUMNS)
             val points = FloatArray(heights.sum() * 2)
+            val empty = FloatArray(heights.count { it == 0 } * 2)
             var n = 0
+            var e = 0
             heights.forEachIndexed { column, height ->
+                if (height == 0) {
+                    empty[e++] = dotX(column)
+                    empty[e++] = dotY(DotGrid.ROWS - 1)
+                }
                 for (row in DotGrid.ROWS - height until DotGrid.ROWS) {
                     points[n++] = dotX(column)
                     points[n++] = dotY(row)
                 }
             }
+            if (emptyColor != Color.Transparent) drawDots(empty, e, emptyColor, paint)
             drawDots(points, n, color, paint)
         }
     }

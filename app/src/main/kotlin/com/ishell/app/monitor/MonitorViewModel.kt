@@ -44,8 +44,11 @@ data class OutputState(
     val battery: BatteryReading = BatteryReading.Unknown,
 )
 
-/** One sample per dot column of the cpu sparkline: the last 12 s. */
-const val CPU_HISTORY = 12
+/** Samples kept for the cpu sparklines, one per dot column: enough for the home's, as wide as its pane. */
+const val CPU_HISTORY = 120
+
+/** A longer pause than this in the sampling (no screen showing it) starts the sparkline over. */
+private const val CPU_HISTORY_GAP_MS = 5_000L
 
 /** The playing item's format plus what was read from its file. */
 data class TrackState(val tech: TrackTech, val file: AudioFileFacts)
@@ -64,6 +67,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private val batteryManager = application.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     private val cpuMeter = CpuMeter(Runtime.getRuntime().availableProcessors())
     private val battery = BatteryEstimator()
+    private val cpuHistory = ArrayDeque<Double>()
+    private var cpuHistoryAtMs = 0L
     private var fullChargeUah: Double? = null
 
     val jobs: StateFlow<List<JobRow>> = application.jobs.jobs
@@ -77,18 +82,21 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
     val output: StateFlow<OutputState> = flow {
-        val history = ArrayDeque<Double>()
         try {
             while (true) {
-                val cpu = cpuMeter.sample(Process.getElapsedCpuTime(), SystemClock.elapsedRealtime())
-                if (cpu != null) history.addLast(cpu)
-                if (history.size > CPU_HISTORY) history.removeFirst()
+                val nowMs = SystemClock.elapsedRealtime()
+                val cpu = cpuMeter.sample(Process.getElapsedCpuTime(), nowMs)
+                // Kept here, not in this flow: going from the home to mode 7 restarts it.
+                if (nowMs - cpuHistoryAtMs > CPU_HISTORY_GAP_MS) cpuHistory.clear()
+                cpuHistoryAtMs = nowMs
+                if (cpu != null) cpuHistory.addLast(cpu)
+                if (cpuHistory.size > CPU_HISTORY) cpuHistory.removeFirst()
                 emit(
                     OutputState(
                         output = PlaybackProbe.readOutput(),
                         bufferAheadMs = PlaybackProbe.bufferedAheadMs(),
                         cpuPercent = cpu,
-                        cpuHistory = history.toList(),
+                        cpuHistory = cpuHistory.toList(),
                         battery = sampleBattery(),
                     ),
                 )
