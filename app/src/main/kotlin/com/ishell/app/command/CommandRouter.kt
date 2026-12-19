@@ -125,6 +125,8 @@ class CommandRouter(
      * argument was given, before the router switches to mode `8`.
      */
     private val onStats: (period: StatsPeriod?, topKind: StatsTopKind?) -> Unit = { _, _ -> },
+    /** `:about` (docs/design.md §6.9): mode `C` should open at `[sobre]`; called once the router has switched to it. */
+    private val onAbout: () -> Unit = {},
     /** `:kill <n>` (docs/design.md §6.7) — `JobRegistry.kill` in the app. */
     private val onKill: (job: Int) -> KillResult = { KillResult.Unknown },
 ) {
@@ -186,6 +188,8 @@ class CommandRouter(
     fun clearHistory(): Echo = dispatch("history clear")
     fun statsPeriod(period: StatsPeriod): Echo = dispatch("stats ${period.token}")
     fun statsTop(kind: StatsTopKind): Echo = dispatch("stats top ${kind.token}")
+
+    fun about(): Echo = dispatch("about")
 
     fun kill(job: Int): Echo = dispatch("kill $job")
 
@@ -348,6 +352,14 @@ class CommandRouter(
         }
         Command.Monitor -> {
             if (switchMode(ModeRegistry.MONITOR)) Echo(": monitor", "modo monitor") else unknownCommandEcho(trimmedInput)
+        }
+        Command.About -> {
+            if (switchMode(ModeRegistry.CONFIG)) {
+                onAbout()
+                Echo(": about", "modo config, sobre o ishell")
+            } else {
+                unknownCommandEcho(trimmedInput)
+            }
         }
         is Command.Kill -> when (onKill(command.job)) {
             KillResult.Killed -> Echo(": kill ${command.job}", "job ${command.job} parado")

@@ -34,7 +34,7 @@ sealed interface Command {
     /** `:queue add` — adds whatever's currently selected in library mode to the end of the queue. */
     data object QueueAddSelection : Command
 
-    /** `:w [mensagem]` — commits the worktree onto the checked-out playlist (docs/design.md §6.3). */
+    /** `:w [mensagem]`, or `:commit [mensagem]` — commits the worktree onto the checked-out playlist (docs/design.md §6.3). */
     data class Write(val message: String?) : Command
 
     /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out. */
@@ -96,6 +96,9 @@ sealed interface Command {
 
     /** `:monitor` — opens mode `7` (docs/design.md §6.7). */
     data object Monitor : Command
+
+    /** `:about` — opens mode `C` at its `[sobre]` section (docs/design.md §6.9). */
+    data object About : Command
 
     /** `:kill <n>` — stops the job with that number in mode 7's list, if it can be stopped. */
     data class Kill(val job: Int) : Command
@@ -174,7 +177,7 @@ object CommandParser {
             "add-folder" -> Command.AddFolder
             "sources" -> Command.Sources
             "queue" -> parseQueue(rest)
-            "w" -> Command.Write(rest.ifBlank { null })
+            "w", "commit" -> Command.Write(rest.ifBlank { null })
             "branch" -> rest.ifBlank { null }?.let { Command.CreateBranch(it) }
             "co" -> rest.ifBlank { null }?.let { Command.Checkout(it, force) }
             "rm" -> Command.RemoveSelected
@@ -188,6 +191,7 @@ object CommandParser {
             "history" -> if (rest == "clear") Command.ClearHistory else null
             "stats" -> parseStats(rest)
             "monitor" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
+            "about" -> if (rest.isEmpty()) Command.About else Command.BadArgument(INVALID_ARGUMENT, "about $rest")
             "kill" -> parseKill(rest)
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
             "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
