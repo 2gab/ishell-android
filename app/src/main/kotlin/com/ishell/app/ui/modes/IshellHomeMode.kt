@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.PlayerUiState
@@ -73,6 +74,9 @@ private const val LYRICS_WEIGHT = 0.41f
 
 /** Text lines in `lyrics` and `monitor`: odd, so the current lyrics line has as many above as below. */
 private const val LYRICS_LINES = 5
+
+/** How many sizes down the current line may go to fit whole. */
+private const val LYRICS_MIN_DELTA = -4
 
 /** In landscape: as many as `monitor` has. */
 private const val LYRICS_LINES_WIDE = 4
@@ -195,6 +199,8 @@ private fun LyricsPreview(uiState: PlayerUiState, state: LyricsState, requestedS
     val textStyle = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp())
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val lines = (maxHeight / textLineHeight()).roundToInt().coerceAtLeast(1)
+        val measurer = rememberTextMeasurer()
+        val box = constraints
         when (val lyrics = state.loaded?.lyrics) {
             is Lyrics.Synced -> {
                 val animationsOff = rememberAnimationsDisabled()
@@ -222,11 +228,18 @@ private fun LyricsPreview(uiState: PlayerUiState, state: LyricsState, requestedS
                         } else {
                             null
                         }
+                        // A line too long even for the whole pane gets smaller instead of cut.
+                        val fitting = remember(line.text, style, box, textStyle) {
+                            val widest = currentLyricsLine(line.text, style, line.text.length, true, tokens)
+                            (0 downTo LYRICS_MIN_DELTA).map { textStyle.copy(fontSize = density.textSp(it)) }.let { sizes ->
+                                sizes.firstOrNull { measurer.measure(widest, it, constraints = Constraints(maxWidth = box.maxWidth)).size.height <= box.maxHeight }
+                                    ?: sizes.last()
+                            }
+                        }
                         BasicText(
                             text = currentLyricsLine(line.text, style, filled, blink, tokens),
-                            maxLines = lines,
                             overflow = TextOverflow.Ellipsis,
-                            style = textStyle,
+                            style = fitting,
                         )
                     } else {
                         sideLine(center)
