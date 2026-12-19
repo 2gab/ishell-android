@@ -171,6 +171,24 @@ class PlayTrackerTest {
     }
 
     @Test
+    fun `an entry the player lands on already stopped records nothing until it is played`() {
+        tracker.onItemChanged(songA, PlayEndReason.Skipped)
+        tracker.onPlayingChanged(true)
+        clock.advance(6_000)
+        // The last track is removed: the player stops on the one before it.
+        tracker.onPlayingChanged(false)
+        tracker.onItemChanged(songB, PlayEndReason.Stopped)
+        tracker.end(PlayEndReason.Completed) // STATE_ENDED
+        assertEquals(listOf("rec-a" to PlayEndReason.Stopped), sink.finished.map { it.recordingId to it.endReason })
+        assertEquals(6_000, sink.finished.single().playedMs)
+
+        tracker.onPlayingChanged(true)
+        clock.advance(4_000)
+        tracker.end(PlayEndReason.Stopped)
+        assertEquals("rec-b", sink.finished.last().recordingId)
+    }
+
+    @Test
     fun `the session opens when playback starts and captures the playlist checked out then`() {
         tracker.onItemChanged(songA, PlayEndReason.Skipped)
         clock.advance(5_000)

@@ -133,6 +133,9 @@ class PlaybackService : MediaSessionService() {
                     }
                     // null: QueueController rebuilt the queue around the same entry, the same session goes on.
                     val reasonForPrevious = playEndings.onTransition(next, transition) ?: return
+                    // The player may land on this entry without playing it (the last track of the queue
+                    // removed), and onIsPlayingChanged only comes after this: no play opens for it.
+                    if (!player.isPlaying) playTracker.onPlayingChanged(false)
                     playTracker.onItemChanged(next, reasonForPrevious)
                     publishTech(player.currentTracks)
                     player.duration.takeIf { it != C.TIME_UNSET }?.let(playTracker::onDurationKnown)
