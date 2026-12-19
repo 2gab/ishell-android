@@ -72,6 +72,12 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // REUSE sidecars of the logo files: they sit next to a PNG or TXT in
+        // res/ and assets/, where AAPT would otherwise refuse or package them.
+        ignoreAssetsPatterns += "!*.license"
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
