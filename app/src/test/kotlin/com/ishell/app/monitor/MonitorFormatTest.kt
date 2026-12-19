@@ -6,6 +6,7 @@ import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobRow
 import com.ishell.app.jobs.JobState
 import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.coreffi.IshellCore
 import com.ishell.player.monitor.TrackTech
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -26,10 +27,10 @@ class MonitorFormatTest {
 
     @Test
     fun `rate is the declared bitrate, else the file's average with a tilde`() {
-        assertEquals("320 kbps", MonitorFormat.rate(320_000, 12_300_000, 307_000))
-        assertEquals("128 kbps", MonitorFormat.rate(127_999, null, 0))
+        assertEquals("320k", MonitorFormat.rate(320_000, 12_300_000, 307_000))
+        assertEquals("128k", MonitorFormat.rate(127_999, null, 0))
         // 12.3 MB over 307.5 s = 320 kbps on average.
-        assertEquals("~320 kbps", MonitorFormat.rate(null, 12_300_000, 307_500))
+        assertEquals("~320k", MonitorFormat.rate(null, 12_300_000, 307_500))
         assertEquals("—", MonitorFormat.rate(null, null, 307_500))
         assertEquals("—", MonitorFormat.rate(null, 12_300_000, 0))
     }
@@ -52,8 +53,7 @@ class MonitorFormatTest {
         assertEquals("—", MonitorFormat.tag(false))
         assertEquals("~82 ms", MonitorFormat.latency(82))
         assertEquals("—", MonitorFormat.latency(null))
-        assertEquals("74%", MonitorFormat.percent(74))
-        assertEquals(listOf(0, 0, 6, 8), listOf(null, 0, 74, 100).map(MonitorFormat::bufferBlocks))
+        assertEquals(listOf("—", "0s", "32s"), listOf(null, 400L, 32_900L).map(MonitorFormat::buffer))
         assertEquals("3.1%", MonitorFormat.cpu(3.14))
         assertEquals("—", MonitorFormat.cpu(null))
     }
@@ -66,9 +66,25 @@ class MonitorFormatTest {
             assertEquals("rms −14.2 dB", MonitorFormat.rms(-14.2f))
             assertEquals("rms 0.0 dB", MonitorFormat.rms(-0.01f))
             assertEquals("rms —", MonitorFormat.rms(null))
+            assertEquals("peak −3.1", MonitorFormat.peak(-3.1f))
+            assertEquals("peak —", MonitorFormat.peak(null))
         } finally {
             Locale.setDefault(locale)
         }
+    }
+
+    @Test
+    fun `level is the meter's fill, on its −60 to 0 dB scale`() {
+        assertEquals(listOf("0%", "74%", "100%", "—"), listOf(-60f, -15.6f, 0f, null).map(MonitorFormat::level))
+    }
+
+    @Test
+    fun `the home pane's jobs and today`() {
+        val done = job(1, JobState.Done)
+        assertEquals("0 run", MonitorFormat.jobsActive(listOf(done)))
+        assertEquals("1 run · 1 wait", MonitorFormat.jobsActive(listOf(job(3, JobState.Run), job(2, JobState.Wait), done)))
+        assertEquals("2h14 · 31 plays", MonitorFormat.today(IshellCore.ListeningSummary(playCount = 31, listeningMs = 134 * 60_000L)))
+        assertEquals("—", MonitorFormat.today(null))
     }
 
     @Test
@@ -103,7 +119,7 @@ class MonitorFormatTest {
     fun `the track pane is filled from the format and the file`() {
         val tech = TrackTech("item-1", "content://x", "audio/mpeg", 320_000, 44_100, 2, null, hasMusicBrainzId = true)
         assertEquals(
-            TrackFields("mp3 cbr", "320 kbps", "44.1k st", "12.3 MB", hasMbid = true, hasAcoustId = false),
+            TrackFields("mp3 cbr", "320k", "44.1k st", "12.3 MB", hasMbid = true, hasAcoustId = false),
             TrackFields.of(tech, AudioFileFacts(12_300_000, BitrateMode.Constant), 307_000),
         )
     }

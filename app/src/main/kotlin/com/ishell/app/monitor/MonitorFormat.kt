@@ -7,6 +7,9 @@ import com.ishell.app.command.Echo
 import com.ishell.app.jobs.JobRow
 import com.ishell.app.jobs.JobState
 import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.app.stats.StatsFormat
+import com.ishell.coreffi.IshellCore
+import com.ishell.player.monitor.StereoLevels
 import com.ishell.player.monitor.TrackTech
 import androidx.compose.ui.graphics.Color
 import java.util.Locale
@@ -24,10 +27,10 @@ object MonitorFormat {
         return if (mode == null) codec else "$codec ${mode.token}"
     }
 
-    /** `320 kbps` as declared by the format, else `~256 kbps`: the file's average. */
+    /** `320k` (kbps) as declared by the format, else `~256k`: the file's average. */
     fun rate(bitrateBps: Int?, sizeBytes: Long?, durationMs: Long): String = when {
-        bitrateBps != null && bitrateBps > 0 -> "${(bitrateBps / 1000.0).roundToInt()} kbps"
-        sizeBytes != null && sizeBytes > 0 && durationMs > 0 -> "~${(sizeBytes * 8.0 / durationMs).roundToInt()} kbps"
+        bitrateBps != null && bitrateBps > 0 -> "${(bitrateBps / 1000.0).roundToInt()}k"
+        sizeBytes != null && sizeBytes > 0 && durationMs > 0 -> "~${(sizeBytes * 8.0 / durationMs).roundToInt()}k"
         else -> UNKNOWN
     }
 
@@ -58,9 +61,16 @@ object MonitorFormat {
     /** `rms −14.2 dB`. */
     fun rms(db: Float?): String = if (db == null) "rms $UNKNOWN" else "rms ${signed(db.toDouble())} dB"
 
+    /** `peak −3.1`. */
+    fun peak(db: Float?): String = if (db == null) "peak $UNKNOWN" else "peak ${signed(db.toDouble())}"
+
+    /** How full a level meter is, on its −60..0 dB scale: `74%`. */
+    fun level(db: Float?): String = if (db == null) UNKNOWN else "${(StereoLevels.fraction(db) * 100).roundToInt()}%"
+
     fun latency(ms: Int?): String = if (ms == null) UNKNOWN else "~$ms ms"
 
-    fun percent(value: Int?): String = if (value == null) UNKNOWN else "$value%"
+    /** Audio loaded ahead of what's playing: `32s`. */
+    fun buffer(aheadMs: Long?): String = if (aheadMs == null) UNKNOWN else "${aheadMs / 1000}s"
 
     fun cpu(percent: Double?): String = if (percent == null) UNKNOWN else "${oneDecimal(percent)}%"
 
@@ -74,17 +84,23 @@ object MonitorFormat {
         }
     }
 
-    /** How many of the buffer bar's [BUFFER_BLOCKS] are lit. */
-    fun bufferBlocks(percent: Int?): Int = ((percent ?: 0) * BUFFER_BLOCKS / 100.0).roundToInt().coerceIn(0, BUFFER_BLOCKS)
+    /** Today's history: `2h14 · 31 plays`. */
+    fun today(summary: IshellCore.ListeningSummary?): String =
+        if (summary == null) UNKNOWN else "${StatsFormat.clockTime(summary.listeningMs)} · ${StatsFormat.plays(summary.playCount)}"
+
+    /** `1 run · 1 wait`; `wait` only when something waits. */
+    fun jobsActive(jobs: List<JobRow>): String {
+        val wait = jobs.count { it.state == JobState.Wait }
+        return listOfNotNull("${jobs.count { it.state == JobState.Run }} run", "$wait wait".takeIf { wait > 0 }).joinToString(" · ")
+    }
 
     /** The echo on entering the mode: `: jobs · 1 run · 3 done`, with `wait` only when something waits. */
     fun jobsEcho(jobs: List<JobRow>): Echo {
         val run = jobs.count { it.state == JobState.Run }
         val wait = jobs.count { it.state == JobState.Wait }
         val done = jobs.count { it.state == JobState.Done }
-        val parts = listOfNotNull("$run run", "$wait wait".takeIf { wait > 0 }, "$done done")
         return Echo(
-            commandText = ": jobs · ${parts.joinToString(" · ")}",
+            commandText = ": jobs · ${jobsActive(jobs)} · $done done",
             announcement = "jobs: $run rodando, $wait esperando, $done concluídos",
         )
     }
@@ -102,8 +118,6 @@ object MonitorFormat {
         val text = oneDecimal(kotlin.math.abs(value))
         return if (value < 0 && text != "0.0") "$MINUS$text" else text
     }
-
-    const val BUFFER_BLOCKS = 8
 }
 
 /** The `track` pane's six values. */

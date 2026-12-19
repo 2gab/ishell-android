@@ -50,5 +50,8 @@ object StatsFormat {
     fun monthLabel(month: Int, locale: Locale = Locale.getDefault()): String =
         Month.of(month).getDisplayName(TextStyle.SHORT, locale).removeSuffix(".").lowercase(locale)
 
+    /** `31 plays`. */
+    fun plays(count: Int): String = "$count ${playsWord(count)}"
+
     private fun playsWord(count: Int) = if (count == 1) "play" else "plays"
 }
