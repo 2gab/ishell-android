@@ -2,6 +2,7 @@
 
 package com.ishell.app.library
 
+import com.ishell.app.command.Echo
 import com.ishell.coreffi.IshellCore
 
 /** Where in the artists -> albums -> tracks hierarchy the library mode's cursor currently is (docs/design.md §6.4). */
@@ -50,6 +51,10 @@ data class LibraryUiState(
             is LibraryLevel.Albums -> "~/music/${level.artist}"
             is LibraryLevel.Tracks -> "~/music/${level.artist}/${level.album ?: "unknown album"}"
         }
+
+    /** Echo for landing here from another mode (a `stats` top row): the same path the library's breadcrumb shows. */
+    val openedEcho: Echo
+        get() = Echo(commandText = ": $breadcrumb", announcement = "library, $breadcrumb")
 
     /** The track the bottom `preview` pane shows — only meaningful once a track is actually selected. */
     val previewTrack: IshellCore.TrackRow?

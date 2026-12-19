@@ -622,7 +622,8 @@ De cima para baixo, como no mockup:
   `dim`. Tocar no título alterna `artists → albums → tracks` (só o texto
   do título muda) e ecoa `: stats top albums`. Tocar numa linha abre o
   artista ou o álbum na library (uma faixa abre o álbum dela com a faixa
-  focada) e ecoa `: 4`. Plays de arquivos que saíram da biblioteca
+  focada) e ecoa o caminho que a library mostra no topo
+  (`: ~/music/Artista/Álbum`). Plays de arquivos que saíram da biblioteca
   aparecem pelos tags gravados no play, mas não abrem nada: ecoam
   `: arquivo não está mais na biblioteca` em `warn`.
 - **`by hour`**: 24 barras de plays contados por hora local de início

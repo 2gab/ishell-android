@@ -330,7 +330,12 @@ fun IshellApp(
                     is LibraryTarget.Album -> libraryViewModel.revealAlbum(target.artist, target.album)
                     is LibraryTarget.Track -> libraryViewModel.revealTrack(target.recordingId)
                 }
-                triadState.applyEcho(if (opened) router.switchToMode(4) else gone)
+                if (opened) {
+                    router.switchToMode(4)
+                    triadState.applyEcho(libraryViewModel.uiState.value.openedEcho)
+                } else {
+                    triadState.applyEcho(gone)
+                }
             }
         }
 
