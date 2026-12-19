@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -30,6 +31,9 @@ import com.ishell.player.history.PlayEndReason
 import com.ishell.player.history.PlayHistorySink
 import com.ishell.player.history.PlayTracker
 import com.ishell.player.history.TrackedItem
+import com.ishell.player.monitor.MonitorMeter
+import com.ishell.player.monitor.NowPlayingTech
+import com.ishell.player.monitor.PlaybackProbe
 
 /**
  * [MediaSessionService] wrapping an [ExoPlayer]: promotes itself to a
@@ -54,7 +58,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        visualizerPipeline = VisualizerPipeline(serviceScope, outputLatencyMs = outputLatencyEstimateMs())
+        visualizerPipeline = VisualizerPipeline(serviceScope, outputLatencyMs = outputLatencyEstimateMs(), meter = MonitorMeter(serviceScope))
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -66,6 +70,8 @@ class PlaybackService : MediaSessionService() {
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                     .setAudioProcessors(arrayOf(visualizerPipeline.audioProcessor))
+                    // Media3's default provider, only observed: mode 7 reads route and latency from its AudioTrack.
+                    .setAudioOutputProvider(PlaybackProbe.outputProvider(context))
                     .build()
         }
 
@@ -95,6 +101,7 @@ class PlaybackService : MediaSessionService() {
             // declared in this module's manifest.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        PlaybackProbe.attach(player)
 
         val historyProvider = application as? PlayHistorySink.Provider
         playTracker = PlayTracker(
@@ -129,6 +136,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     currentItemKey = next?.itemKey
                     playTracker.onItemChanged(next, reasonForPrevious)
+                    publishTech(player.currentTracks)
                     player.duration.takeIf { it != C.TIME_UNSET }?.let(playTracker::onDurationKnown)
                 }
 
@@ -149,14 +157,13 @@ class PlaybackService : MediaSessionService() {
                 // static metadata, which a MediaController doesn't carry -- handed to the app
                 // in-process instead, keyed by the item they belong to.
                 override fun onTracksChanged(tracks: Tracks) {
+                    publishTech(tracks)
                     val mediaId = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
                     if (mediaId == null) {
                         NowPlayingLyricsTags.publish(null)
                         return
                     }
-                    val format = tracks.groups
-                        .filter { it.type == C.TRACK_TYPE_AUDIO }
-                        .firstNotNullOfOrNull { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+                    val format = tracks.selectedAudioFormat()
                     if (format != null) NowPlayingLyricsTags.publish(NowPlayingLyricsTags.extract(mediaId, format.metadata))
                 }
             },
@@ -180,11 +187,26 @@ class PlaybackService : MediaSessionService() {
     /** The queue entry currently loaded, to tell a rebuilt queue (same entry) from a new pick — see onMediaItemTransition. */
     private var currentItemKey: String? = null
 
+    /** Mode 7's `track` pane: the selected audio format, tags included — a MediaController gets neither the tags nor the uri. */
+    private fun publishTech(tracks: Tracks) {
+        val item = player.currentMediaItem
+        val mediaId = item?.mediaId?.takeIf { it.isNotBlank() }
+        NowPlayingTech.publish(
+            mediaId?.let { NowPlayingTech.describe(it, item.localConfiguration?.uri?.toString(), tracks.selectedAudioFormat()) },
+        )
+    }
+
+    private fun Tracks.selectedAudioFormat(): Format? = groups
+        .filter { it.type == C.TRACK_TYPE_AUDIO }
+        .firstNotNullOfOrNull { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
 
     override fun onDestroy() {
         playTracker.end(PlayEndReason.Stopped)
         visualizerPipeline.shutdown()
+        NowPlayingTech.publish(null)
+        PlaybackProbe.detach()
         mediaSession.release()
         player.release()
         serviceScope.cancel()

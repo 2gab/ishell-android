@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import com.ishell.player.monitor.MonitorMeter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,6 +68,8 @@ import java.nio.ByteBuffer
 class VisualizerPipeline(
     private val scope: CoroutineScope,
     private val outputLatencyMs: Long = 0L,
+    /** Mode 7's levels, fed from this same tee; it decides by itself whether anyone is looking. */
+    private val meter: MonitorMeter? = null,
 ) {
 
     private val ring = PcmRingBuffer(capacity = VisualizerEngine.DEFAULT_FFT_SIZE * 2)
@@ -110,9 +113,11 @@ class VisualizerPipeline(
                 sinkChannelCount = channelCount
                 sinkEncoding = encoding
                 sinkSampleRateHz = sampleRateHz
+                meter?.onFlush()
             }
 
             override fun handleBuffer(buffer: ByteBuffer) {
+                meter?.onPcm(buffer, sinkEncoding, sinkChannelCount, sinkSampleRateHz)
                 // Skip decoding entirely while nobody is watching the visualizer -- this
                 // runs on an internal ExoPlayer thread, so it must stay cheap either way.
                 if (!VisualizerDisplay.isCapturing) return
@@ -124,12 +129,14 @@ class VisualizerPipeline(
 
     fun setPlaying(playing: Boolean) {
         isPlaying.value = playing
+        meter?.setPlaying(playing)
     }
 
     /** Releases everything, including the coordinator started in [init]. */
     fun shutdown() {
         coordinatorJob.cancel()
         stopLoop()
+        meter?.shutdown()
     }
 
     private fun startLoop() {
