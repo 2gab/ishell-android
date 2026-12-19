@@ -6,6 +6,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -122,6 +126,10 @@ private sealed interface PlaylistOverlay {
     data class NewPlaylistEnterName(val fromQueue: Boolean, val name: String) : PlaylistOverlay
 }
 
+/** Portrait: `playlists` and `commits`' share of the height, and the most the preview/diff may take. */
+private const val LISTS_SHARE = 0.19f
+private const val CONTEXT_MAX_SHARE = 0.4f
+
 /**
  * Mode `3` — `playlist` (docs/design.md §6.3, `03-playlist.png`), `lazygit`-style:
  * `[2]` queue = working tree, `[3]` playlists = branches, `[4]` commits, with
@@ -170,6 +178,9 @@ fun PlaylistMode(
     val displayRows = remember(worktree.items, ghostRemovals) { buildQueueDisplayRows(worktree.items, ghostRemovals) }
     val selectedItemId = (uiState.selection as? PlaylistSelection.TrackSel)?.itemId
 
+    // Nothing selected: no empty pane, the queue takes its place.
+    val hasContext = uiState.contextPanel != ContextPanel.None
+
     var overlay by remember { mutableStateOf<PlaylistOverlay?>(null) }
 
     Box(modifier = modifier) {
@@ -178,6 +189,7 @@ fun PlaylistMode(
 
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
                 val isWide = maxWidth > maxHeight
+                val height = maxHeight
                 if (isWide) {
                     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(density.space(8.dp))) {
@@ -196,9 +208,9 @@ fun PlaylistMode(
                                 onMoveSelected = onMoveSelected,
                                 onRemoveSelected = onRemoveSelected,
                                 onOpenAddTo = onOpenAddTo,
-                                modifier = Modifier.weight(3f).fillMaxWidth(),
+                                modifier = Modifier.weight(3f, fill = false).fillMaxWidth(),
                             )
-                            ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
+                            if (hasContext) ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(1f).fillMaxWidth())
                         }
                         Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(density.space(8.dp))) {
                             PlaylistsPane(
@@ -236,10 +248,12 @@ fun PlaylistMode(
                             onMoveSelected = onMoveSelected,
                             onRemoveSelected = onRemoveSelected,
                             onOpenAddTo = onOpenAddTo,
-                            modifier = Modifier.weight(2f).fillMaxWidth(),
+                            // A short queue stays as short as it is, the lists right under it.
+                            modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         )
-                        ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.weight(2f).fillMaxWidth())
-                        Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // As tall as its content, up to a share of the screen: the rest is the queue's.
+                        if (hasContext) ContextualPane(uiState.contextPanel, loadCover = loadCover, modifier = Modifier.heightIn(max = height * CONTEXT_MAX_SHARE).fillMaxWidth())
+                        Row(modifier = Modifier.height(height * LISTS_SHARE).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PlaylistsPane(
                                 playlists = uiState.playlists,
                                 checkedOutId = worktree.checkedOut?.id,
@@ -527,7 +541,7 @@ private fun QueuePane(
         modifier = modifier,
         contentDescription = "fila, $itemCount itens",
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column {
             corner?.let {
                 BasicText(
                     text = it,
@@ -541,7 +555,9 @@ private fun QueuePane(
             val listState = rememberLazyListState()
             // Scrolls the selected row into view when it's cut off at either edge -- cramped
             // landscape heights (docs/design.md §6.3 review) make this the norm, not an edge case.
-            LaunchedEffect(selectedItemId, displayRows) {
+            // Also when the list gets shorter: selecting a row opens the preview below it.
+            val viewportHeight by remember { derivedStateOf { listState.layoutInfo.viewportSize.height } }
+            LaunchedEffect(selectedItemId, displayRows, viewportHeight) {
                 val index = selectedItemId?.let { id -> displayRows.indexOfFirst { it.itemId == id } }?.takeIf { it >= 0 } ?: return@LaunchedEffect
                 val layoutInfo = listState.layoutInfo
                 val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
@@ -550,8 +566,8 @@ private fun QueuePane(
                     visibleItem.offset + visibleItem.size <= layoutInfo.viewportEndOffset
                 if (!fullyVisible) listState.animateScrollToItem(index)
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                     items(displayRows.size, key = { displayRows[it].itemId }) { position ->
                         when (val row = displayRows[position]) {
                             is QueueDisplayRow.Real -> {
@@ -573,7 +589,7 @@ private fun QueuePane(
                         }
                     }
                 }
-                ScrollIndicator(listState = listState, modifier = Modifier.align(Alignment.CenterEnd))
+                ScrollIndicator(listState = listState, modifier = Modifier.matchParentSize().wrapContentWidth(Alignment.End))
             }
             QueueActionsRow(
                 hasSelection = selectedItemId != null,
@@ -905,9 +921,7 @@ private fun ContextualPane(contextPanel: ContextPanel, loadCover: suspend (Strin
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     when (contextPanel) {
-        ContextPanel.None -> Pane(label = "preview", modifier = modifier, contentDescription = "nada selecionado") {
-            BasicText("selecione um item", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
-        }
+        ContextPanel.None -> Unit
         is ContextPanel.Preview -> Pane(label = "preview", modifier = modifier, contentDescription = "preview, ${contextPanel.item.title}") {
             // Same cover component/pattern as the library's own preview (LibraryMode's
             // PreviewPaneHorizontal) -- coverUri resolves asynchronously, so it's null for a
@@ -939,7 +953,7 @@ private fun ContextualPane(contextPanel: ContextPanel, loadCover: suspend (Strin
             }
         }
         is ContextPanel.DiffView -> Pane(label = "diff", modifier = modifier, contentDescription = contextPanel.title) {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 BasicText(contextPanel.title, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 val diff = contextPanel.diff
                 if (diff.lines.isEmpty() && diff.unchanged == 0) {
