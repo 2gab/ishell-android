@@ -109,8 +109,8 @@ fun IshellHomeMode(
 ) {
     val density = IshellTheme.density
 
-    val nowPlaying: @Composable () -> Unit = {
-        NowPlayingPane(uiState, onOpenPlayer, libraryHasTracks, onOpenLibrary, onOpenAbout, Modifier.fillMaxWidth())
+    val nowPlaying: @Composable (isWide: Boolean) -> Unit = { isWide ->
+        NowPlayingPane(uiState, onOpenPlayer, libraryHasTracks, onOpenLibrary, onOpenAbout, Modifier.fillMaxWidth(), tight = isWide)
     }
     val cavaAndQueue: @Composable () -> Unit = {
         Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,7 +153,7 @@ fun IshellHomeMode(
             if (isWide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(modifier = Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        nowPlaying()
+                        nowPlaying(true)
                         gitPane(Modifier.fillMaxWidth())
                     }
                     GrowingStack(viewport, growing = 0, minGrowing = CAVA_MIN_HEIGHT_WIDE, gap = gap, modifier = Modifier.weight(0.55f), maxGrowing = CAVA_HEIGHT) {
@@ -163,7 +163,7 @@ fun IshellHomeMode(
                 }
             } else {
                 GrowingStack(viewport, growing = 1, minGrowing = CAVA_MIN_HEIGHT, gap = gap, maxGrowing = CAVA_HEIGHT) {
-                    nowPlaying()
+                    nowPlaying(false)
                     cavaAndQueue()
                     lyricsAndMonitor(LYRICS_LINES)
                     gitPane(Modifier.fillMaxWidth())
@@ -282,6 +282,8 @@ private fun NowPlayingPane(
     onOpenLibrary: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Landscape: no gaps nor palette strip, so `playlist · git` fits whole under it on a 360dp-high phone. */
+    tight: Boolean = false,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
@@ -341,7 +343,7 @@ private fun NowPlayingPane(
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             BasicText(text = title, style = titleStyle)
-                            rows.forEach { (label, value) -> MetaRow(label, value) }
+                            rows.forEach { (label, value) -> MetaRow(label, value, gap = if (tight) 0.dp else 2.dp) }
                             if (!hasTrack) {
                                 BasicText(text = hint, modifier = Modifier.padding(top = 8.dp).clickable { onOpenLibrary() }, style = bodyStyle)
                             }
@@ -360,7 +362,7 @@ private fun NowPlayingPane(
                         }
                     }
                 }
-                ThemePaletteRow(tokens = tokens, modifier = Modifier.fillMaxWidth().padding(top = density.space(8.dp)), barHeight = 7.dp)
+                if (!tight) ThemePaletteRow(tokens = tokens, modifier = Modifier.fillMaxWidth().padding(top = density.space(8.dp)), barHeight = 7.dp)
             }
         }
     }
@@ -378,10 +380,10 @@ private val LOGO_GAP = 8.dp
 private const val META_LABEL_COLUMNS = 7
 
 @Composable
-private fun MetaRow(label: String, value: String) {
+private fun MetaRow(label: String, value: String, gap: Dp) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    Row(modifier = Modifier.padding(top = 2.dp)) {
+    Row(modifier = Modifier.padding(top = gap)) {
         // Padded in columns (the font is monospaced), not a fixed dp width, so the
         // value column follows mode C's `font` instead of wrapping "artist" at 17sp.
         BasicText(
