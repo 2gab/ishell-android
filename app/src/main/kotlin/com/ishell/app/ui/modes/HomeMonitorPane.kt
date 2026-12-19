@@ -26,8 +26,8 @@ import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.player.monitor.PlaybackProbe
 
 /**
- * The home's `monitor` pane (docs/design.md §6.1): mode 7 in five lines —
- * `cpu`, `buf`, `jobs`, `out` — plus `today`, from the local history. It never
+ * The home's `monitor` pane (docs/design.md §6.1): mode 7 in four lines —
+ * `cpu`, `buf`, `jobs` and `out`. It never
  * collects the level meter, so it captures no audio; the rest is sampled once
  * a second and only while the home is on screen.
  */
@@ -35,18 +35,16 @@ import com.ishell.player.monitor.PlaybackProbe
 fun HomeMonitorPane(viewModel: MonitorViewModel, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.output.collectAsStateWithLifecycle()
     val jobs by viewModel.jobs.collectAsStateWithLifecycle()
-    val today by viewModel.today.collectAsStateWithLifecycle()
 
     val tokens = IshellTheme.tokens
     val cpu = MonitorFormat.cpu(state.cpuPercent)
     val buffer = MonitorFormat.buffer(state.bufferAheadMs)
     val active = MonitorFormat.jobsActive(jobs)
     val out = "${state.output.route?.token ?: MonitorFormat.UNKNOWN} · ${MonitorFormat.latency(state.output.latencyMs)}"
-    val todayText = MonitorFormat.today(today)
     Pane(
         label = "monitor",
         modifier = modifier.clickable(onClick = onOpen),
-        contentDescription = "monitor: cpu $cpu, buf $buffer, jobs $active, out $out, today $todayText, toque para abrir o modo monitor",
+        contentDescription = "monitor: cpu $cpu, buf $buffer, jobs $active, out $out, toque para abrir o modo monitor",
         onOpenMode = onOpen,
         openModeDescription = "abrir modo monitor",
     ) {
@@ -58,13 +56,12 @@ fun HomeMonitorPane(viewModel: MonitorViewModel, onOpen: () -> Unit, modifier: M
             }
             PaneRow("jobs", active)
             PaneRow("out", out)
-            PaneRow("today", todayText)
         }
     }
 }
 
-/** `today` plus a gap: the widest key. */
-private const val KEY_WIDTH = 6
+/** `jobs` plus a gap: the widest key. */
+private const val KEY_WIDTH = 5
 
 /** `12.9%`: the graphs' values take at least this, so a digit more or less doesn't resize the graph. */
 private const val GRAPH_VALUE_WIDTH = 5

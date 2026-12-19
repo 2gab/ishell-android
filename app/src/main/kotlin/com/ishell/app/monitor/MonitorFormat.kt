@@ -7,8 +7,6 @@ import com.ishell.app.command.Echo
 import com.ishell.app.jobs.JobRow
 import com.ishell.app.jobs.JobState
 import com.ishell.app.ui.theme.IshellTokens
-import com.ishell.app.stats.StatsFormat
-import com.ishell.coreffi.IshellCore
 import com.ishell.player.monitor.StereoLevels
 import com.ishell.player.monitor.TrackTech
 import androidx.compose.ui.graphics.Color
@@ -83,10 +81,6 @@ object MonitorFormat {
             "$MINUS$value%/h"
         }
     }
-
-    /** Today's history: `2h14 · 31 plays`. */
-    fun today(summary: IshellCore.ListeningSummary?): String =
-        if (summary == null) UNKNOWN else "${StatsFormat.clockTime(summary.listeningMs)} · ${StatsFormat.plays(summary.playCount)}"
 
     /** `1 run · 1 wait`; `wait` only when something waits. */
     fun jobsActive(jobs: List<JobRow>): String = JobCounts.of(jobs).let { (run, wait) ->

@@ -13,27 +13,19 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ishell.app.IshellApplication
 import com.ishell.app.jobs.JobRow
-import com.ishell.app.stats.StatsClock
-import com.ishell.app.stats.StatsController
-import com.ishell.coreffi.IshellCore
 import com.ishell.player.monitor.NowPlayingTech
 import com.ishell.player.monitor.OutputReading
 import com.ishell.player.monitor.PlaybackProbe
 import com.ishell.player.monitor.TrackTech
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
-import java.time.LocalDate
 
 /** The `output` pane's values; [cpuHistory] is [cpuPercent]'s last [CPU_HISTORY] samples, newest last. */
 data class OutputState(
@@ -110,29 +102,6 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), OutputState())
 
-    /** Today's plays from the local history: read again after each recorded play and when the day turns. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val today: StateFlow<IshellCore.ListeningSummary?> = combine(application.playHistory.changes, localDay()) { _, _ -> }
-        .mapLatest {
-            val now = System.currentTimeMillis()
-            try {
-                application.listeningStats().summary(StatsClock(now, StatsController.systemOffsetMinutes(now)).todayRange)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
-
-    private fun localDay(): Flow<LocalDate> = flow {
-        while (true) {
-            emit(LocalDate.now())
-            delay(DAY_CHECK_MS)
-        }
-    }.distinctUntilChanged()
-
     private fun sampleBattery(): BatteryReading {
         val status = application.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val plugged = (status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
@@ -145,6 +114,5 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val SAMPLE_INTERVAL_MS = 1_000L
-        const val DAY_CHECK_MS = 60_000L
     }
 }
