@@ -60,6 +60,8 @@ import com.ishell.app.modes.ContextPanel
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
 import com.ishell.app.modes.PlaylistViewModel
+import com.ishell.app.monitor.MonitorFormat
+import com.ishell.app.monitor.MonitorViewModel
 import com.ishell.app.queue.AddToResolution
 import com.ishell.app.queue.AddToResolver
 import com.ishell.app.stats.LibraryTarget
@@ -83,6 +85,7 @@ import com.ishell.app.ui.modes.ConfigResetPicker
 import com.ishell.app.ui.modes.IshellHomeMode
 import com.ishell.app.ui.modes.LibraryMode
 import com.ishell.app.ui.modes.LyricsMode
+import com.ishell.app.ui.modes.MonitorMode
 import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.modes.StatsMode
@@ -111,6 +114,7 @@ fun IshellApp(
     playlistViewModel: PlaylistViewModel = viewModel(),
     lyricsViewModel: LyricsViewModel = viewModel(),
     statsViewModel: StatsViewModel = viewModel(),
+    monitorViewModel: MonitorViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val configStore = remember(context) { (context.applicationContext as IshellApplication).configStore }
@@ -183,6 +187,13 @@ fun IshellApp(
         LaunchedEffect(mode) {
             if (mode == ModeRegistry.STATS) statsViewModel.enter() else statsViewModel.leave()
         }
+        // Mode 7 says what the app is doing when it opens, once per visit (not again on a rotation).
+        var monitorAnnounced by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(mode) {
+            val onMonitor = mode == ModeRegistry.MONITOR
+            if (onMonitor && !monitorAnnounced) triadState.postEcho(MonitorFormat.jobsEcho(monitorViewModel.jobs.value))
+            monitorAnnounced = onMonitor
+        }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
         }
@@ -241,7 +252,7 @@ fun IshellApp(
             else -> null
         }
 
-        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel) {
+        val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel, context) {
             CommandRouter(
                 actions = playerViewModel,
                 switchMode = modeViewModel::switchTo,
@@ -313,6 +324,7 @@ fun IshellApp(
                     period?.let(statsViewModel::setPeriod)
                     topKind?.let(statsViewModel::setTopKind)
                 },
+                onKill = (context.applicationContext as IshellApplication).jobs::kill,
             )
         }
 
@@ -473,6 +485,13 @@ fun IshellApp(
                                 },
                                 onOffsetStep = { delta -> triadState.applyEcho(router.lyricsOffset(delta)) },
                                 onOffsetReset = { triadState.applyEcho(router.resetLyricsOffset()) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            ModeRegistry.MONITOR -> MonitorMode(
+                                playerState = uiState,
+                                viewModel = monitorViewModel,
+                                // Holding a row is typing `:kill <n>`.
+                                onKill = { job -> triadState.applyEcho(router.kill(job)) },
                                 modifier = Modifier.fillMaxSize(),
                             )
                             ModeRegistry.STATS -> StatsMode(

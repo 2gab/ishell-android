@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -49,6 +50,8 @@ fun Pane(
     /** Makes the label itself a button (mode 8's `top artists` → `top albums`); [labelClickDescription] is what TalkBack reads. */
     onLabelClick: (() -> Unit)? = null,
     labelClickDescription: String = label,
+    /** What's drawn as the label: lowercase [label], unless it carries a name with a case of its own (mode 7's `track · <título>`). */
+    labelText: String = label.lowercase(),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val tokens = IshellTheme.tokens
@@ -101,7 +104,9 @@ fun Pane(
                 .padding(end = 12.dp)
         } ?: Modifier
         BasicText(
-            text = label.lowercase(),
+            text = labelText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .absoluteOffset(x = 6.dp, y = 1.dp)
