@@ -156,11 +156,11 @@ fun IshellHomeMode(
         Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top, start = 8.dp, end = 8.dp, bottom = bottom)) {
             if (isWide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(modifier = Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    Column(modifier = Modifier.weight(0.48f), verticalArrangement = Arrangement.spacedBy(gap)) {
                         nowPlaying(true)
                         gitPane(Modifier.fillMaxWidth())
                     }
-                    GrowingStack(viewport, growing = 0, minGrowing = CAVA_MIN_HEIGHT_WIDE, gap = gap, modifier = Modifier.weight(0.55f), maxGrowing = CAVA_HEIGHT) {
+                    GrowingStack(viewport, growing = 0, minGrowing = CAVA_MIN_HEIGHT_WIDE, gap = gap, modifier = Modifier.weight(0.52f), maxGrowing = CAVA_HEIGHT) {
                         cavaAndQueue()
                         lyricsAndMonitor(LYRICS_LINES_WIDE)
                     }

@@ -5,6 +5,7 @@ package com.ishell.app.ui.modes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -14,6 +15,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.ishell.app.modes.PlaylistUiState
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -45,7 +48,9 @@ fun HomeGitPane(
     val git = HomeGit.of(
         worktree, playlists.playlists.size, playlists.commits, playlists.diffVsBase, playlists.readOnlyCommitLabel, autosave, autosaveAtMs, now,
     )
-    val style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp())
+    val style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp(), lineHeight = 1.32.em)
+    // `:commit` is what to type: a long branch name makes the line smaller before it cuts it.
+    val fit = TextAutoSize.StepBased(minFontSize = IshellTheme.density.textSp(-3), maxFontSize = IshellTheme.density.textSp(), stepSize = 0.5.sp)
     val changes = git.changes?.let { " +${it.added} −${it.removed}" }
     Pane(
         label = "playlist · git",
@@ -65,6 +70,7 @@ fun HomeGitPane(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = style,
+                autoSize = fit,
             )
             BasicText(
                 buildAnnotatedString {
@@ -79,6 +85,7 @@ fun HomeGitPane(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = style,
+                autoSize = fit,
             )
         }
     }
