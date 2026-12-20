@@ -255,7 +255,7 @@ Navegação: botão/gesto de voltar sempre leva ao modo `1`; a partir do modo
 ### Barra de abas
 
 Fica no topo, em todos os modos: colada na borda da tela com
-`fullscreen = on`, logo abaixo da barra do sistema com `off` (o padrão). Tem
+`fullscreen = on` (o padrão), logo abaixo da barra do sistema com `off`. Tem
 26dp e uma borda embaixo.
 
 - **Esquerda**: só os tokens dos modos, `1 2 3 4 6 7 8 c`, com o atual em `bg`
@@ -956,7 +956,7 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
-| `[look]` | `fullscreen` | `on` / `off`, esconde a barra de status do sistema (um arraste do topo a traz de volta por um instante) | `off` |
+| `[look]` | `fullscreen` | `on` / `off`, esconde a barra de status do sistema (um arraste do topo a traz de volta por um instante) | `on` |
 | `[playlist]` | `autosave` | `on` / `off` | `on` |
 | `[playlist]` | `autosave_interval` | 10–120s (passo 10), espera do autosave | 30s |
 | `[history]` | `history` | `on` / `off`, grava o histórico de escuta | `on` |

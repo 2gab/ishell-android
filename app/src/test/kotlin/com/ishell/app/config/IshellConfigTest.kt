@@ -20,6 +20,7 @@ class IshellConfigTest {
         assertEquals(80, defaults.panesPercent)
         assertEquals(30, defaults.autosaveIntervalS)
         assertTrue(defaults.autosave)
+        assertTrue(defaults.fullscreen)
         assertEquals(IshellConfig.Wallpaper.Cava, defaults.wallpaper)
         assertEquals(IshellConfig.Density.Comfortable, defaults.density)
         assertEquals(IshellConfig.Cover.Pixel, defaults.cover)

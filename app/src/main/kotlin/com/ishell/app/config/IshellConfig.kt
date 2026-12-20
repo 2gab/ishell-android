@@ -33,7 +33,7 @@ data class IshellConfig(
     /** Whether finished plays are recorded in the listening history (docs/design.md §6.8). `off` stops recording; it never deletes anything. */
     val history: Boolean = true,
     /** Hides the system's status bar; the tab bar then shows the battery and the clock itself (docs/design.md §4). */
-    val fullscreen: Boolean = false,
+    val fullscreen: Boolean = true,
     /** Turning the screen off locks the app's touches (docs/design.md §3.2). */
     val lockOnScreenOff: Boolean = false,
     /** The modeline's `user` segment; empty hides it. Until the profile mode exists, this is all there is of it. */

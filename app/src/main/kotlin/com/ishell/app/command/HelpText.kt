@@ -28,7 +28,7 @@ object HelpText {
         HelpLine(":kill 3", "para um job do monitor"),
         HelpLine(":set chave=valor", "muda uma configuração; :set chave? mostra"),
         HelpLine(":set nick=2gab", "seu nome na modeline; vazio esconde"),
-        HelpLine(":set fullscreen=on", "esconde a barra do sistema"),
+        HelpLine(":set fullscreen=off", "mostra a barra do sistema"),
         HelpLine(":theme, :viz", "escolhe o tema, o visualizador"),
         HelpLine(":about", "versão e licença"),
     )

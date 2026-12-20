@@ -23,7 +23,7 @@ class ConfigCodecTest {
         autosaveIntervalS = 60,
         lyricsStyle = LyricsStyle.Typewriter,
         history = false,
-        fullscreen = true,
+        fullscreen = false,
         lockOnScreenOff = true,
         nick = "2gab",
     )
@@ -51,7 +51,7 @@ class ConfigCodecTest {
             lyrics_style = "cursor"
             font = 13
             panes = 80
-            fullscreen = false
+            fullscreen = true
 
             [playlist]
             autosave = true
