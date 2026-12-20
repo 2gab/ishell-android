@@ -41,10 +41,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -248,21 +250,40 @@ private fun PeriodButtons(active: StatsPeriod, today: LocalDate, onSelect: (Stat
 @Composable
 private fun PeriodButton(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
-    Box(
-        modifier = modifier
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
             // The board's active button: the 2dp `accent` border over a faint accent wash.
-            .background(if (selected) lerp(tokens.panelOpaque, tokens.accent, 0.1f) else tokens.panel)
-            .border(if (selected) 2.dp else 1.dp, if (selected) tokens.accent else tokens.border)
-            .clickable(onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = "período $label"
-                role = Role.Tab
-                this.selected = selected
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+            Modifier
+                .matchParentSize()
+                .background(if (selected) lerp(tokens.panelOpaque, tokens.accent, 0.1f) else tokens.panel)
+                .border(if (selected) 2.dp else 1.dp, if (selected) tokens.accent else tokens.border),
+        )
+        // In landscape the button is drawn shorter than a finger needs: what takes the touch is
+        // this layer, which reaches into the gaps above and below without moving anything.
+        Box(
+            Modifier
+                .matchParentSize()
+                .reachingHeight(PERIOD_TOUCH_HEIGHT)
+                .clickable(interactionSource = null, indication = null, onClick = onClick)
+                .clearAndSetSemantics {
+                    contentDescription = "período $label"
+                    role = Role.Tab
+                    this.selected = selected
+                    onClick { onClick(); true }
+                },
+        )
         BasicText(label, maxLines = 1, style = textStyle(if (selected) tokens.accent else tokens.fg, IshellTheme.density.textSp()))
     }
+}
+
+/** The touch target's floor for a [PeriodButton], however short it's drawn. */
+private val PERIOD_TOUCH_HEIGHT = 48.dp
+
+/** At least [height] tall, centered over the space it takes in the layout, which stays what it was. */
+private fun Modifier.reachingHeight(height: Dp): Modifier = layout { measurable, constraints ->
+    val taken = constraints.minHeight
+    val placeable = measurable.measure(constraints.copy(minHeight = maxOf(taken, height.roundToPx()), maxHeight = maxOf(taken, height.roundToPx())))
+    layout(placeable.width, taken) { placeable.place(0, (taken - placeable.height) / 2) }
 }
 
 // --- Heatmap ----------------------------------------------------------------
