@@ -75,6 +75,8 @@ android {
         // debug/emulator-only, never published" — that needs debug and
         // release to end up with different ABI sets.
         debug {
+            // Lives next to the release on the same phone, with its own data.
+            applicationIdSuffix = ".debug"
             ndk {
                 abiFilters += setOf("arm64-v8a", "x86_64")
             }
