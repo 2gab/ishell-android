@@ -63,6 +63,17 @@ class ModelineStateTest {
     }
 
     @Test
+    fun `the playlist segment - checked out, loose and loose with edits`() {
+        val row = IshellCore.PlaylistRow("pl-1", "mare-cheia", 1, "7c4d0", 0L)
+        fun of(checkedOut: IshellCore.PlaylistRow?, dirty: Boolean, edited: Boolean) =
+            ModelineState.playlist(IshellCore.Worktree(checkedOut, emptyList(), dirty), edited)
+        assertEquals(ModelineState.Playlist("mare-cheia", dirty = false), of(row, dirty = false, edited = false))
+        assertEquals(ModelineState.Playlist("mare-cheia", dirty = true), of(row, dirty = true, edited = false))
+        assertNull("an album just played is dirty to the core", of(null, dirty = true, edited = false))
+        assertEquals(ModelineState.Playlist("detached", dirty = true, detached = true), of(null, dirty = true, edited = true))
+    }
+
+    @Test
     fun `with little room whole segments go, the least important first`() {
         val full = ModelineState(
             user = "2gab",

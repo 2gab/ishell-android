@@ -298,6 +298,14 @@ object IshellCore {
         suspend fun deletePlaylist(id: String)
         suspend fun checkout(playlistId: String, force: Boolean)
         suspend fun checkoutCommit(commitId: String)
+
+        /**
+         * Unlinks the worktree from the checked-out playlist, like `git checkout
+         * --detach`: items, base commit and uncommitted changes stay, and the
+         * playlist isn't touched. Does nothing if none is checked out. From then
+         * on only [createPlaylist] from the worktree can save the queue.
+         */
+        suspend fun detach()
         suspend fun log(playlistId: String): List<CommitRow>
         suspend fun diff(a: PlaylistRef, b: PlaylistRef): Diff
     }
@@ -350,6 +358,8 @@ object IshellCore {
         override suspend fun checkout(playlistId: String, force: Boolean) = io { inner.checkout(playlistId, force) }
 
         override suspend fun checkoutCommit(commitId: String) = io { inner.checkoutCommit(commitId) }
+
+        override suspend fun detach() = io { inner.detach() }
 
         override suspend fun log(playlistId: String): List<CommitRow> = io { inner.log(playlistId).map { it.toPublic() } }
 

@@ -177,6 +177,7 @@ fun IshellApp(
         val playlistUiState by playlistViewModel.uiState.collectAsState()
         val lyricsState by lyricsViewModel.state.collectAsState()
         val statsState by statsViewModel.state.collectAsState()
+        val detachedEdited by playerViewModel.detachedEdited.collectAsState()
         val autosaveAtMs by playerViewModel.autosaveAtMs.collectAsState()
         val app = remember(context) { context.applicationContext as IshellApplication }
         val historyChanges by app.playHistory.changes.collectAsState()
@@ -712,6 +713,7 @@ fun IshellApp(
                                     HomeGitPane(
                                         worktree = worktree,
                                         playlists = playlistUiState,
+                                        detachedEdited = detachedEdited,
                                         autosave = config.autosave,
                                         autosaveAtMs = autosaveAtMs,
                                         onOpen = { triadState.applyEcho(router.switchToMode(3)) },
@@ -948,7 +950,7 @@ fun IshellApp(
                     state = ModelineState(
                         user = config.nick.ifEmpty { null },
                         chip = ModelineState.chip(mode, editing = triadState.isEditing, locked = locked),
-                        playlist = worktree.checkedOut?.let { ModelineState.Playlist(it.name, worktree.dirty) },
+                        playlist = ModelineState.playlist(worktree, detachedEdited),
                         transients = ModelineState.transients(mode, scanState, messages.unseen, uiState.currentTitle != null, uiState.isPlaying),
                         context = ModelineState.context(
                             mode, libraryUiState, playlistUiState, worktree.checkedOut?.id,
@@ -957,6 +959,7 @@ fun IshellApp(
                     ),
                     // Until the profile mode exists, `[sobre]` stands in for it.
                     onOpenUser = { triadState.applyEcho(router.about()) },
+                    onSaveDetached = { triadState.beginEditing("branch ") },
                     onOpenMessages = { triadState.applyEcho(router.messages()) },
                 )
                 EchoLine(triadState = triadState, router = router, locked = locked)

@@ -45,7 +45,14 @@ import com.ishell.app.ui.theme.IshellTheme
  * name gets shorter and then whole segments go ([ModelineState.fitting]).
  */
 @Composable
-fun Modeline(state: ModelineState, onOpenUser: () -> Unit, onOpenMessages: () -> Unit, modifier: Modifier = Modifier) {
+fun Modeline(
+    state: ModelineState,
+    onOpenUser: () -> Unit,
+    /** A tap on `⎇ detached*`. */
+    onSaveDetached: () -> Unit,
+    onOpenMessages: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val tokens = IshellTheme.tokens
     val textSize = IshellTheme.density.textSp(-1)
     val icon = with(LocalDensity.current) { textSize.toDp() } * 1.1f
@@ -53,13 +60,20 @@ fun Modeline(state: ModelineState, onOpenUser: () -> Unit, onOpenMessages: () ->
     Column(modifier.background(tokens.bar)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Segments(state.fitting(maxWidth.value, char.value, icon.value), textSize, icon, onOpenUser, onOpenMessages)
+            Segments(state.fitting(maxWidth.value, char.value, icon.value), textSize, icon, onOpenUser, onSaveDetached, onOpenMessages)
         }
     }
 }
 
 @Composable
-private fun Segments(state: ModelineState, textSize: TextUnit, icon: Dp, onOpenUser: () -> Unit, onOpenMessages: () -> Unit) {
+private fun Segments(
+    state: ModelineState,
+    textSize: TextUnit,
+    icon: Dp,
+    onOpenUser: () -> Unit,
+    onSaveDetached: () -> Unit,
+    onOpenMessages: () -> Unit,
+) {
     val tokens = IshellTheme.tokens
     val chipColor = if (state.chip.kind == ModelineState.Chip.Kind.Locked) tokens.warn else tokens.accent
     val playlistColor = tokens.playlistSegment
@@ -89,9 +103,7 @@ private fun Segments(state: ModelineState, textSize: TextUnit, icon: Dp, onOpenU
             state.playlist?.let { playlist ->
                 Segment(
                     playlistColor,
-                    Modifier.weight(1f, fill = false).clearAndSetSemantics {
-                        contentDescription = "playlist ${playlist.name}" + if (playlist.dirty) ", com mudanças não commitadas" else ""
-                    },
+                    Modifier.weight(1f, fill = false).playlist(playlist, onSaveDetached),
                 ) {
                     BarGlyphIcon(BarGlyph.Branch, tokens.faint, Modifier.padding(end = 5.dp).size(icon))
                     BasicText(
@@ -129,6 +141,16 @@ private fun Segments(state: ModelineState, textSize: TextUnit, icon: Dp, onOpenU
             }
         }
     }
+}
+
+private fun Modifier.playlist(playlist: ModelineState.Playlist, onSaveDetached: () -> Unit): Modifier = if (playlist.detached) {
+    clickable(onClick = onSaveDetached).clearAndSetSemantics {
+        contentDescription = "fila sem playlist, com mudanças não salvas, toque para salvar"
+        role = Role.Button
+        onClick { onSaveDetached(); true }
+    }
+} else {
+    clearAndSetSemantics { contentDescription = "playlist ${playlist.name}" + if (playlist.dirty) ", com mudanças não commitadas" else "" }
 }
 
 private fun Modifier.transient(transient: ModelineState.Transient, onOpenMessages: () -> Unit): Modifier = when (transient) {

@@ -27,8 +27,9 @@ class HomeGitTest {
         items: Int = 14,
         playlists: Int = 3,
         readOnly: String? = null,
+        edited: Boolean = false,
     ) = HomeGit.of(
-        IshellCore.Worktree(checkedOut, List(items) { item }, dirty), playlists, commits, diff, readOnly, autosave, atMs, now,
+        IshellCore.Worktree(checkedOut, List(items) { item }, dirty), playlists, commits, diff, readOnly, edited, autosave, atMs, now,
     )
 
     @Test
@@ -68,9 +69,20 @@ class HomeGitTest {
     }
 
     @Test
-    fun `a loose queue has no commit and nothing pending`() {
-        val git = of(dirty = true, checkedOut = null)
-        assertEquals(HomeGit("(solta)", null, null, null, "3 branches · 14 faixas"), git)
-        assertEquals("1a2b3", of(dirty = false, checkedOut = null, readOnly = "1a2b3").branch)
+    fun `a loose queue says how to save it, and never counts down to an autosave`() {
+        for (edited in listOf(false, true)) {
+            val git = of(dirty = true, atMs = now + 12_000, checkedOut = null, edited = edited)
+            val loose = if (edited) HomeGit.Loose.Edited else HomeGit.Loose.Unedited
+            assertEquals(HomeGit(null, null, null, null, "3 branches · 14 faixas", loose), git)
+        }
+        assertEquals("sem playlist · :branch <nome> para salvar", HomeGit.Loose.Unedited.run { "$status · $hint" })
+        assertEquals("não salvo · :branch <nome>", HomeGit.Loose.Edited.run { "$status · $hint" })
+    }
+
+    @Test
+    fun `a commit loaded read-only is no loose queue`() {
+        val git = of(dirty = false, checkedOut = null, readOnly = "1a2b3")
+        assertEquals("1a2b3", git.branch)
+        assertEquals(null, git.loose)
     }
 }

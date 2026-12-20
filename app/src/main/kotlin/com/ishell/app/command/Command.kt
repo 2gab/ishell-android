@@ -40,7 +40,7 @@ sealed interface Command {
     /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out. */
     data class CreateBranch(val name: String) : Command
 
-    /** `:co[!] <nome|hash>` — checkout a playlist (`!` discards a dirty worktree) or a bare commit (always read-only/detached). */
+    /** `:co[!] <nome|hash>`, or `:checkout[!] <nome|hash>` — checkout a playlist (`!` discards a dirty worktree) or a bare commit (always read-only/detached). */
     data class Checkout(val target: String, val force: Boolean) : Command
 
     /** `:rm` — removes the selected item from the queue (mode 3). */
@@ -197,7 +197,7 @@ object CommandParser {
             "queue" -> parseQueue(rest)
             "w", "commit" -> Command.Write(rest.ifBlank { null })
             "branch" -> rest.ifBlank { null }?.let { Command.CreateBranch(it) }
-            "co" -> rest.ifBlank { null }?.let { Command.Checkout(it, force) }
+            "co", "checkout" -> rest.ifBlank { null }?.let { Command.Checkout(it, force) }
             "rm" -> Command.RemoveSelected
             "log" -> Command.Log
             "diff" -> rest.ifBlank { null }?.let { Command.Diff(it) }

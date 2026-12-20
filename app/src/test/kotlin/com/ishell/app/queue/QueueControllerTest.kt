@@ -27,6 +27,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
     var worktreeDelayMs = 0L
     var nextHeadCommitId = "head-1"
     var throwOnCommit: IshellCore.PlaylistError? = null
+    var throwOnReplace: IshellCore.PlaylistError? = null
     var throwOnCreatePlaylist: IshellCore.PlaylistError? = null
     var throwOnAppendToPlaylist: IshellCore.PlaylistError? = null
 
@@ -38,6 +39,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun worktreeReplace(recordingIds: List<String>) {
         calls += "worktreeReplace"
+        throwOnReplace?.let { throw it }
         worktreeValue = worktreeValue.copy(items = recordingIds.mapIndexed { i, id -> fakeItem(id, i) }, dirty = true)
     }
 
@@ -88,15 +90,24 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun renamePlaylist(id: String, name: String) { calls += "renamePlaylist" }
 
-    override suspend fun deletePlaylist(id: String) { calls += "deletePlaylist" }
+    override suspend fun deletePlaylist(id: String) {
+        calls += "deletePlaylist"
+        if (worktreeValue.checkedOut?.id == id) worktreeValue = worktreeValue.copy(checkedOut = null)
+    }
 
     override suspend fun checkout(playlistId: String, force: Boolean) {
         calls += "checkout($playlistId,force=$force)"
+        if (worktreeValue.dirty && !force) throw IshellCore.PlaylistError.DirtyWorktree
         worktreeValue = worktreeValue.copy(dirty = false)
     }
 
     override suspend fun checkoutCommit(commitId: String) {
         calls += "checkoutCommit($commitId)"
+        worktreeValue = worktreeValue.copy(checkedOut = null)
+    }
+
+    override suspend fun detach() {
+        calls += "detach"
         worktreeValue = worktreeValue.copy(checkedOut = null)
     }
 
@@ -226,29 +237,164 @@ class QueueControllerTest {
         assertEquals(42_000L, player.position)
     }
 
+    // --- the loose queue and E37 (docs/design.md §6.3) ---------------------
+
+    private class FakeEdits(var edited: Boolean = false) : DetachedEdits {
+        override suspend fun load() = edited
+        override suspend fun save(edited: Boolean) { this.edited = edited }
+    }
+
+    private fun QueueController.lastEcho() = playbackEcho.replayCache.last().commandText
+
     @Test
-    fun `a dirty worktree blocks playFromLibrary with E37, unless forced or retried within 5s`() = runBlocking {
-        val store = FakeStore().apply { worktreeValue = worktreeValue.copy(dirty = true) }
+    fun `a loose queue nobody edited is replaced without E37, however it was played`() = runBlocking {
+        val player = FakePlayer()
+        val controller = QueueController(FakeStore(), ::fakeTrack, player)
+        controller.playFromLibrary(listOf(fakeTrack("a"), fakeTrack("b")), startIndex = 0)
+        assertTrue("to the core it's dirty", controller.worktreeState.value.dirty)
+
+        controller.playSelected("item-b-1")
+        controller.playAgain("old")
+        // The first item up, the last one down: nothing moves.
+        controller.moveSelected("item-a-0", MoveDirection.Up)
+        assertFalse(controller.detachedEdited.value)
+
+        controller.playFromLibrary(listOf(fakeTrack("c")), startIndex = 0)
+        assertEquals(": play title-c", controller.lastEcho())
+        assertEquals(listOf("content://c"), player.items.map { it.uri })
+    }
+
+    @Test
+    fun `adding, removing or moving a track by hand marks the loose queue as edited`() = runBlocking {
+        val edits = mapOf<String, suspend (QueueController) -> Unit>(
+            "add" to { it.queueAdd(fakeTrack("c")) },
+            "add by id" to { it.queueAddRecording("c") },
+            "remove" to { it.removeItem("item-a-0") },
+            "drag" to { it.moveItem("item-a-0", "item-b-1") },
+            "move" to { it.moveSelected("item-a-0", MoveDirection.Down) },
+        )
+        for ((name, edit) in edits) {
+            val controller = QueueController(FakeStore(), ::fakeTrack, FakePlayer())
+            controller.playFromLibrary(listOf(fakeTrack("a"), fakeTrack("b")), startIndex = 0)
+            edit(controller)
+            assertTrue(name, controller.detachedEdited.value)
+        }
+    }
+
+    @Test
+    fun `an edited loose queue blocks playFromLibrary with E37, unless forced or retried within 5s`() = runBlocking {
+        val store = FakeStore()
         val player = FakePlayer()
         var now = 0L
         // `replay = 1` on QueueController.playbackEcho (see its KDoc) means the last echo is
         // always readable synchronously here, with no collector/subscribe-timing race to manage.
         val controller = QueueController(store, ::fakeTrack, player, clock = { now })
+        controller.queueAdd(fakeTrack("mine"))
+        suspend fun playOther(force: Boolean = false) = controller.playFromLibrary(listOf(fakeTrack("other")), startIndex = 0, force = force)
+        fun queued() = store.worktreeValue.items.map { it.recordingId }
 
-        controller.playFromLibrary(listOf(fakeTrack("a")), startIndex = 0)
-        assertTrue(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
-        assertEquals(0, player.items.size) // not replaced
+        playOther()
+        assertEquals("E37: fila não salva · :branch <nome> ou !", controller.lastEcho())
+        assertEquals(listOf("mine"), queued())
 
         // Too late (> 5s since the first blocked attempt): still blocked, and resets its own new deadline.
         now = 6_000L
-        controller.playFromLibrary(listOf(fakeTrack("a")), startIndex = 0)
-        assertTrue(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
-        assertEquals(0, player.items.size)
+        playOther()
+        assertTrue(controller.lastEcho().startsWith("E37"))
+        assertEquals(listOf("mine"), queued())
 
-        // Within 5s of that second blocked attempt: forces through.
+        // Within 5s of that second blocked attempt: forces through, and the new queue is nobody's edit.
         now = 8_000L
+        playOther()
+        assertEquals(listOf("other"), queued())
+        assertFalse(controller.detachedEdited.value)
+
+        controller.queueAdd(fakeTrack("mine"))
+        now = 60_000L
+        playOther(force = true)
+        assertEquals(listOf("other"), queued())
+    }
+
+    @Test
+    fun `checking out a playlist over a loose queue asks only if it was edited`() = runBlocking {
+        val store = FakeStore()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+        suspend fun checkout(force: Boolean = false) = controller.checkoutPlaylist("playlist-1", "mare-cheia", force)
+
         controller.playFromLibrary(listOf(fakeTrack("a")), startIndex = 0)
-        assertEquals(1, player.items.size)
+        assertTrue("to the core it's dirty", store.worktreeValue.dirty)
+        checkout()
+        assertEquals(": co mare-cheia", controller.lastEcho())
+
+        controller.queueAdd(fakeTrack("mine"))
+        checkout()
+        assertTrue(controller.lastEcho().startsWith("E37: fila não salva"))
+        assertTrue("still there", controller.detachedEdited.value)
+
+        checkout(force = true)
+        assertEquals(": co mare-cheia", controller.lastEcho())
+        assertFalse(controller.detachedEdited.value)
+    }
+
+    @Test
+    fun `checking out another playlist over a dirty one is still E37, with autosave off`() = runBlocking {
+        val controller = QueueController(checkedOutDirty(), ::fakeTrack, FakePlayer(), autosaveEnabled = { false })
+        controller.checkoutPlaylist("playlist-2", "mare-vazante", force = false)
+        assertEquals("E37: No write since last change (add ! to override)", controller.lastEcho())
+    }
+
+    @Test
+    fun `a dirty playlist keeps its own E37, with autosave off`() = runBlocking {
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), autosaveEnabled = { false })
+        controller.queueAdd(fakeTrack("mine"))
+        assertFalse("the flag is only for a loose queue", controller.detachedEdited.value)
+
+        controller.playFromLibrary(listOf(fakeTrack("other")), startIndex = 0)
+
+        assertEquals("E37: No write since last change (add ! to override)", controller.lastEcho())
+        assertFalse(store.calls.contains("detach"))
+    }
+
+    @Test
+    fun `saving the loose queue, or leaving it for a playlist, clears the mark`() = runBlocking {
+        val leave = mapOf<String, suspend (QueueController) -> Unit>(
+            "branch" to { it.createBranch("mare-cheia") },
+            "checkout" to { it.checkoutPlaylist("playlist-1", "mare-cheia", force = true) },
+        )
+        for ((name, action) in leave) {
+            val edits = FakeEdits()
+            val controller = QueueController(FakeStore(), ::fakeTrack, FakePlayer(), detachedEdits = edits)
+            controller.queueAdd(fakeTrack("mine"))
+            assertTrue(name, edits.edited)
+            action(controller)
+            assertFalse(name, controller.detachedEdited.value)
+            assertFalse(name, edits.edited)
+        }
+    }
+
+    @Test
+    fun `the mark survives the process, but not on a playlist`() = runBlocking {
+        val loose = QueueController(FakeStore(), ::fakeTrack, FakePlayer(), detachedEdits = FakeEdits(edited = true))
+        loose.restore()
+        assertTrue(loose.detachedEdited.value)
+
+        val stale = FakeEdits(edited = true)
+        val onPlaylist = QueueController(checkedOutDirty(), ::fakeTrack, FakePlayer(), autosaveEnabled = { false }, detachedEdits = stale)
+        onPlaylist.restore()
+        assertFalse(onPlaylist.detachedEdited.value)
+        assertFalse(stale.edited)
+    }
+
+    @Test
+    fun `deleting the playlist in checkout leaves its uncommitted changes loose and unsaved`() = runBlocking {
+        for (dirty in listOf(true, false)) {
+            val store = checkedOutDirty().apply { worktreeValue = worktreeValue.copy(dirty = dirty) }
+            val controller = QueueController(store, ::fakeTrack, FakePlayer(), autosaveEnabled = { false })
+            controller.deletePlaylist("playlist-1", "mare-cheia")
+            assertEquals(null, controller.worktreeState.value.checkedOut)
+            assertEquals(dirty, controller.detachedEdited.value)
+        }
     }
 
     @Test
@@ -269,18 +415,13 @@ class QueueControllerTest {
         val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
         val store = FakeStore().apply {
             worktreeValue = IshellCore.Worktree(checkedOut = checkedOut, items = listOf(fakeItem("old", 0)), dirty = false)
-            nextHeadCommitId = "head-99"
         }
-        val player = FakePlayer()
-        val controller = QueueController(store, ::fakeTrack, player)
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0)
 
-        // Clean worktree: no force-discard checkout, but still detaches via log + checkoutCommit before replacing.
-        assertFalse(store.calls.any { it.startsWith("checkout(") })
-        assertTrue(store.calls.contains("log(playlist-1)"))
-        assertTrue(store.calls.contains("checkoutCommit(head-99)"))
-        assertTrue(store.calls.indexOf("checkoutCommit(head-99)") < store.calls.indexOf("worktreeReplace"))
+        assertEquals(listOf("detach", "worktreeReplace"), store.calls - setOf("worktree"))
+        assertEquals(null, controller.worktreeState.value.checkedOut)
     }
 
     @Test
@@ -288,7 +429,6 @@ class QueueControllerTest {
         val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
         val store = FakeStore().apply {
             worktreeValue = IshellCore.Worktree(checkedOut = checkedOut, items = listOf(fakeItem("old", 0)), dirty = true)
-            nextHeadCommitId = "head-99"
         }
         val player = FakePlayer()
         // Autosave on (the default) would commit this dirty state instead of discarding it --
@@ -298,8 +438,24 @@ class QueueControllerTest {
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0, force = true)
 
-        val order = listOf("checkout(playlist-1,force=true)", "log(playlist-1)", "checkoutCommit(head-99)", "worktreeReplace")
-        assertEquals(order, store.calls.filter { it in order })
+        // The pending changes only ever leave the queue: nothing writes them to the playlist.
+        assertEquals(listOf("detach", "worktreeReplace"), store.calls - setOf("worktree"))
+        assertEquals(listOf("new"), store.worktreeValue.items.map { it.recordingId })
+    }
+
+    @Test
+    fun `a replace that fails after the detach keeps the queue and its changes, loose`() = runBlocking {
+        val store = checkedOutDirty().apply { throwOnReplace = IshellCore.PlaylistError.UnknownRecording }
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), autosaveEnabled = { false })
+
+        controller.playFromLibrary(listOf(fakeTrack("gone")), startIndex = 0, force = true)
+
+        assertEquals(store.worktreeValue, controller.worktreeState.value)
+        assertEquals(null, store.worktreeValue.checkedOut)
+        assertEquals(listOf("old"), store.worktreeValue.items.map { it.recordingId })
+        assertTrue(store.worktreeValue.dirty)
+        assertTrue("they were edits, and only `:branch` saves them now", controller.detachedEdited.value)
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
     }
 
     @Test
@@ -561,29 +717,15 @@ class QueueControllerTest {
 
     @Test
     fun `playFromLibrary autosave-commits a dirty checked-out queue first, avoiding E37, then detaches and replaces`() = runTest {
-        val store = checkedOutDirty().apply { nextHeadCommitId = "head-99" }
+        val store = checkedOutDirty()
         val player = FakePlayer()
         val controller = QueueController(store, ::fakeTrack, player, scope = this)
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0)
 
         assertFalse(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
-        assertTrue(store.calls.contains("commit"))
-        // Clean by the time detachIfNeeded runs -- no force-discard checkout, just log + checkoutCommit.
-        assertFalse(store.calls.any { it.startsWith("checkout(") })
+        assertEquals(listOf("commit", "detach", "worktreeReplace"), store.calls - setOf("worktree"))
         assertEquals(1, player.items.size)
-    }
-
-    @Test
-    fun `playFromLibrary still blocks with E37 on a dirty queue when autosave is disabled`() = runTest {
-        val store = FakeStore().apply { worktreeValue = worktreeValue.copy(dirty = true) }
-        val player = FakePlayer()
-        val controller = QueueController(store, ::fakeTrack, player, scope = this, autosaveEnabled = { false })
-
-        controller.playFromLibrary(listOf(fakeTrack("a")), startIndex = 0)
-
-        assertTrue(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
-        assertEquals(0, player.items.size)
     }
 
     // --- action row equivalents (docs/design.md §5.1) ---------------------

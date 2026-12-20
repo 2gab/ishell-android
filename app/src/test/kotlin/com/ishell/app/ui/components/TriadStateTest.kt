@@ -161,4 +161,15 @@ class TriadStateTest {
         assertTrue(state.isEditing)
         assertEquals("unlock", state.inputText)
     }
+
+    @Test
+    fun `the line can open with the start of a command`() {
+        val state = TriadState()
+        state.beginEditing("branch ")
+        assertTrue(state.isEditing)
+        "mare".forEach(state::type)
+        assertEquals("branch mare", state.inputText)
+        state.beginEditing()
+        assertEquals("", state.inputText)
+    }
 }

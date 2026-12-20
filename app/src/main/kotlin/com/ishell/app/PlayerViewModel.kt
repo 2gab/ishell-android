@@ -32,6 +32,7 @@ import com.ishell.app.command.RepeatMode
 import com.ishell.app.messages.UnreadableFile
 import com.ishell.app.queue.GhostItem
 import com.ishell.app.queue.PlaylistSettings
+import com.ishell.app.queue.PrefsDetachedEdits
 import com.ishell.app.queue.QueueController
 import com.ishell.app.queue.QueueMediaItem
 import com.ishell.app.queue.QueuePlayer
@@ -122,6 +123,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
     val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
+
+    private val _detachedEdited = MutableStateFlow(false)
+    val detachedEdited: StateFlow<Boolean> = _detachedEdited.asStateFlow()
 
     private val _autosaveAtMs = MutableStateFlow<Long?>(null)
     val autosaveAtMs: StateFlow<Long?> = _autosaveAtMs.asStateFlow()
@@ -274,6 +278,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 // than owning an independent one QueueController would need to cancel itself.
                 scope = viewModelScope,
                 jobs = app.jobs,
+                detachedEdits = PrefsDetachedEdits(app),
             )
             queueController = queue
             launch {
@@ -296,6 +301,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             launch { queue.playbackEcho.collect { echo -> _playbackEcho.emit(echo) } }
             launch { queue.ghostRemovals.collect { ghosts -> _ghostRemovals.value = ghosts } }
             launch { queue.readOnlyCommitLabel.collect { label -> _readOnlyCommitLabel.value = label } }
+            launch { queue.detachedEdited.collect { edited -> _detachedEdited.value = edited } }
             launch { queue.autosaveAtMs.collect { at -> _autosaveAtMs.value = at } }
             launch { app.configStore.config.map { it.autosave }.distinctUntilChanged().drop(1).collect { queue.onAutosaveToggled() } }
             // Restores the Media3 queue from the worktree at startup -- position/index
