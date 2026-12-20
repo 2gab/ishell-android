@@ -6,6 +6,7 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -17,6 +18,7 @@ import androidx.media3.common.util.UnstableApi
 import com.ishell.app.ui.IshellApp
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.coreffi.IshellCore
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 private const val TAG = "MainActivity"
 
@@ -27,6 +29,20 @@ class MainActivity : ComponentActivity() {
 
     private val requestNotificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op either way */ }
+
+    private val typedChars = MutableSharedFlow<Char>(extraBufferCapacity = 64)
+
+    /**
+     * Keys of a physical keyboard nothing on screen wanted: `:` opens the
+     * command line, as in vim. It's also the only way to type `:unlock`,
+     * since a locked app takes no touch.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val char = event.unicodeChar.toChar()
+        if (event.isCtrlPressed || event.isAltPressed || char.isISOControl()) return super.onKeyDown(keyCode, event)
+        typedChars.tryEmit(char)
+        return true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,7 +63,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            IshellApp(playerViewModel = viewModel)
+            IshellApp(playerViewModel = viewModel, typedChars = typedChars)
         }
     }
 }

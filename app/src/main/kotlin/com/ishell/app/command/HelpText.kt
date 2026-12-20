@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.command
+
+/** One line of `:help`: the command as it's typed, and what it does. */
+data class HelpLine(val command: String, val description: String)
+
+/** What `:help` lists (docs/design.md §3). */
+object HelpText {
+    val lines: List<HelpLine> = listOf(
+        HelpLine(":1 … :8, :c", "troca de modo"),
+        HelpLine(":q", "volta para a home"),
+        HelpLine(":play :pause :next :prev", "controla a reprodução"),
+        HelpLine(":seek 1:20", "vai para um ponto da faixa"),
+        HelpLine(":vol 70", "volume de mídia, de 0 a 100"),
+        HelpLine(":repeat, :shuffle", "muda a repetição e o embaralhar"),
+        HelpLine(":queue add", "põe a faixa selecionada na fila"),
+        HelpLine(":w [mensagem]", "commita a playlist"),
+        HelpLine(":branch nome, :co nome", "cria uma playlist, muda de playlist"),
+        HelpLine(":diff nome, :log", "compara playlists, mostra os commits"),
+        HelpLine(":add-folder, :rescan", "adiciona uma pasta, lê a biblioteca de novo"),
+        HelpLine(":messages", "arquivos que não puderam ser lidos"),
+        HelpLine(":lock", "trava o toque, como tocar no cadeado"),
+        HelpLine(":unlock", "destrava; travado, só por teclado físico (bluetooth, DeX, Chromebook). No toque, segure o cadeado por 1 s"),
+        HelpLine(":set lock_on_screen_off=on", "trava ao apagar a tela"),
+        HelpLine(":lyrics offset +100", "adianta a letra, em ms"),
+        HelpLine(":stats month", "estatísticas do período"),
+        HelpLine(":kill 3", "para um job do monitor"),
+        HelpLine(":set chave=valor", "muda uma configuração; :set chave? mostra"),
+        HelpLine(":set nick=2gab", "seu nome na modeline; vazio esconde"),
+        HelpLine(":set wallpaper=mountains", "fundo de todos os modos menos o player: cava, mountains ou none"),
+        HelpLine(":set player_wallpaper=cava", "fundo do player, com as mesmas opções"),
+        HelpLine(":set fullscreen=off", "mostra a barra do sistema"),
+        HelpLine(":theme, :viz", "escolhe o tema, o visualizador"),
+        HelpLine(":about", "versão e licença"),
+    )
+}

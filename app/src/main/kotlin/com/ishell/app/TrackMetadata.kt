@@ -19,11 +19,11 @@ fun resolveTitle(tagTitle: String?, fileName: String): String =
     tagTitle?.takeIf { it.isNotBlank() } ?: fileName
 
 /**
- * The status line's title (docs/design.md §5.1 review): `null` when nothing's
+ * The current track's title: `null` when nothing's
  * loaded ([worktreeItemTitle] absent), distinct from a loaded track whose own
  * title just happens to be blank — callers must not fall back to a `"?"`
- * placeholder in the "nothing loaded" case, since that would make the status
- * line's `hasTrack` check think a track is playing.
+ * placeholder in the "nothing loaded" case, since that would make every
+ * "is there a track" check think one is playing.
  */
 fun resolveCurrentTitle(tagTitle: String?, worktreeItemTitle: String?): String? =
     worktreeItemTitle?.let { resolveTitle(tagTitle, it) }

@@ -17,9 +17,9 @@ início, por afetarem privacidade, acessibilidade e navegação. Ver
 - **Densidade "comfortable"** (texto 13sp, linhas ≥44dp) como padrão, com
   opção **"compact"**.
 - **Tema padrão: `ishell`.**
-- **Wallpaper padrão: `none`** (fundo `bg` sólido, estilo terminal); o
-  wallpaper de montanhas (`mountains`) existe como opção, não como padrão —
-  ver [docs/design.md §2](../design.md) e §11 para a decisão de revisão.
+- **Wallpaper padrão: `mountains`** em todos os modos menos o `player`, que
+  tem chave própria (`player_wallpaper`) e padrão **`cava`**. Já foi `none`
+  para todos — ver [docs/design.md §2](../design.md) e §11.
 - **Visualizador só processa PCM enquanto está visível na tela** (economia de
   bateria).
 - **"Voltar" sempre leva ao modo 1** (`ishell`); a partir dele, "voltar" sai

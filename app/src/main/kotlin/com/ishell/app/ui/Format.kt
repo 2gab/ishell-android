@@ -9,31 +9,6 @@ fun formatMs(ms: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-/** Truncates to [maxChars] with a trailing `…` (docs/design.md §5.1's status-line title, ~12 chars in portrait). */
-fun truncateTitle(title: String, maxChars: Int): String =
-    if (title.length <= maxChars) title else title.take((maxChars - 1).coerceAtLeast(1)) + "…"
-
-/**
- * The status line's ` título 1:13 72%` in at most [maxChars] characters: the
- * title is capped at 12 (docs/design.md §5.1); on a narrow screen the volume
- * goes first, then the title is cut shorter, then dropped. The time stays.
- */
-fun fitPlaybackText(title: String?, time: String, volume: String, maxChars: Int): String {
-    val shortTitle = title?.let { " ${truncateTitle(it, STATUS_TITLE_CHARS)}" }.orEmpty()
-    val full = "$shortTitle $time $volume"
-    if (full.length <= maxChars) return full
-    val titleChars = maxChars - time.length - 2 // The space before each of them.
-    return when {
-        title != null && titleChars >= MIN_TITLE_CHARS -> " ${truncateTitle(title, minOf(titleChars, STATUS_TITLE_CHARS))} $time"
-        else -> " $time"
-    }
-}
-
-private const val STATUS_TITLE_CHARS = 12
-
-/** Fewer letters than this (`Ru…`) say nothing. */
-private const val MIN_TITLE_CHARS = 3
-
 /**
  * The library preview's plays line (docs/design.md §6.4, `04-library.png`):
  * `plays 9 · last 2d`, or `plays 0 · nunca` for a track with no counted play.

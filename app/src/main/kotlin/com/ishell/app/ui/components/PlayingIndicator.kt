@@ -24,7 +24,7 @@ enum class PlayingState { Playing, Paused }
 /**
  * The shared "mini-equalizer" (docs/design.md §5.1): three vertical bars,
  * replacing every ad hoc `▶` text glyph that used to mark the currently
- * playing row (queue, library, "up next", status line). [PlayingState.Playing]
+ * playing row (queue, library, "up next"). [PlayingState.Playing]
  * bounces the bars in [IshellTheme]'s `accent`; [PlayingState.Paused] freezes
  * them at a flat level in `faint`.
  *

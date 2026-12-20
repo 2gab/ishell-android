@@ -28,7 +28,8 @@ class ConfigCommandsTest {
         val cases = listOf(
             Triple("density", "compact", ": set density=compact"),
             Triple("cover", "full", ": set cover=full"),
-            Triple("wallpaper", "mountains", ": set wallpaper=mountains"),
+            Triple("wallpaper", "none", ": set wallpaper=none"),
+            Triple("player_wallpaper", "mountains", ": set player_wallpaper=mountains"),
             Triple("lyrics_style", "typewriter", ": set lyrics_style=typewriter"),
             Triple("lyrics_style", "cursor", ": set lyrics_style=cursor"),
             Triple("font", "14", ": set font=14"),
@@ -46,7 +47,8 @@ class ConfigCommandsTest {
             IshellConfig(
                 density = IshellConfig.Density.Compact,
                 cover = IshellConfig.Cover.Full,
-                wallpaper = IshellConfig.Wallpaper.Mountains,
+                wallpaper = IshellConfig.Wallpaper.None,
+                playerWallpaper = IshellConfig.Wallpaper.Mountains,
                 fontSp = 14,
                 panesPercent = 95,
                 autosave = true,
@@ -161,5 +163,19 @@ class ConfigCommandsTest {
         assertEquals(com.ishell.app.lyrics.LyricsStyle.Typewriter, config.lyricsStyle)
         // `:set all&` is literally IshellConfig() (IshellConfig's KDoc).
         assertEquals(com.ishell.app.lyrics.LyricsStyle.Cursor, IshellConfig().lyricsStyle)
+    }
+
+    @Test
+    fun `nick takes one short word, and an empty value clears it`() {
+        var config = IshellConfig()
+        val commands = ConfigCommands({ config }) { change -> change(config).also { config = it } }
+        assertEquals(": set nick=2gab", commands.set("nick", " 2gab ").commandText)
+        assertEquals("2gab", config.nick)
+        listOf("two words", "x".repeat(IshellConfig.NICK_MAX_CHARS + 1)).forEach { bad ->
+            assertEquals("E474: Invalid argument: nick=$bad", commands.set("nick", bad).commandText)
+        }
+        assertEquals("2gab", config.nick)
+        commands.set("nick", "")
+        assertEquals("", config.nick)
     }
 }

@@ -196,7 +196,8 @@ private fun BrowseLayout(
 
         BasicText(
             text = "swipe → up a level · tap: open · hold: queue",
-            modifier = Modifier.padding(top = 6.dp),
+            // Solid, as the bars: this line sits on the wallpaper, not in a pane.
+            modifier = Modifier.padding(top = 6.dp).background(tokens.bar).padding(horizontal = 4.dp, vertical = 2.dp),
             style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
         )
     }

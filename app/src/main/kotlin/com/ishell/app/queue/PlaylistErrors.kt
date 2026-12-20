@@ -6,7 +6,7 @@ import com.ishell.app.command.Echo
 import com.ishell.coreffi.IshellCore
 
 /**
- * Maps a core [IshellCore.PlaylistError] to the vim/git-style eco the tríade
+ * Maps a core [IshellCore.PlaylistError] to the vim/git-style eco the echo line
  * shows (docs/design.md §3, §6.3). `isWriteCommand` only changes
  * [IshellCore.PlaylistError.DetachedWorktree]'s text: `:w` with a detached
  * ("solta") worktree gets the specific E32-like message the spec calls for;

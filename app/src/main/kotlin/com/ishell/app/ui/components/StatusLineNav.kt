@@ -6,7 +6,7 @@ import com.ishell.app.modes.ModeRegistry
 import kotlin.math.abs
 
 /**
- * Pure navigation rules for touch on the status line (docs/design.md §4,
+ * Pure navigation rules for touch on the tab bar (docs/design.md §4,
  * "Navegação pela linha de status") — no Compose types, so the circular
  * order, the tap hit test and the swipe threshold are unit-testable.
  *
@@ -64,7 +64,7 @@ object StatusLineNav {
             ?.mode
 
     /**
-     * Where a finished horizontal drag on the status line leads, or `null`
+     * Where a finished horizontal drag on the tab bar leads, or `null`
      * if it was too short/slow to count (an ordinary tap with a little
      * jitter must never switch modes). `←` (negative [dx]) goes to the next
      * mode, `→` to the previous one, like turning pages.

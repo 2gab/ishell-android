@@ -3,9 +3,16 @@
 package com.ishell.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.history.PlayHistoryRecorder
 import com.ishell.app.jobs.JobRegistry
+import com.ishell.app.lock.TouchLock
+import com.ishell.app.messages.MessageLog
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlayContextProvider
@@ -38,6 +45,12 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
 
     /** Mode 7's job list (docs/design.md §6.7): app-wide, since jobs also run in the service and outlive screens. */
     val jobs = JobRegistry()
+
+    /** The files that couldn't be read, for `:messages` (docs/design.md §3.1). */
+    val messageLog = MessageLog()
+
+    /** `:lock` (docs/design.md §3.2). */
+    val touchLock = TouchLock()
 
     private val libraryDeferred: Deferred<IshellCore.Library> by lazy {
         applicationScope.async(Dispatchers.IO) {
@@ -92,6 +105,7 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
     override fun onCreate() {
         super.onCreate()
         libraryDeferred
+        lockWhenScreenTurnsOff()
         // A play left half-recorded by a killed app is recorded (as `stopped`) before anything new.
         playHistory.recoverPending()
         // `viz = off` (mode C) stops the visualizer's capture and FFT app-wide, whatever
@@ -101,6 +115,14 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
         applicationScope.launch {
             configStore.config.map { it.viz != VizStyle.Off }.distinctUntilChanged().collect(VisualizerDisplay::setEnabled)
         }
+    }
+
+    /** The system only tells running code about the screen, so the receiver lives as long as the process. */
+    private fun lockWhenScreenTurnsOff() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = touchLock.onScreenOff(configStore.current.lockOnScreenOff)
+        }
+        ContextCompat.registerReceiver(this, receiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     suspend fun library(): IshellCore.Library = libraryDeferred.await()

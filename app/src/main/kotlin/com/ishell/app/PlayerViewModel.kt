@@ -19,6 +19,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -28,6 +29,7 @@ import com.ishell.app.command.Echo
 import com.ishell.app.command.MoveDirection
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
+import com.ishell.app.messages.UnreadableFile
 import com.ishell.app.queue.GhostItem
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.app.queue.QueueController
@@ -150,6 +152,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val name = _uiState.value.currentTitle ?: return
+            getApplication<IshellApplication>().messageLog.report(UnreadableFile(name, UnreadableFile.Source.Playback))
         }
 
         // Codec/bitrate/sample rate (docs/design.md §6.2) come from the actually
@@ -468,6 +475,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         return percent
     }
 
+    /** Android's own volume panel, on the media stream (the tab bar's volume). Changes nothing by itself. */
+    fun showVolumePanel() {
+        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+    }
+
     override fun cycleRepeat(): RepeatMode {
         val next = (controller?.repeatMode ?: Player.REPEAT_MODE_OFF).toRepeatMode().next()
         controller?.repeatMode = next.toPlayerRepeatMode()
@@ -503,7 +515,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     /**
      * `currentPosition` can transiently read a few ms past `duration` near
      * the end of a track (review item #2) — clamping here means every
-     * display site (progress bar, status line, TalkBack) gets a sane value
+     * display site (progress bar, TalkBack) gets a sane value
      * for free, rather than each needing its own `.coerceAtMost(durationMs)`.
      */
     private fun Player.clampedPositionMs(): Long {

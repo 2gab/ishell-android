@@ -52,19 +52,26 @@ tema) vêm todos dos tokens.
 | `accent2` | `#22d3ee` | Destaque secundário (variação dentro do visualizador/progresso) |
 | `deep` | `#1e8a9a` / `#18505a` | Tons escuros de acento (barras não-pico do visualizador, silhueta do wallpaper) |
 | `selection` | `#f5c26b` com texto `#0f1419` | Só item selecionado (ex. faixa marcada em `library`, estilo ranger) — nunca pendência/novidade |
-| `warn` | `#fb923c` | Pendente/novo/em andamento/atenção: `backup pending`, episódio novo (`●`), barra de progresso de download, estado `wait` em `jobs`, ponto de urgência da linha de status (`5•`) |
+| `warn` | `#fb923c` | Pendente/novo/em andamento/atenção: `backup pending`, episódio novo (`●`), barra de progresso de download, estado `wait` em `jobs`, ponto de urgência da barra de abas (`5•`) |
 | `ok` | `#86efac` | Estado positivo/concluído (ex. job `run`/`done`, match de acoustid) |
 | `err` | `#fb7185` | Estado negativo/removido (ex. contagem `-1` de diff em playlist) |
 
 Fonte: **JetBrains Mono** (OFL) — empacotada no APK (a OFL permite
 redistribuição), com o arquivo `OFL.txt` junto; não é dependência de fonte
 do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
-Wallpaper: montanhas em pixel art atrás dos painéis — visível como uma
-silhueta de skyline em tons de `deep` na metade inferior de cada mockup,
-sempre coberta por painéis translúcidos (`panel` a 80%) por cima. **Padrão
-é `none`** (fundo `bg` sólido, estilo terminal) — `mountains` é uma opção de
-wallpaper entre outras (ver `look` em §6.9 e [ADR 0005](adr/0005-defaults.md)),
-não o estado inicial do app; decisão de revisão, ver §11.
+**Wallpaper**, entre a barra de abas e a modeline, em duas chaves (§6.9):
+`wallpaper` (padrão `mountains`) vale para todos os modos menos o `player`;
+`player_wallpaper` (padrão `cava`), só para o `player`. As duas aceitam:
+
+- **`cava`**: o visualizador no estilo escolhido em `viz`, a 45%. Com
+  `viz = off`, dá lugar às montanhas. Na home, tem tantas barras quanto o
+  painel `cava`.
+- **`mountains`**: três camadas de montanhas em degraus e
+  seis estrelas de 2dp. Os polígonos são os do board, em 390×844dp
+  (`MountainShape`): x escala com a largura, as camadas ficam presas ao pé da
+  tela. As duas de trás são `bg` com 18% e 35% de `deepDark`; a da frente,
+  `deepDark` a 55%; as estrelas, `deep` a 50%.
+- **`none`**: `bg` sólido.
 
 **Verificação de cor**: os 8 tokens cromáticos centrais (`panel`, `border`,
 `dim`, `fg`, `accent`, `accent2`, `deep`, `selection`) foram conferidos
@@ -87,7 +94,8 @@ pontos específicos — ver seção 11.
 Valores tirados das paletas oficiais (créditos e licenças na §13). Cada
 tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
 `dim`/`bg` ≥ 4,5, `faint`/`bg` ≥ 3, `selectionText`/`selection` ≥ 4,5,
-`accent`/`bg` ≥ 4,5, `err`/`bg` ≥ 4,5 e `warn`/`bg` ≥ 4,5.
+`accent`/`bg`, `err`/`bg` e `warn`/`bg` ≥ 4,5, e, sobre o fundo das barras
+(§3), `dim`, `err` e `warn` ≥ 4,5.
 
 | Token | `tokyonight` (night) | `gruvbox` (dark) | `catppuccin` (mocha) |
 |---|---|---|---|
@@ -104,12 +112,14 @@ tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
 | `selection` / texto | `#e0af68` / `#16161e` | `#8ec07c` / `#1d2021` | `#f9e2af` / `#181825` |
 | `warn` | `#ff9e64` orange | `#fabd2f` yellow | `#fab387` peach |
 | `ok` | `#9ece6a` green | `#b8bb26` green | `#a6e3a1` green |
-| `err` | `#f7768e` red | `#fb4934` red | `#f38ba8` red |
+| `err` | `#f7768e` red | `#fb513d` ⁴ | `#f38ba8` red |
 
-¹ Única troca forçada pelo contraste: o `comment` do tokyonight (`#565f89`)
+¹ Troca forçada pelo contraste: o `comment` do tokyonight (`#565f89`)
 dá 2,9:1 sobre o `bg`, abaixo do piso de 3 para `faint`; usamos o `dark5`
-(`#737aa2`, 4,6:1) da mesma paleta. Nenhuma cor oficial foi alterada nestes
-três temas.
+(`#737aa2`, 4,6:1) da mesma paleta.
+
+⁴ O `bright_red` (`#fb4934`) dá 4,3:1 no eco; clareado no mesmo matiz até
+4,5:1. É a única cor oficial alterada nestes três temas.
 
 | Token | `nord` | `dracula` | `matrix` | `discovery` |
 |---|---|---|---|---|
@@ -124,13 +134,15 @@ três temas.
 | `accent2` | `#8fbcbb` nord7 | `#8be9fd` cyan | `#22b14c` | `#8ca3c7` |
 | `deep` ³ | `#5e81ac` nord10 / `#4b6080` | `#6272a4` / `#44475a` | `#008f11` / `#003b00` | `#8a6b24` / `#4a3a1a` |
 | `selection` / texto | `#ebcb8b` / `#2e3440` | `#f1fa8c` / `#282a36` | `#b6f5c0` / `#020702` | `#3d3454` / `#d9cbbb` |
-| `warn` | `#d18a73` ² | `#ffb86c` orange | `#ff9f1c` | `#e2591a` |
+| `warn` | `#d99f8c` ² | `#ffb86c` orange | `#ff9f1c` | `#e2591a` |
 | `ok` | `#a3be8c` nord14 | `#50fa7b` green | `#00ff41` | `#9fbe84` |
-| `err` | `#cf888f` ² | `#ff5555` red | `#ff3b3b` | `#c95269` ² |
+| `err` | `#d89da3` ² | `#ff5555` red | `#ff3b3b` | `#cc5b70` ² |
 
-² Clareadas, no mesmo matiz, só até passar no piso. `nord`: `faint` era
-`#4c566a` (1,7:1), `err` `#bf616a` (3,1:1) e `warn` `#d08770` (4,4:1).
-`discovery`: `faint` era `#675848` (2,8:1) e `err` `#c4405a` (3,9:1).
+² Clareadas, no mesmo matiz, só até passar no piso. `faint` é
+medido sobre o `bg`; `err` e `warn`, sobre o fundo do eco, que é mais claro.
+`nord`: `faint` era `#4c566a` (1,7:1), `err` `#bf616a` (2,5:1) e `warn`
+`#d08770` (3,6:1). `discovery`: `faint` era `#675848` (2,8:1) e `err`
+`#c4405a` (3,6:1).
 
 ³ O tom escuro do par (`deepDark`) não existe em toda paleta: em `nord` e
 `discovery` é derivado do `deep`/`accent`.
@@ -143,28 +155,72 @@ aviso, o erro e o item selecionado.
 tema recompõe a árvore sem recriar a `Activity`; as barras do sistema
 seguem o `bg` novo na hora.
 
-## 3. Estrutura de tela — a tríade
+## 3. Estrutura de tela
 
-Toda tela tem, de cima para baixo: os painéis do modo atual, e no rodapé
-uma tríade fixa, ocupando **duas linhas visíveis** (vista em todos os
-mockups):
+Toda tela tem, de cima para baixo: a **barra de abas** (§4), os painéis do
+modo atual, a **modeline** (§3.1) e, na última linha, o **eco**/`:`. É a
+mesma ordem em retrato e em paisagem. As três barras têm fundo sólido
+(`panel` a 92% sobre o `bg`), para o texto passar 4,5:1 em qualquer tema e
+sobre qualquer wallpaper.
 
-1. **Linha de status** — modos abertos como workspaces do i3 (`1 ISHELL
-   2 3 4 ...`), modo atual destacado com fundo `accent`, indicador de
-   reprodução à direita (`▶ 1:12 72%`).
-2. **Linha de comando/eco** — comando `:` e área de eco são a mesma linha
-   em dois estados, como no vim: em repouso, mostra o último eco (mensagem
-   do sistema ou o comando `:` equivalente ao último gesto reconhecido —
-   swipe, tap, long-press — ex. `: next ← swipe on cover`, `: lyrics
-   offset +100 → +120 ms · tap a line: seek`); ativada por um swipe ↑ ou
-   por tocar na própria linha, vira um campo de entrada `:` para digitar
-   comandos (ex. `: set viz=mirror`), já com foco e teclado. Qualquer
-   gesto ou toque fora dela que produza um eco (um picker confirmado, um
-   botão) fecha a entrada aberta e mostra o eco, como sair da linha de
-   comando do vim; ecos de trabalho em segundo plano (scan, reprodução)
-   não fecham uma entrada em uso e aparecem quando ela fecha. A tríade continua sendo
-   status/comando/eco como três **papéis**, só que comando e eco
-   compartilham a mesma linha em vez de ocupar uma cada.
+**Comando/eco**: são a mesma linha em dois estados, como no vim. Em repouso,
+mostra o último eco (mensagem do sistema ou o comando `:` equivalente ao
+último gesto reconhecido — swipe, tap, long-press — ex. `: lyrics offset
++100 → +120 ms · tap a line: seek`). Ativada por um swipe ↑, por tocar na
+própria linha ou pela tecla `:` de um teclado físico, vira um campo de
+entrada (ex. `: set viz=mirror`), já com foco e teclado. Qualquer gesto ou
+toque fora dela que produza um eco (um picker confirmado, um botão) fecha a
+entrada aberta e mostra o eco; ecos de trabalho em segundo plano (scan,
+reprodução) não fecham uma entrada em uso e aparecem quando ela fecha.
+
+`:help` lista os comandos; `:messages` lista os arquivos que não puderam ser
+lidos, num scan ou ao tocar. Os dois abrem um `RofiPicker` que rola.
+
+### 3.1 Modeline
+
+Uma linha no estilo powerline, com setas entre os segmentos:
+
+```
+[user] ▶ [MODO] ▶ [⎇ playlist*] ▶ [temporários] … ◀ [contexto]
+```
+
+**A modeline nunca repete um dado que a tela do modo já mostra.** Não há nome
+de faixa, tempo, fila nem volume nela. Segmento sem nada a dizer some.
+
+- **user**: o `nick` (`:set nick=2gab`), `fg` sobre `deepDark`. Vazio, some.
+  Tocar abre o `[sobre]` enquanto não existe o modo `profile` (1.5).
+- **MODO**: `HOME`, `PLAYER`, `PLAYLIST`, `LIBRARY`, `LYRICS`, `MONITOR`,
+  `STATS`, `CONFIG`, em negrito, `bg` sobre `accent`. Digitando um comando,
+  `CMD`; com a tela travada (§3.2), `LOCKED` sobre `warn`.
+- **⎇ playlist**: a playlist em checkout, em `ok` itálico, com `⎇` em `faint`
+  e `*` em `warn` só se houver mudança não commitada.
+- **temporários**, só enquanto acontecem: `⟳ scan 42%`; `⚠ 2`, quantos
+  arquivos não puderam ser lidos (tocar roda `:messages`, e abrir a lista
+  apaga o aviso, não a lista); e, fora da home e do player, `▶` ou `⏸`.
+- **contexto**, à direita: na `library`, o nível e quantos há
+  (`artistas · 312`; os nomes já estão no caminho da tela); em `stats`, o
+  período (`7d`, `30d`, `2026`, `all`); em `playlist`, a playlist comparada
+  enquanto há um diff aberto (`vs estrada`). Nos outros modos, vazio.
+
+Faltando largura, quem encurta é o nome da playlist. Onde `deepDark` ou
+`surface` não dão 4,5:1 com o texto (`gruvbox`, `nord`), o fundo do segmento
+escurece em direção ao `bg` só até passar. `⎇`, `⟳` e `⏸` são desenhados: a
+JetBrains Mono não os tem.
+
+### 3.2 Trava de toque
+
+Tocar no cadeado da barra de abas ou `:lock` trava a tela: o cadeado e o chip
+`LOCKED` ficam em `warn` e o eco mostra `-- LOCKED -- segure 🔒 1s` (com o
+cadeado desenhado). Travado, todo toque é ignorado, o gesto de voltar também.
+
+- **Destravar**: segurar o cadeado por 1 s, com uma linha em `warn` enchendo
+  embaixo dele, num alvo de 48dp; soltar antes cancela. Ou `:unlock`, que só
+  dá para digitar com um teclado físico (bluetooth, DeX, Chromebook).
+- **Continuam funcionando** os botões de volume, os controles do fone e os da
+  notificação e da tela de bloqueio: não passam pela tela do app.
+- `lock_on_screen_off = on` (padrão `off`) trava ao apagar a tela.
+- O TalkBack encontra só a trava, com a ação "destravar".
+- A trava não é gravada: o app sempre abre destravado.
 
 ## 4. Modos e numeração
 
@@ -188,11 +244,11 @@ seção 6](android.md#modos-unidade-de-organização-da-ui)):
 | `9` | circle | 2.0 |
 | `J` | jam | 2.5 (efêmero) |
 
-A linha de status só mostra os modos que existem na versão instalada — por
+A barra de abas só mostra os modos que existem na versão instalada — por
 isso [`07-monitor.png`](design/07-monitor.png) e
 [`08-stats.png`](design/08-stats.png) terminam em `8`. **`C` vem sempre
 depois do último modo, como um `c` minúsculo** no mesmo estilo dos números
-(`dim`, mesmo espaçamento); aberto, vira `C CONFIG` como qualquer modo
+(`dim`, mesmo espaçamento); aberto, ganha o fundo `accent` como qualquer modo
 ativo (etapa C1, [`c1-config.png`](design/c1-config.png) — substitui a
 regra anterior de só aparecer enquanto aberto). Tocar no `c` roda `:c`. Um modo
 com novidade ganha um ponto de urgência em `warn` anexado ao número, visto
@@ -203,36 +259,47 @@ workspace urgente do i3.
 Navegação: botão/gesto de voltar sempre leva ao modo `1`; a partir do modo
 `1`, voltar sai do app ([ADR 0005](adr/0005-defaults.md)).
 
-### Navegação pela linha de status
+### Barra de abas
 
-Além de digitar `:N`, a própria linha de status troca de modo por toque.
-Ela não ganha nenhum elemento visual para isso (nem dica, seta, borda ou
-animação): o usuário descobre pelo gesto, e a linha fica pixel a pixel
-igual. Toda troca roda o mesmo `:N` do comando, então o eco (`: 2`) e o
-anúncio do TalkBack ("modo player") são idênticos aos do comando digitado.
+Fica no topo, em todos os modos: colada na borda da tela com
+`fullscreen = on` (o padrão), logo abaixo da barra do sistema com `off`. Tem
+26dp e uma borda embaixo.
 
-- **Toque num número** (ou no rótulo destacado do modo atual): vai para
+- **Esquerda**: só os tokens dos modos, `1 2 3 4 6 7 8 c`, com o atual em `bg`
+  sobre `accent`. O nome do modo fica na modeline.
+- **Direita**, separados por `·` em `faint`: o cadeado (§3.2), o volume de
+  mídia (acompanha os botões físicos; tocar abre o painel de volume do
+  sistema) e, só com `fullscreen = on`, a bateria e o relógio, que a barra do
+  sistema deixa de mostrar. Ícones desenhados, em `dim`.
+
+Faltando largura, o texto diminui até três tamanhos e, se nem assim couber, a
+bateria sai. Nada é cortado.
+
+Além de digitar `:N`, a barra troca de modo por toque. Toda troca roda o mesmo
+`:N` do comando, então o eco (`: 2`) e o anúncio do TalkBack ("modo player")
+são idênticos aos do comando digitado.
+
+- **Toque num número**: vai para
   aquele modo. Só a área de toque cresce, nunca o desenho: ≥44dp por item
   (a altura da linha em `comfortable`, e largura ampliada simetricamente
   em volta do número). Onde as áreas ampliadas de números vizinhos se
   sobrepõem (números estreitos a 6dp um do outro), vence o número de
-  centro mais próximo. Toque fora de qualquer número (ex. no indicador de
-  reprodução) não faz nada. Cada número tem `contentDescription`
-  "modo N, rótulo" (ex. "modo 2, player"), papel de botão e estado
+  centro mais próximo. Cada número tem `contentDescription`
+  "modo N, rótulo" (ex. "modo 2, player"), papel de aba e estado
   selecionado no modo atual.
-- **Arraste horizontal sobre a linha de status**: `←` vai ao próximo modo,
+- **Arraste horizontal sobre a barra**: `←` vai ao próximo modo,
   `→` ao anterior, circulando só entre os modos implementados (do último
   volta ao primeiro e vice-versa). O `c` fica fora desse ciclo: o arraste
   nunca leva ao modo `C`, e a partir dele `←` vai ao `1` e `→` ao último
   modo. Conta como arraste a partir de 56dp de
   distância, ou de 24dp num gesto rápido (≥800dp/s); abaixo disso é tratado
   como toque, para não trocar de modo por tremor do dedo.
-- **Onde NÃO vale**: o arraste só é reconhecido dentro da linha de status.
+- **Onde NÃO vale**: o arraste só é reconhecido dentro da barra de abas.
   Os gestos dentro dos modos continuam iguais e não trocam de modo (`← →`
   skip na capa do player, swipe `←` remove na fila do modo `3`, swipe `→`
   sobe um nível na library), o swipe `↑` na linha de comando/eco continua
   abrindo a entrada `:`, e o gesto de voltar da borda do Android continua
-  sendo do sistema (leva ao modo `1`, ver acima) — a linha de status não
+  sendo do sistema (leva ao modo `1`, ver acima) — a barra não
   pede exclusão de gestos do sistema.
 
 ## 5. Painéis
@@ -261,22 +328,21 @@ um painel sem o que mostrar (o `preview` sem seleção) não aparece.
 ### 5.1 Componentes de toque compartilhados
 
 Regra geral: **todo comando `:x` tem um equivalente de toque, e todo toque
-ecoa o comando equivalente** na área de comando da tríade (mesmo princípio
+ecoa o comando equivalente** na linha de eco (mesmo princípio
 do item TalkBack da seção 8 — o eco é sempre o efeito real, nunca o texto
 cru do gesto). Quatro componentes cobrem a maior parte das listas/escolhas
 do app; todos os quatro existem como `@Composable` reutilizáveis em
-`ui/components/` (Compose `foundation`, sem `material3`) — o `Stepper`
-desde a 4d, volume do player (modo `config` ainda por vir):
+`ui/components/` (Compose `foundation`, sem `material3`):
 
 - **`PlayingIndicator`**: mini-equalizador de 3 barras, substitui o antigo
   glifo estático `▶`/`■` em toda linha que marca a faixa tocando — fila
   (modo `3`), library (modo `4`), `queue` (modo `1`) e, no futuro,
-  podcast (modo `5`) — e na linha de status antes do título. Tocando:
+  podcast (modo `5`). Tocando:
   barras animadas em `accent` (saltitam); a animação respeita a
   configuração de sistema "remover animações" (`ValueAnimator.areAnimatorsEnabled()`),
   caindo para uma altura fixa quando desligada. Pausado: barras **paradas**
   e em tom esmaecido (`faint`), não some — distinto de "nada tocando", onde
-  o indicador simplesmente não é desenhado (ver linha de status abaixo).
+  o indicador simplesmente não é desenhado.
 - **`ScrollIndicator`**: barra fina de 3dp na borda direita de toda lista
   rolável — trilho em `surface`/`border`, alça em `accent` — só aparece
   quando o conteúdo excede a área visível (`LazyListState.layoutInfo`).
@@ -297,20 +363,8 @@ desde a 4d, volume do player (modo `config` ainda por vir):
   um campo de texto. Usos: menu `⋯` de playlist, `+ nova playlist…`,
   `+ adicionar a…` (seção 6.3).
 - **`Stepper`** (`[−] valor [+]`, alvos ≥44dp mesmo com a caixa desenhada
-  menor) — implementado na 4d (`ui/components/Stepper.kt`): toque = um
-  passo, segurar = repete com leve aceleração, lado no limite em `faint`.
-  Primeiro uso: volume do player (seção 6.2); o modo `config` (seção 6.9)
-  é o próximo.
-
-**Linha de status** (todos os modos, ver [`01b-status-paused.png`](design/01b-status-paused.png)):
-`PlayingIndicator` + título truncado + tempo, no lugar do antigo
-`▶ 1:12`/`■ 1:12`. Pausado: barras do `PlayingIndicator` paradas e
-esmaecidas, mais um `‖` e todo o texto (tempo/volume) também em `faint`.
-Nada tocando: o `PlayingIndicator` simplesmente não aparece (nem barras
-nem `‖`) — só o resto da linha de status.
-O texto nunca quebra linha: se não couber ao lado dos números dos modos
-(tela de 360dp, por exemplo), sai primeiro o volume, depois o título
-encurta e some; o tempo fica sempre.
+  menor; `ui/components/Stepper.kt`): toque = um passo, segurar = repete com
+  leve aceleração, lado no limite em `faint`. Usado no modo `config` (§6.9).
 
 ## 6. Modos
 
@@ -375,27 +429,30 @@ com o modo `profile` ([`docs/roadmap.md`](roadmap.md)).
 
 Mockups: [`02-player.png`](design/02-player.png) e [`02b-viz.png`](design/02b-viz.png).
 
-**Sem paleta de cores extraída da capa** (decisão de design aprovada — a
-capa pixelada é decorativa, não alimenta o tema da tela). De cima para
-baixo: capa em destaque (painel próprio, com dica de gesto `↕ vol · ← →
-skip` no canto), bloco de metadados (`artist`/`album`+ano/`track`+contagem
-de plays/`codec`), barra de progresso com tempos nas pontas, painel `cava`
-(com alvo `⤢`), linha "próxima faixa" + modo repeat/shuffle/volume,
-transporte (prev/pause/next).
+O `02-player.png` é o desenho antigo; vale o descrito aqui.
 
-Em retrato a altura que sobra é dividida entre capa e `cava` (1,6 : 1) até
-a capa chegar ao tamanho do mockup (68% da largura); daí em diante toda a
-sobra é do `cava`. Assim o `cava` tem altura útil como em
-[`02-player.png`](design/02-player.png); `next` e `mode` ocupam só a altura
-do conteúdo (uma linha de 48dp), lado a lado e alinhados: `next` estica e
-corta com `…`, `mode` é `⇄ off ↻ one [−] 60% [+]` (glifos desenhados, que a
-JetBrains Mono não tem). Em paisagem o transporte vai para baixo da capa (a
-capa é o quadrado que cabe acima dele) e a coluna da direita fica com
-`track`, `cava` e `next`/`mode`, o que deixa o `cava` com ~90dp num
-1080×1920.
+**Sem paleta de cores extraída da capa** (a capa pixelada é decorativa, não
+alimenta o tema da tela). Tudo centralizado e flutuando sobre o
+`player_wallpaper` (§2, por padrão o `cava`), sem painel `cava` próprio. De cima para baixo:
 
-[`02b-viz.png`](design/02b-viz.png) é o visualizador em tela cheia (via
-`⤢`): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
+- **Capa** em moldura de 2dp em `accent`, com até 80% da largura, linhas
+  escuras por cima como numa TV antiga, `● now playing` interrompendo a borda
+  de cima e a posição na fila (`1 / 14`) a de baixo. Arrastar para os lados
+  troca de faixa; para cima ou para baixo, muda o volume.
+- **Título** em `accent` negrito, `artista · álbum · ano` e
+  `mp3 320k 44.1k · plays 9`, centralizados num fundo `panel`.
+- **Progresso** em `■`, com os tempos nas pontas; tocar ou arrastar busca.
+- **Botões** anterior, tocar/pausar e próxima, com ícones desenhados. O do
+  meio é mais largo, em `accent`.
+- **Linha `next`**: `next <faixa> · ⇄ off · ↻ all`. O volume fica na barra de
+  abas.
+
+Faltando altura, quem encolhe é a capa. Em paisagem ela vai para a esquerda e
+todo o resto para a direita; cabe em 360dp de altura com o `font` padrão e,
+com um maior, a coluna da direita rola em vez de cortar.
+
+[`02b-viz.png`](design/02b-viz.png) é o visualizador em tela cheia (pelo
+`⤢` do painel `cava` da home): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
 painel, rótulo de estado (`viz · mirror · auto gain`) e faixa de frequência
 (`30 Hz – 16 kHz · log`); seletor de estilo (`bars`, `blocks` — ícone
 ▁▃▅▇, barras desenhadas com caracteres de bloco Unicode (▁▂▃▄▅▆▇█), como o
@@ -518,7 +575,7 @@ antiga (vale a da seção 4); os horários `1:010`, `1:014`… do `06-lyrics.png
 são erro do mockup — o certo é `1:10`, `1:14`. Toda letra nos mockups,
 testes, fixtures e screenshots é inventada: **nunca letra real de música**.
 
-Abre com `:6`, `:lyrics`, o `6` da linha de status, o arraste circular
+Abre com `:6`, `:lyrics`, o `6` da barra de abas, o arraste circular
 (entre `4` e a volta ao `1`) ou um toque no painel `lyrics` da home.
 
 **Layout**, de cima para baixo (em paisagem, mini now playing e botões
@@ -644,7 +701,7 @@ Sem letra sincronizada, `:lyrics offset` ecoa em `warn`
 Mockup: [`07-monitor.png`](design/07-monitor.png). Visual do monitor
 inspirado no btop (gráficos braille e medidores de blocos); nenhum código,
 fonte ou imagem dele está aqui. Resolve o primeiro gap de
-`docs/roadmap.md`. Abre com o `7` da linha de status (entre o `6` e o `8`,
+`docs/roadmap.md`. Abre com o `7` da barra de abas (entre o `6` e o `8`,
 dentro do swipe ← →), `:7`, `:monitor` ou pelo painel `monitor` da home. Ao
 entrar, o eco conta os jobs: `: jobs · 1 run · 3 done` (com `· 1 wait` no
 meio só quando algum espera). É a mesma contagem do painel `jobs`, e os
@@ -725,9 +782,9 @@ Em retrato, se faltar altura para `audio` ter 120dp, a tela toda rola.
 
 ### 6.8 `stats`
 
-Mockup: [`08-stats.png`](design/08-stats.png) (vale a linha de status
+Mockup: [`08-stats.png`](design/08-stats.png) (vale a barra de abas
 atual, seção 4, não a do PNG). Resolve o segundo gap de
-`docs/roadmap.md`. Abre com o `8` da linha de status (que fica entre o `6`
+`docs/roadmap.md`. Abre com o `8` da barra de abas (que fica entre o `6`
 e o `c` e entra no swipe ← →), `:8` ou `:stats`. Ao entrar, o eco resume
 o dia: `: 31 plays today · 2h14 · streak 6d`.
 
@@ -808,8 +865,8 @@ quando `by hour` ficaria com menos de 130dp.
 **Estados**: sem histórico, os painéis aparecem vazios no mesmo layout
 e o eco diz `: toque play — o histórico começa aqui`. Com `history = off`
 mostra o que já existe e o eco avisa, em `warn`,
-`: histórico desligado · :set history=on`. O fundo é o de qualquer modo
-(`wallpaper` do config); com `none`, liso.
+`: histórico desligado · :set history=on`. O fundo é o `wallpaper`
+do config, como em qualquer modo fora do `player`.
 
 **Dados**: as consultas do core (`summary`, `new_recordings`,
 `listening_streak`, `plays_by_day`, `plays_by_hour`, `top_*`,
@@ -880,14 +937,14 @@ para destaque: no app é a última seção);
 [`c2-config-theme.png`](design/c2-config-theme.png) e
 [`c3-config-viz.png`](design/c3-config-viz.png) são da etapa C2. Os PNGs
 usam fonte substituta e a linha de status antiga; vale o layout e as
-cores, e a linha de status como descrita na seção 4. O
+cores, e as barras como descritas nas seções 3 e 4. O
 [`09-config.png`](design/09-config.png) original (painéis `theme`/`look`,
 `layout`, `ansi`, `image`, sub-telas) continua como direção de longo prazo,
 não como escopo da 1.0.
 
-Abre com `:c`, `:config` ou o `c` da linha de status. É uma lista no estilo
+Abre com `:c`, `:config` ou o `c` da barra de abas. É uma lista no estilo
 de um `config.toml`: cabeçalho com o caminho do arquivo e o estado de
-gravação, e as seções `[look]`, `[playlist]`, `[history]` e `[sobre]` num painel com
+gravação, e as seções `[look]`, `[playlist]`, `[history]`, `[lock]` e `[sobre]` num painel com
 borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 
 - **escolha** (`valor ›`): a linha inteira é tocável e abre um
@@ -902,13 +959,17 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
 | `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
-| `[look]` | `wallpaper` | `none` / `mountains` | `none` |
+| `[look]` | `wallpaper` | `cava` / `mountains` / `none`, em todos os modos menos o `player` (§2) | `mountains` |
+| `[look]` | `player_wallpaper` | `cava` / `mountains` / `none`, só no `player` (§2) | `cava` |
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
+| `[look]` | `fullscreen` | `on` / `off`, esconde a barra de status do sistema (um arraste do topo a traz de volta por um instante) | `on` |
 | `[playlist]` | `autosave` | `on` / `off` | `on` |
 | `[playlist]` | `autosave_interval` | 10–120s (passo 10), espera do autosave | 30s |
 | `[history]` | `history` | `on` / `off`, grava o histórico de escuta | `on` |
+| `[lock]` | `lock_on_screen_off` | `on` / `off`, trava o toque ao apagar a tela (§3.2) | `off` |
+| `[profile]` | `nick` | uma palavra de até 16 caracteres, ou vazio; só por `:set`, sem linha na tela | vazio |
 
 **Picker de tema** ([`c2-config-theme.png`](design/c2-config-theme.png)):
 cada linha é o nome e uma faixa com a paleta do tema, `●` no atual.
@@ -949,8 +1010,8 @@ posicionado aqui. Depois dela vem só o botão `✕ restaurar padrões` em `err`
 
 - `density = compact`: linhas de lista com 36dp (44dp em `comfortable`) e
   metade dos espaços entre/dentro dos painéis. Botões, `Stepper`, o `on`/`off`,
-  as linhas do `RofiPicker` e os números da linha de status mantêm área de
-  toque ≥44dp nas duas densidades; a tríade não encolhe.
+  as linhas do `RofiPicker` e os números da barra de abas mantêm área de
+  toque ≥44dp nas duas densidades; as barras não encolhem.
 - `font`: todo texto do app escala proporcionalmente a partir dele (o que
   foi desenhado em 12sp com `font = 13` vira ~15,7sp com `font = 17`).
   Continua em sp, então a escala de fonte do sistema se soma a isso.
@@ -958,7 +1019,9 @@ posicionado aqui. Depois dela vem só o botão `✕ restaurar padrões` em `err`
   preview da fila, cabeçalho do `+ adicionar a…`). `pixel` é o filtro de
   16×16; `full` é a arte sem filtro, recortada ao centro. Sem arte
   embutida, as duas mostram o mesmo placeholder.
-- `wallpaper`: atrás da área dos modos, nunca atrás da tríade.
+- `wallpaper`, `player_wallpaper`: atrás da área dos modos, nunca atrás das
+  barras. Um `config.toml` anterior às duas chaves mantém o `wallpaper` que
+  tinha, e o `player` ganha o `cava`.
 - `lyrics_style`: a linha atual do modo `6` e do painel `lyrics` da home
   (§6.6), com fallback para `cursor` em letra sem tempo por palavra.
 - `panes`: alfa do token `panel`; o resto do tema não muda.
@@ -980,6 +1043,10 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | `:theme`, `:viz` | abrem o picker da chave |
 | `:theme nome`, `:viz nome` | atalhos de `:set theme=nome` / `:set viz=nome` |
 | `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
+| `:set nick=2gab` | o nome na modeline; `:set nick=` apaga |
+| `:lock`, `:unlock` | trava e destrava o toque (§3.2) |
+| `:messages` | lista os arquivos que não puderam ser lidos (§3) |
+| `:help` | lista os comandos |
 | `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
 | `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |
 | `:history clear` | pede a confirmação de `✕ apagar histórico` e então apaga o histórico de escuta |
@@ -1052,7 +1119,7 @@ Estilo `cava`:
   ([ADR 0005](adr/0005-defaults.md)).
 - **Alvos de toque**: ≥48dp sempre, mesmo quando a linha visual em modo
   `compact` é menor que isso — a área de toque extrapola a altura visível
-  da linha.
+  da linha (nos botões de período de `stats` em paisagem, por exemplo).
 - **Contraste (WCAG AA)**, calculado dos tokens da seção 2 sobre `panel`
   (`#0f1419`):
 
@@ -1094,8 +1161,6 @@ do app.
   Marcadores `{1}`–`{4}` antes de cada trecho dizem a cor, sempre do tema
   atual: `accent` (espiral) e `accent2` a 100, 80 e 60% (ondas). É desenho,
   não texto: escala com a largura, não com o `font`, e o TalkBack ignora.
-- **Linha de status**: o chip do modo `1` é só o texto `1 ISHELL`, sem o
-  glifo da marca.
 - **Licença**: a marca não é GPL. Os PNGs, o mark e os `.txt` levam
   `LicenseRef-ishell-trademark` (padrão REUSE: arquivo `.license` ao lado
   ou, em `res/`, onde o Android não o aceita, o `REUSE.toml`), e
@@ -1114,7 +1179,7 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
 - **`J` jam** (2.5, efêmero): sincronização de controle (não áudio) entre
   participantes — ver [ADR 0004](adr/0004-audio-sharing.md). "Efêmero":
   diferente dos outros modos numerados, `jam` só existe enquanto há uma
-  sessão ativa, sem ocupar um número fixo permanente na linha de status
+  sessão ativa, sem ocupar um número fixo permanente na barra de abas
   fora dela.
 
 ## 11. Decisões tomadas na revisão
@@ -1124,7 +1189,7 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    `warn` — os mockups usam `selection` nesses pontos, mas a implementação
    segue esta regra (seção 2).
 2. **Sem identidade na 1.0**: não há cabeçalho de
-   identidade nem link `0:profile ↗` (o `01-ishell.png` atual já é assim), e a linha de status mostra só `1`–`8`
+   identidade nem link `0:profile ↗` (o `01-ishell.png` atual já é assim), e a barra de abas mostra só `1`–`8`
    (+`C` enquanto aberto); o cabeçalho entra na 1.5 junto com o modo
    `profile` (seção 6.1).
 3. **Quarta opção do visualizador é `blocks`**: barras em caracteres de
@@ -1134,12 +1199,9 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    `diff · <atual>..<selecionada>` ou `commit <hash>`, linhas `+`/`−` em
    `ok`/`err`, linha final em `faint` com contexto; a playlist atual
    mostra `no changes vs itself` (seção 6.3).
-5. **Wallpaper padrão é `none`, não `mountains`**: os mockups mostram as
-   montanhas atrás dos painéis, mas isso é o estilo `mountains` do seletor
-   de `look` (§6.9) — um wallpaper entre outros, não o estado inicial do
-   app. Padrão é fundo `bg` sólido ("estilo terminal"), consistente com
-   [ADR 0005](adr/0005-defaults.md); `mountains` continua implementado,
-   disponível como opção.
+5. **Wallpaper em duas chaves**: `mountains` em todos os modos, como nos
+   mockups, menos no `player`, que tem a sua (`player_wallpaper`, `cava`). Já
+   foi uma chave só, com padrão `none` (seções 2 e 6.9).
 
 ## 12. Perguntas em aberto
 
@@ -1162,6 +1224,7 @@ arquivo dos projetos abaixo entra no repositório); ver a tabela da §2.1.
   `storm.lua`). Licença **Apache-2.0** (compatível com GPL-3.0).
 - **Gruvbox** — [morhetz/gruvbox](https://github.com/morhetz/gruvbox), dark
   com contraste `hard` para o `bg`. Licença **MIT/X11** (README do projeto).
+  `err` clareado (§2.1).
 - **Catppuccin** — [catppuccin/palette](https://github.com/catppuccin/palette),
   sabor `mocha`. Licença **MIT**, © 2021 Catppuccin.
 - **Nord** — [nordtheme/nord](https://github.com/nordtheme/nord), de Arctic

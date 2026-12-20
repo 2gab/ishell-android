@@ -3,6 +3,8 @@
 package com.ishell.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -41,7 +43,26 @@ data class IshellTokens(
     /** Same theme with the panes' background at [percent] opacity (`panes`, 60–100). */
     fun withPaneOpacity(percent: Int): IshellTokens = copy(panel = panelOpaque.copy(alpha = percent / 100f))
 
+    /** The bars' background (tab bar, modeline, echo): solid, `panel` at 92% over `bg`, so help text reads on any wallpaper. */
+    val bar: Color get() = panelOpaque.copy(alpha = 0.92f).compositeOver(bg)
+
+    /** The modeline's `user` segment: `deepDark`. */
+    val userSegment: Color get() = darkenedFor(deepDark, fg)
+
+    /** The modeline's playlist segment: `surface`. */
+    val playlistSegment: Color get() = darkenedFor(surface, ok)
+
+    /** [fill], mixed with just enough `bg` for [text] to read on it at WCAG AA (4.5:1); most themes need none. */
+    private fun darkenedFor(fill: Color, text: Color): Color =
+        (0..10).map { step -> fill.copy(alpha = 1f - step / 10f).compositeOver(bg) }
+            .first { it == bg || contrast(text, it) >= 4.5f }
+
     companion object {
+        private fun contrast(a: Color, b: Color): Float {
+            val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+            return (light + 0.05f) / (dark + 0.05f)
+        }
+
         /** The default theme (ADR 0005). Every other theme defines the same token set. */
         val Ishell = IshellTokens(
             bg = Color(0xFF0A0F14),
@@ -87,7 +108,10 @@ data class IshellTokens(
             err = Color(0xFFF7768E), // red
         )
 
-        /** Gruvbox dark, hard contrast background (morhetz/gruvbox, MIT/X11). */
+        /**
+         * Gruvbox dark, hard contrast background (morhetz/gruvbox, MIT/X11). `err` is
+         * bright_red (`#fb4934`, 4.3:1 on [bar]) lightened until it reads there (same hue).
+         */
         val Gruvbox = IshellTokens(
             bg = Color(0xFF1D2021), // dark0_hard
             panelOpaque = Color(0xFF282828), // dark0
@@ -105,7 +129,7 @@ data class IshellTokens(
             selectionText = Color(0xFF1D2021),
             warn = Color(0xFFFABD2F), // bright_yellow
             ok = Color(0xFFB8BB26), // bright_green
-            err = Color(0xFFFB4934), // bright_red
+            err = Color(0xFFFB513D), // bright_red, lightened
         )
 
         /** Catppuccin Mocha (catppuccin/palette, MIT). */
@@ -131,8 +155,8 @@ data class IshellTokens(
 
         /**
          * Nord (nordtheme/nord, MIT, © Arctic Ice Studio & Sven Greb). Three colors are
-         * lightened until they read on `bg` (same hue): `faint` (nord3 `#4c566a` is 1.7:1),
-         * `err` (nord11 `#bf616a`, 3.1:1) and `warn` (nord12 `#d08770`, 4.4:1).
+         * lightened until they read (same hue): `faint` on `bg` (nord3
+         * `#4c566a` is 1.7:1), `err` (nord11 `#bf616a`, 2.5:1) and `warn` (nord12 `#d08770`, 3.6:1) on [bar].
          */
         val Nord = IshellTokens(
             bg = Color(0xFF2E3440), // nord0
@@ -149,9 +173,9 @@ data class IshellTokens(
             deepDark = Color(0xFF4B6080), // between nord3 and nord10
             selection = Color(0xFFEBCB8B), // nord13
             selectionText = Color(0xFF2E3440), // nord0
-            warn = Color(0xFFD18A73), // nord12, lightened
+            warn = Color(0xFFD99F8C), // nord12, lightened
             ok = Color(0xFFA3BE8C), // nord14
-            err = Color(0xFFCF888F), // nord11, lightened
+            err = Color(0xFFD89DA3), // nord11, lightened
         )
 
         /** Dracula (dracula/dracula-theme, MIT, © Zeno Rocha / Dracula Theme). `dim` is in between the palette's `comment` and `foreground`. */
@@ -202,8 +226,8 @@ data class IshellTokens(
 
         /**
          * Discovery, the `veridis-quo` palette of 2gab-themes (2gab, GPL-3.0-or-later).
-         * Two colors are lightened until they read on `bg` (same hue): `faint`
-         * (`#675848`, 2.8:1) and `err` (`#C4405A`, 3.9:1). `deep` and `deepDark` are
+         * Two colors are lightened until they read (same hue): `faint` on `bg`
+         * (`#675848`, 2.8:1) and `err` on [bar] (`#C4405A`, 3.6:1). `deep` and `deepDark` are
          * darker steps of `accent`.
          */
         val Discovery = IshellTokens(
@@ -223,7 +247,7 @@ data class IshellTokens(
             selectionText = Color(0xFFD9CBBB),
             warn = Color(0xFFE2591A),
             ok = Color(0xFF9FBE84),
-            err = Color(0xFFC95269), // lightened
+            err = Color(0xFFCC5B70), // lightened
         )
 
         /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
@@ -248,7 +272,7 @@ data class IshellTokens(
  *
  * `compact` shortens list rows to 36dp and halves the gaps between panes
  * ([space]); touch targets that aren't list rows (buttons, Stepper sides,
- * the status line's numbers) keep their own >=44dp minimum regardless, see
+ * the tab bar's numbers) keep their own >=44dp minimum regardless, see
  * [MIN_TOUCH_DP].
  */
 data class IshellDensity(val compact: Boolean = false, val fontSp: Int = DESIGN_FONT_SP) {

@@ -39,7 +39,8 @@ private const val MAX_BARS = 96
  * [style] (docs/design.md §7), ~30fps, and reports this pane's own width to
  * [VisualizerDisplay.setRequestedBarCount] so the pipeline aggregates into
  * however many bands actually fit here (band count follows the pane, not a
- * fixed constant).
+ * fixed constant). There is one count for the whole app: with two of these on
+ * screen, only one may have [setsBarCount].
  *
  * Two cases never subscribe to [VisualizerDisplay.bars] at all, so the
  * pipeline gets no observer from them and runs no FFT:
@@ -56,24 +57,24 @@ private const val MAX_BARS = 96
  * keep collecting regardless of lifecycle state and never let that happen.
  */
 @Composable
-fun VisualizerCanvas(style: VizStyle, modifier: Modifier = Modifier) {
+fun VisualizerCanvas(style: VizStyle, modifier: Modifier = Modifier, setsBarCount: Boolean = true) {
     val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
     when {
         style == VizStyle.Off -> VizOffLabel(modifier)
         !animationsEnabled -> StaticVisualizer(style, modifier)
-        else -> LiveVisualizer(style, modifier)
+        else -> LiveVisualizer(style, modifier, setsBarCount)
     }
 }
 
 @Composable
-private fun LiveVisualizer(style: VizStyle, modifier: Modifier) {
+private fun LiveVisualizer(style: VizStyle, modifier: Modifier, setsBarCount: Boolean) {
     val bars by VisualizerDisplay.bars.collectAsStateWithLifecycle()
     val tokens = IshellTheme.tokens
     val density = LocalDensity.current
     var widthPx by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(widthPx) {
-        if (widthPx <= 0) return@LaunchedEffect
+    LaunchedEffect(widthPx, setsBarCount) {
+        if (widthPx <= 0 || !setsBarCount) return@LaunchedEffect
         val pitchPx = with(density) { TARGET_BAR_PITCH.toPx() }
         val desired = (widthPx / pitchPx).roundToInt().coerceIn(MIN_BARS, MAX_BARS)
         VisualizerDisplay.setRequestedBarCount(desired)

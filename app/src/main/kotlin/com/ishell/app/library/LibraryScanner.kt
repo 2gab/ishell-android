@@ -16,6 +16,9 @@ import kotlinx.coroutines.ensureActive
 /** Batch size for `Library.upsertBatch` (docs/design.md library scanner spec, level 1). */
 private const val SCAN_BATCH_SIZE = 500
 
+/** Files read between two progress reports of a SAF scan, where each file is opened for its tags. */
+private const val SAF_PROGRESS_STEP = 10
+
 /**
  * Walks MediaStore and SAF-tree sources, feeding [IshellCore.Library] in
  * batches of [SCAN_BATCH_SIZE] (docs/adr/0006 level 1). Cooperatively
@@ -62,6 +65,7 @@ object LibraryScanner {
         context: Context,
         library: IshellCore.Library,
         treeUri: Uri,
+        onUnreadable: (name: String) -> Unit = {},
         onProgress: suspend (scanned: Int, total: Int) -> Unit,
     ): IshellCore.ScanSummary {
         val total = countSafAudioFiles(context, treeUri)
@@ -88,12 +92,14 @@ object LibraryScanner {
                             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
                             val size = cursor.getLongOrNull(sizeIdx)
                             val modifiedMs = cursor.getLongOrNull(modifiedIdx)
-                            batch += readSafTrack(context, docUri, size, modifiedMs?.div(1000))
+                            batch += readSafTrack(context, docUri, size, modifiedMs?.div(1000)) { onUnreadable(childId.substringAfterLast('/')) }
                             if (batch.size >= SCAN_BATCH_SIZE) {
                                 library.upsertBatch(scan, batch)
                                 scanned += batch.size
                                 batch.clear()
                                 onProgress(scanned, total)
+                            } else if (batch.size % SAF_PROGRESS_STEP == 0) {
+                                onProgress(scanned + batch.size, total)
                             }
                         }
                     }
@@ -147,7 +153,7 @@ object LibraryScanner {
         )
 
     /** Tags read here, and only here (ADR 0006 level 1 / docs/design.md scanner spec) — MediaStore's own columns cover the MediaStore path above. */
-    private fun readSafTrack(context: Context, uri: Uri, size: Long?, mtimeSeconds: Long?): IshellCore.ScannedTrack {
+    private fun readSafTrack(context: Context, uri: Uri, size: Long?, mtimeSeconds: Long?, onUnreadable: () -> Unit): IshellCore.ScannedTrack {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
@@ -173,6 +179,7 @@ object LibraryScanner {
             )
         } catch (e: RuntimeException) {
             // A file MediaMetadataRetriever can't parse is still indexed, untagged, rather than dropped.
+            onUnreadable()
             IshellCore.ScannedTrack(uri = uri.toString(), title = "unknown title", size = size, mtime = mtimeSeconds)
         } finally {
             retriever.release()

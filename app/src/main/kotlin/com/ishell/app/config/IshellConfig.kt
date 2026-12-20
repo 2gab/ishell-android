@@ -20,7 +20,9 @@ data class IshellConfig(
     /** Visualizer style for every `cava` pane and the full-screen zoom; [VizStyle.Off] also stops the capture. */
     val viz: VizStyle = VizStyle.Bars,
     val cover: Cover = Cover.Pixel,
-    val wallpaper: Wallpaper = Wallpaper.None,
+    /** Behind every mode but the player, which has its own: [playerWallpaper]. */
+    val wallpaper: Wallpaper = Wallpaper.Mountains,
+    val playerWallpaper: Wallpaper = Wallpaper.Cava,
     /** How the current lyrics line is drawn in mode 6 and the home's `lyrics` pane (docs/design.md §6.6). */
     val lyricsStyle: LyricsStyle = LyricsStyle.Cursor,
     /** Base text size in sp; every other text size scales proportionally from it. */
@@ -32,6 +34,12 @@ data class IshellConfig(
     val autosaveIntervalS: Int = AUTOSAVE_INTERVAL.default,
     /** Whether finished plays are recorded in the listening history (docs/design.md §6.8). `off` stops recording; it never deletes anything. */
     val history: Boolean = true,
+    /** Hides the system's status bar; the tab bar then shows the battery and the clock itself (docs/design.md §4). */
+    val fullscreen: Boolean = true,
+    /** Turning the screen off locks the app's touches (docs/design.md §3.2). */
+    val lockOnScreenOff: Boolean = false,
+    /** The modeline's `user` segment; empty hides it. Until the profile mode exists, this is all there is of it. */
+    val nick: String = "",
 ) {
     enum class Theme(val token: String) {
         Ishell("ishell"),
@@ -53,7 +61,7 @@ data class IshellConfig(
 
     enum class Cover(val token: String) { Pixel("pixel"), Full("full") }
 
-    enum class Wallpaper(val token: String) { None("none"), Mountains("mountains") }
+    enum class Wallpaper(val token: String) { Cava("cava"), Mountains("mountains"), None("none") }
 
     /**
      * An inclusive integer range walked in fixed steps, the model behind
@@ -83,6 +91,13 @@ data class IshellConfig(
 
     companion object {
         const val SCHEMA_VERSION = 1
+
+        /** The modeline has one line for everything, so a nick is a short single word. */
+        const val NICK_MAX_CHARS = 16
+
+        /** [raw] as a nick, or `null` if it has spaces or control characters, or is too long. Empty is valid: no nick. */
+        fun nickOrNull(raw: String): String? =
+            raw.trim().takeIf { nick -> nick.length <= NICK_MAX_CHARS && nick.none { it.isWhitespace() || it.isISOControl() } }
 
         /** `font`: 11–17sp. The default (13) is the size every screen had before this setting existed. */
         val FONT = StepRange(min = 11, max = 17, step = 1, default = 13)

@@ -10,7 +10,7 @@ import com.ishell.app.stats.StatsTopKind
 import com.ishell.player.VizStyle
 
 /**
- * The result of running one command, in the two forms the tríade needs
+ * The result of running one command, in the two forms the echo line needs
  * (docs/design.md §3, §8): [commandText] is what the resting eco line shows
  * (`": next"`, vim-style `"E492: ..."` on error); [announcement] is what
  * TalkBack reads instead — a human sentence ("próxima faixa"), never the
@@ -129,6 +129,12 @@ class CommandRouter(
     private val onAbout: () -> Unit = {},
     /** `:kill <n>` (docs/design.md §6.7) — `JobRegistry.kill` in the app. */
     private val onKill: (job: Int) -> KillResult = { KillResult.Unknown },
+    /** `:messages`: shows the list, if there is anything in it, and returns how many files it has. */
+    private val onMessages: () -> Int = { 0 },
+    /** `:help`: shows [HelpText]. */
+    private val onHelp: () -> Unit = {},
+    /** `:lock`/`:unlock` (docs/design.md §3.2). */
+    private val onLock: (locked: Boolean) -> Unit = {},
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -190,6 +196,10 @@ class CommandRouter(
     fun statsTop(kind: StatsTopKind): Echo = dispatch("stats top ${kind.token}")
 
     fun about(): Echo = dispatch("about")
+
+    fun lock(): Echo = dispatch("lock")
+    fun unlock(): Echo = dispatch("unlock")
+    fun messages(): Echo = dispatch("messages")
 
     fun kill(job: Int): Echo = dispatch("kill $job")
 
@@ -361,6 +371,14 @@ class CommandRouter(
                 unknownCommandEcho(trimmedInput)
             }
         }
+        Command.Messages -> when (val count = onMessages()) {
+            0 -> Echo(": messages · nenhuma", "nenhum arquivo com erro")
+            1 -> Echo(": messages", "1 arquivo não lido")
+            else -> Echo(": messages", "$count arquivos não lidos")
+        }
+        Command.Lock -> { onLock(true); Echo(": lock", "tela travada") }
+        Command.Unlock -> { onLock(false); Echo(": unlock", "tela destravada") }
+        Command.Help -> { onHelp(); Echo(": help", "lista de comandos") }
         is Command.Kill -> when (onKill(command.job)) {
             KillResult.Killed -> Echo(": kill ${command.job}", "job ${command.job} parado")
             KillResult.NotKillable -> {

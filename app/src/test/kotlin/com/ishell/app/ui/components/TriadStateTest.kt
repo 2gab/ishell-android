@@ -120,4 +120,14 @@ class TriadStateTest {
         assertEquals(": kill 3", state.echo.commandText)
         assertTrue(following.isCompleted)
     }
+
+    @Test
+    fun `typed keys open the line with a colon and keep what comes before the field has focus`() {
+        val state = TriadState()
+        state.type('x')
+        assertFalse(state.isEditing)
+        ":unlock".forEach(state::type)
+        assertTrue(state.isEditing)
+        assertEquals("unlock", state.inputText)
+    }
 }

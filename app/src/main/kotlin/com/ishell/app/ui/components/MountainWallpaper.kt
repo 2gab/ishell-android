@@ -3,97 +3,143 @@
 package com.ishell.app.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import com.ishell.app.config.IshellConfig
+import com.ishell.app.modes.ModeRegistry
+import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
-import kotlin.math.sin
+import com.ishell.player.VizStyle
+import kotlin.math.roundToInt
 
 /**
  * Wallpaper options (docs/design.md §2, §6.9's `look` → `wallpaper` picker).
- * [None] is the default (docs/design.md §11, ADR 0005) — a solid `bg`,
- * "estilo terminal"; [Mountains] is the pixel-art skyline the mockups show,
- * available as an option once `config` (§6.9) exists, not yet wired to any UI.
+ * [None] is a solid `bg`, "estilo terminal"; [Mountains] is the stepped
+ * skyline of the boards; [Cava] is the visualizer itself.
  */
-enum class WallpaperStyle { None, Mountains }
+enum class WallpaperStyle { None, Mountains, Cava }
 
-/** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). */
+/** How strong the `cava` wallpaper is: enough to be seen, not to compete with the text over it. */
+private const val CAVA_ALPHA = 0.45f
+
+/**
+ * What's behind [mode]'s screen: the player has a key of its own, every
+ * other mode shares `wallpaper`. With the visualizer off there is no `cava`
+ * to draw, so it gives way to the mountains.
+ */
+internal fun wallpaperFor(config: IshellConfig, mode: Int): WallpaperStyle =
+    when (if (mode == ModeRegistry.PLAYER) config.playerWallpaper else config.wallpaper) {
+        IshellConfig.Wallpaper.Cava -> if (config.viz == VizStyle.Off) WallpaperStyle.Mountains else WallpaperStyle.Cava
+        IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
+        IshellConfig.Wallpaper.None -> WallpaperStyle.None
+    }
+
+/** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). [setsBarCount] is `cava`'s, see [VisualizerCanvas]. */
 @Composable
-fun Wallpaper(style: WallpaperStyle, modifier: Modifier = Modifier) {
+fun Wallpaper(style: WallpaperStyle, vizStyle: VizStyle, modifier: Modifier = Modifier, setsBarCount: Boolean = true) {
     when (style) {
         WallpaperStyle.None -> {}
         WallpaperStyle.Mountains -> MountainWallpaper(modifier)
+        WallpaperStyle.Cava -> VisualizerCanvas(vizStyle, modifier.alpha(CAVA_ALPHA).clearAndSetSemantics {}, setsBarCount)
     }
 }
 
 /**
- * Deterministic pixel-art mountain skyline (docs/design.md §2), rendered
- * once per screen size into a cached [ImageBitmap] and blitted every frame
- * after that — never redrawn pixel-by-pixel per frame. Pure function of
- * (size, tokens): same inputs always produce the same bitmap, no
- * [kotlin.random.Random] involved.
+ * The skyline's geometry, on a 390×844dp board: each layer is a staircase of
+ * (x where a step starts, y of its top), closed down to the bottom edge.
  */
-@Composable
-fun MountainWallpaper(modifier: Modifier = Modifier) {
-    val tokens = IshellTheme.tokens
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx() }.toInt().coerceAtLeast(1)
-        val heightPx = with(density) { maxHeight.toPx() }.toInt().coerceAtLeast(1)
+internal object MountainShape {
+    const val WIDTH = 390f
+    const val HEIGHT = 844f
 
-        val bitmap = remember(widthPx, heightPx, tokens) {
-            renderMountains(widthPx, heightPx, tokens)
-        }
+    val far = listOf(
+        0 to 560, 30 to 540, 60 to 520, 90 to 500, 120 to 520, 150 to 480, 180 to 460,
+        210 to 490, 240 to 470, 270 to 440, 300 to 470, 330 to 500, 360 to 520,
+    )
+    val middle = listOf(
+        0 to 640, 40 to 610, 80 to 590, 110 to 620, 150 to 600, 190 to 570,
+        220 to 600, 260 to 580, 300 to 610, 340 to 590,
+    )
+    val near = listOf(0 to 720, 50 to 700, 100 to 690, 160 to 710, 210 to 680, 270 to 700, 330 to 690)
 
-        Box(Modifier.fillMaxSize().drawBehind { drawImage(bitmap) })
+    /** Top-left corners; each star is [STAR_SIZE] wide. They hang from the top, the layers stand on the bottom. */
+    val stars = listOf(38 to 60, 120 to 140, 300 to 90, 350 to 300, 70 to 420, 250 to 380)
+    const val STAR_SIZE = 2f
+}
+
+/** The layers' colors, from the theme's own: the two far ones are `bg` tinted with `deepDark`, the near one `deepDark` itself, translucent. */
+internal data class MountainColors(val far: Color, val middle: Color, val near: Color, val star: Color) {
+    companion object {
+        fun of(tokens: IshellTokens) = MountainColors(
+            far = tokens.deepDark.copy(alpha = 0.18f).compositeOver(tokens.bg),
+            middle = tokens.deepDark.copy(alpha = 0.35f).compositeOver(tokens.bg),
+            near = tokens.deepDark.copy(alpha = 0.55f),
+            star = tokens.deep.copy(alpha = 0.5f),
+        )
     }
 }
 
-private fun renderMountains(width: Int, height: Int, tokens: IshellTokens): ImageBitmap {
-    val bitmap = ImageBitmap(width, height)
-    val canvas = Canvas(bitmap)
-    val paint = Paint()
-
-    paint.color = tokens.bg
-    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-
-    // Pixel-art block size scales with screen width so the silhouette keeps
-    // the same chunky look on phones and tablets alike.
-    val block = (width / 48).coerceAtLeast(4)
-    val columns = (width / block) + 1
-
-    fun layerHeight(col: Int, seed: Float, baseFrac: Float, ampFrac: Float): Int {
-        val x = col.toFloat()
-        val noise = sin(x * 0.18f + seed) * 0.5f +
-            sin(x * 0.07f + seed * 2.7f) * 0.3f +
-            sin(x * 0.31f + seed * 5.1f) * 0.2f
-        val normalized = (noise + 1f) / 2f // 0..1
-        val h = height * (baseFrac + ampFrac * normalized)
-        return (h / block).toInt() * block
-    }
-
-    fun drawLayer(seed: Float, baseFrac: Float, ampFrac: Float, color: androidx.compose.ui.graphics.Color) {
-        paint.color = color
-        for (col in 0 until columns) {
-            val h = layerHeight(col, seed, baseFrac, ampFrac)
-            if (h <= 0) continue
-            val left = col * block.toFloat()
-            canvas.drawRect(left, (height - h).toFloat(), left + block + 1f, height.toFloat(), paint)
-        }
-    }
-
-    // Far layer first (darker, taller baseline sits lower in the frame — i.e.
-    // visually "further back"), near layer on top.
-    drawLayer(seed = 11f, baseFrac = 0.08f, ampFrac = 0.16f, color = tokens.deepDark)
-    drawLayer(seed = 37f, baseFrac = 0.02f, ampFrac = 0.20f, color = tokens.deep)
-
-    return bitmap
+/**
+ * Three dark stepped layers and a few stars ([MountainShape]): x scales to
+ * the width, the layers keep their height and stand on the bottom of the
+ * *screen*, as on the board, so the bars below this area hide their feet
+ * instead of pushing them up.
+ */
+@Composable
+fun MountainWallpaper(modifier: Modifier = Modifier) {
+    val colors = MountainColors.of(IshellTheme.tokens)
+    var above by remember { mutableIntStateOf(0) }
+    var below by remember { mutableIntStateOf(0) }
+    Box(
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { area ->
+                above = area.positionInRoot().y.roundToInt()
+                below = area.findRootCoordinates().size.height - above - area.size.height
+            }
+            .clipToBounds()
+            .drawWithCache {
+                val scaleX = size.width / MountainShape.WIDTH
+                val bottom = size.height + below
+                fun staircase(steps: List<Pair<Int, Int>>) = Path().apply {
+                    moveTo(0f, bottom)
+                    steps.forEachIndexed { index, (x, y) ->
+                        val top = bottom - (MountainShape.HEIGHT - y).dp.toPx()
+                        lineTo(x * scaleX, top)
+                        lineTo((steps.getOrNull(index + 1)?.first?.toFloat() ?: MountainShape.WIDTH) * scaleX, top)
+                    }
+                    lineTo(size.width, bottom)
+                    close()
+                }
+                val layers = listOf(
+                    staircase(MountainShape.far) to colors.far,
+                    staircase(MountainShape.middle) to colors.middle,
+                    staircase(MountainShape.near) to colors.near,
+                )
+                val star = MountainShape.STAR_SIZE.dp.toPx()
+                onDrawBehind {
+                    MountainShape.stars.forEach { (x, y) -> drawRect(colors.star, Offset(x * scaleX, y.dp.toPx() - above), Size(star, star)) }
+                    layers.forEach { (path, color) -> drawPath(path, color) }
+                }
+            },
+    )
 }
