@@ -269,7 +269,7 @@ data class IshellTokens(
  *
  * `compact` shortens list rows to 36dp and halves the gaps between panes
  * ([space]); touch targets that aren't list rows (buttons, Stepper sides,
- * the status line's numbers) keep their own >=44dp minimum regardless, see
+ * the tab bar's numbers) keep their own >=44dp minimum regardless, see
  * [MIN_TOUCH_DP].
  */
 data class IshellDensity(val compact: Boolean = false, val fontSp: Int = DESIGN_FONT_SP) {

@@ -413,7 +413,7 @@ fun IshellApp(
         // docs/design.md §4: back always returns to mode 1; from mode 1, back
         // exits the app (no BackHandler claims that case, so the system default
         // applies). Routed through the same CommandRouter as `:q` so back also
-        // updates the tríade eco — TalkBack announces it like any other gesture
+        // updates the eco — TalkBack announces it like any other gesture
         // (docs/design.md §8), not just typed/tapped commands.
         BackHandler(enabled = mode != ModeRegistry.HOME) { triadState.applyEcho(router.quit()) }
 

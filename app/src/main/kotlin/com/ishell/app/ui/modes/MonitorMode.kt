@@ -210,7 +210,7 @@ private fun AudioPane(meter: State<MeterFrame>, fmt: String, modifier: Modifier)
                         .align(Alignment.Center)
                         .width(DotCell.WIDTH * (columns / DotGrid.COLUMNS))
                         .height(DotCell.HEIGHT * (halfRows * 2 / DotGrid.ROWS))
-                        // Kept as a texture: otherwise every frame of the status line's animation
+                        // Kept as a texture: otherwise every frame of the rest of the screen's animation
                         // draws these thousands of dots again, doubling the render thread's work.
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
                 ) {

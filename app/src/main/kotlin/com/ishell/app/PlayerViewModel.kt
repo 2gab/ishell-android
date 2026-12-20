@@ -515,7 +515,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     /**
      * `currentPosition` can transiently read a few ms past `duration` near
      * the end of a track (review item #2) — clamping here means every
-     * display site (progress bar, status line, TalkBack) gets a sane value
+     * display site (progress bar, TalkBack) gets a sane value
      * for free, rather than each needing its own `.coerceAtMost(durationMs)`.
      */
     private fun Player.clampedPositionMs(): Long {

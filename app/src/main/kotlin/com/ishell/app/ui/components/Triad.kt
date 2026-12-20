@@ -51,7 +51,7 @@ val DEFAULT_ECHO = Echo(
     announcement = "toque num painel para dar zoom, deslize para cima para abrir os comandos",
 )
 
-/** Ephemeral tríade UI state: the resting eco, and whether the command line is in edit mode. */
+/** Ephemeral UI state of the echo line: the resting eco, and whether the command line is in edit mode. */
 class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
     var echo by mutableStateOf(initialEcho)
         private set

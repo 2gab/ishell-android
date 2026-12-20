@@ -49,15 +49,15 @@ object ModeRegistry {
 
     /**
      * Internal id of mode `C` (config, docs/design.md §6.9). Not a real mode
-     * number: `:c`/`:config` and the status line's `c` open it, `:100`
+     * number: `:c`/`:config` and the tab bar's `c` open it, `:100`
      * doesn't parse to it, and it's outside the swipe cycle ([implemented]).
      */
     const val CONFIG = 100
 
-    /** Modes reached only by their letter, listed after [implemented] on the status line. */
+    /** Modes reached only by their letter, listed after [implemented] on the tab bar. */
     val scratchpads: List<ModeInfo> = listOf(ModeInfo(number = CONFIG, label = "config", token = "c"))
 
-    /** Everything the status line shows, in order. */
+    /** Everything the tab bar shows, in order. */
     val statusLine: List<ModeInfo> get() = implemented + scratchpads
 
     fun exists(number: Int): Boolean = statusLine.any { it.number == number }

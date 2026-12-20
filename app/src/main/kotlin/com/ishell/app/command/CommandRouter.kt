@@ -10,7 +10,7 @@ import com.ishell.app.stats.StatsTopKind
 import com.ishell.player.VizStyle
 
 /**
- * The result of running one command, in the two forms the tríade needs
+ * The result of running one command, in the two forms the echo line needs
  * (docs/design.md §3, §8): [commandText] is what the resting eco line shows
  * (`": next"`, vim-style `"E492: ..."` on error); [announcement] is what
  * TalkBack reads instead — a human sentence ("próxima faixa"), never the
