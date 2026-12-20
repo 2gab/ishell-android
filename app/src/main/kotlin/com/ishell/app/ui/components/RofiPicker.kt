@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,9 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
+import kotlinx.coroutines.flow.first
 
 /** How much of the screen behind a [RofiPicker] its `bg`-colored scrim hides. */
 private const val SCRIM_ALPHA = 0.7f
+
+/** With less height than this (landscape, keyboard open), the footer gives its place to the rows: enter and `✕` still do what its chips do. */
+private val FOOTER_MIN_HEIGHT = 260.dp
 
 /** Optional track header atop a [RofiPicker] (docs/design.md §5.1) — a pixel cover plus `título` / `artista · álbum · duração`. */
 data class RofiPickerContext(
@@ -130,13 +139,14 @@ fun RofiPicker(
 
     BackHandler(onBack = onDismiss)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(tokens.bg.copy(alpha = SCRIM_ALPHA))
             .clickable(onClick = onDismiss)
             .semantics { contentDescription = title },
     ) {
+        val showFooter = maxHeight >= FOOTER_MIN_HEIGHT
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -180,7 +190,7 @@ fun RofiPicker(
 
             Column(modifier = Modifier.weight(1f, fill = false).padding(8.dp), content = content)
 
-            if (chips.isNotEmpty() || equivalentCommand != null) {
+            if (showFooter && (chips.isNotEmpty() || equivalentCommand != null)) {
                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                     if (chips.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -377,30 +387,52 @@ fun RofiPickerRow(
  * Filtering itself is the caller's job (via [matchesRofiFilter]) since the
  * same filtered list also drives that confirm chip and the dynamic
  * `equivalentCommand` hint.
+ *
+ * The rows scroll in the height the picker leaves them, and the selected one
+ * is always in view: when the list opens, and when the highlight moves.
  */
 @Composable
 fun RofiPickerEntryList(entries: List<RofiPickerEntry>, modifier: Modifier = Modifier, selectedIndex: Int = 0) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    Column(modifier = modifier) {
-        if (entries.isEmpty()) {
-            BasicText("nada encontrado", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
-        } else {
-            entries.forEachIndexed { index, entry ->
-                val selected = index == selectedIndex
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .background(entry.backgroundOverride ?: if (selected) tokens.selection else Color.Transparent)
-                        .clickable(onClick = entry.onActivate)
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    entry.content(this, selected)
-                }
-            }
+    if (entries.isEmpty()) {
+        BasicText("nada encontrado", modifier = modifier, style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
+        return
+    }
+    PickerRows(entries.size, modifier, selectedIndex) { index ->
+        val entry = entries[index]
+        val selected = index == selectedIndex
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .background(entry.backgroundOverride ?: if (selected) tokens.selection else Color.Transparent)
+                .clickable(onClick = entry.onActivate)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            entry.content(this, selected)
         }
+    }
+}
+
+/** The scrolling rows of every picker, with the scrollbar beside them when they don't fit. */
+@Composable
+internal fun PickerRows(count: Int, modifier: Modifier = Modifier, selectedIndex: Int = 0, row: @Composable (index: Int) -> Unit) {
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 1).coerceAtLeast(0))
+    LaunchedEffect(selectedIndex, count) {
+        // Only once laid out is it known what fits.
+        val layout = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount == count }
+        val shown = layout.visibleItemsInfo.any {
+            it.index == selectedIndex && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+        }
+        if (selectedIndex in 0 until count && !shown) listState.scrollToItem(selectedIndex)
+    }
+    Box(modifier) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
+            items(count) { row(it) }
+        }
+        ScrollIndicator(listState, Modifier.matchParentSize().wrapContentWidth(Alignment.End))
     }
 }

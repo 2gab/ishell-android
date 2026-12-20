@@ -382,7 +382,9 @@ lists/choices; all four exist as reusable `@Composable`s in
   them, a caption in `faint` with the equivalent command (e.g.
   `= :add-to road-trip`). It closes with the system's back, a tap outside the pane,
   or the `esc` chip; the filter field only opens the keyboard when the picker has
-  a text field. Uses: a playlist's `⋯` menu, `+ nova playlist…`,
+  a text field. The rows scroll, with the `ScrollIndicator` when they don't fit, and the
+  list opens with the current one in view; every list filters as you type. With little
+  height (landscape with the keyboard open) the footer gives its place to the rows. Uses: a playlist's `⋯` menu, `+ nova playlist…`,
   `+ adicionar a…` (section 6.3).
 - **`Stepper`** (`[−] value [+]`, targets ≥44dp even with the box drawn
   smaller; `ui/components/Stepper.kt`): tap = one step, hold = repeats with
