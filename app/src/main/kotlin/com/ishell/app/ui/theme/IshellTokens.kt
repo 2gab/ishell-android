@@ -10,6 +10,18 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.ishell.app.config.IshellConfig
 
+/** The three layers of the `mountains` wallpaper (docs/design.md §2), from the farthest to the nearest. */
+data class MountainTones(val far: Color, val middle: Color, val near: Color) {
+    companion object {
+        /** The two far layers are [bg] tinted with [deepDark], the near one [deepDark] itself, translucent. */
+        fun of(bg: Color, deepDark: Color) = MountainTones(
+            far = deepDark.copy(alpha = 0.18f).compositeOver(bg),
+            middle = deepDark.copy(alpha = 0.35f).compositeOver(bg),
+            near = deepDark.copy(alpha = 0.55f),
+        )
+    }
+}
+
 /**
  * Color tokens for one ishell theme, matching the table in docs/design.md §2
  * (the other themes' sources are credited there too). Every color the app
@@ -39,6 +51,8 @@ data class IshellTokens(
     val warn: Color,
     val ok: Color,
     val err: Color,
+    /** The `mountains` wallpaper's layers, for a theme whose `deepDark` doesn't suit them. */
+    val mountains: MountainTones = MountainTones.of(bg, deepDark),
 ) {
     /** Same theme with the panes' background at [percent] opacity (`panes`, 60–100). */
     fun withPaneOpacity(percent: Int): IshellTokens = copy(panel = panelOpaque.copy(alpha = percent / 100f))
@@ -130,6 +144,12 @@ data class IshellTokens(
             warn = Color(0xFFFABD2F), // bright_yellow
             ok = Color(0xFFB8BB26), // bright_green
             err = Color(0xFFFB513D), // bright_red, lightened
+            // The theme's browns: `deepDark` would paint them green.
+            mountains = MountainTones(
+                far = Color(0xFF3C3836).copy(alpha = 0.5f).compositeOver(Color(0xFF1D2021)), // dark1 over dark0_hard
+                middle = Color(0xFF3C3836), // dark1
+                near = Color(0xFF504945), // dark2
+            ),
         )
 
         /** Catppuccin Mocha (catppuccin/palette, MIT). */

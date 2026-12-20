@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -35,7 +34,6 @@ import com.ishell.app.config.IshellConfig
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.theme.IshellTheme
-import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.app.wallpaper.UserImage
 import com.ishell.player.VizStyle
 import kotlin.math.roundToInt
@@ -136,18 +134,6 @@ internal object MountainShape {
     const val STAR_SIZE = 2f
 }
 
-/** The layers' colors, from the theme's own: the two far ones are `bg` tinted with `deepDark`, the near one `deepDark` itself, translucent. */
-internal data class MountainColors(val far: Color, val middle: Color, val near: Color, val star: Color) {
-    companion object {
-        fun of(tokens: IshellTokens) = MountainColors(
-            far = tokens.deepDark.copy(alpha = 0.18f).compositeOver(tokens.bg),
-            middle = tokens.deepDark.copy(alpha = 0.35f).compositeOver(tokens.bg),
-            near = tokens.deepDark.copy(alpha = 0.55f),
-            star = tokens.deep.copy(alpha = 0.5f),
-        )
-    }
-}
-
 /**
  * Three dark stepped layers and a few stars ([MountainShape]): x scales to
  * the width, the layers keep their height and stand on the bottom of the
@@ -156,7 +142,8 @@ internal data class MountainColors(val far: Color, val middle: Color, val near: 
  */
 @Composable
 fun MountainWallpaper(modifier: Modifier = Modifier) {
-    val colors = MountainColors.of(IshellTheme.tokens)
+    val colors = IshellTheme.tokens.mountains
+    val starColor = IshellTheme.tokens.deep.copy(alpha = 0.5f)
     var above by remember { mutableIntStateOf(0) }
     var below by remember { mutableIntStateOf(0) }
     Box(
@@ -187,7 +174,7 @@ fun MountainWallpaper(modifier: Modifier = Modifier) {
                 )
                 val star = MountainShape.STAR_SIZE.dp.toPx()
                 onDrawBehind {
-                    MountainShape.stars.forEach { (x, y) -> drawRect(colors.star, Offset(x * scaleX, y.dp.toPx() - above), Size(star, star)) }
+                    MountainShape.stars.forEach { (x, y) -> drawRect(starColor, Offset(x * scaleX, y.dp.toPx() - above), Size(star, star)) }
                     layers.forEach { (path, color) -> drawPath(path, color) }
                 }
             },

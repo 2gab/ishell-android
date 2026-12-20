@@ -70,7 +70,9 @@ do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
   seis estrelas de 2dp. Os polígonos são os do board, em 390×844dp
   (`MountainShape`): x escala com a largura, as camadas ficam presas ao pé da
   tela. As duas de trás são `bg` com 18% e 35% de `deepDark`; a da frente,
-  `deepDark` a 55%; as estrelas, `deep` a 50%.
+  `deepDark` a 55%; as estrelas, `deep` a 50%. No `gruvbox`, em que `deepDark`
+  é verde, as camadas são os marrons do tema: bg1 (`#3c3836`) a 50% sobre `bg`,
+  bg1 e bg2 (`#504945`).
 - **`system`**: o wallpaper do celular, atrás da janela
   (`FLAG_SHOW_WALLPAPER`). O app não pede permissão nem lê a imagem, e uma
   troca de wallpaper aparece na hora. As barras continuam sólidas.
