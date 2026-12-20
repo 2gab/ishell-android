@@ -277,7 +277,8 @@ fun PlaylistMode(
 
             BasicText(
                 text = "drag: reorder · swipe ←: remove · tap: select · hold: checkout",
-                modifier = Modifier.padding(top = 6.dp),
+                // Solid, as the bars: this line sits on the wallpaper, not in a pane.
+                modifier = Modifier.padding(top = 6.dp).background(tokens.bar).padding(horizontal = 4.dp, vertical = 2.dp),
                 style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         }

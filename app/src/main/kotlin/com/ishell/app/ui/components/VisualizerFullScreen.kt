@@ -2,6 +2,7 @@
 
 package com.ishell.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -108,8 +109,8 @@ fun VisualizerFullScreen(
 
             BasicText(
                 text = "rotate for landscape · ← → skip · ↕ sensitivity",
-                modifier = Modifier.fillMaxWidth(),
-                style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
+                modifier = Modifier.fillMaxWidth().background(tokens.bar).padding(horizontal = 4.dp, vertical = 2.dp),
+                style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
             )
         }
     }
