@@ -7,12 +7,12 @@
   `feat/`, `fix/`, `docs/` ou `chore/`.
 - Commits em [Conventional Commits](https://www.conventionalcommits.org/), em inglês.
 - Nunca dar `git push`, abrir PR ou fazer merge sozinho. Ao terminar uma tarefa:
-  escrever o corpo do PR em `/tmp/pr-<branch>.md` (seções "O que mudou" e "Como
+  escrever o corpo do PR em `~/pr-<branch>.md` (seções "O que mudou" e "Como
   testar", com comandos e passos) e entregar ao usuário os comandos prontos para
   ele rodar:
   ```
   git push -u origin <branch>
-  gh pr create --base main --title "..." --body-file /tmp/pr-<branch>.md
+  gh pr create --base main --title "..." --body-file ~/pr-<branch>.md
   ```
 - Subagentes só leem. Nenhum subagente escreve arquivo, commita ou dá push —
   isso é feito sempre pelo agente principal.
@@ -67,6 +67,12 @@
 
 Se a tarefa mexeu em UI: instalar no emulador e tirar screenshots em retrato e
 paisagem (`adb exec-out screencap`), listando os caminhos dos arquivos gerados.
+
+Antes de rodar os testes instrumentados (`connectedDebugAndroidTest`
+desinstala o app e apaga os dados dele): copiar os dados do app para
+`~/ishell-backup/<data>/`. Depois, restaurar e conferir cada arquivo por hash.
+Backups e arquivos temporários ficam sempre em `~/`, que sobrevive a um
+reinício da máquina.
 
 ## Outras regras inferidas dos docs (`docs/android.md`, `docs/vision.md`, `docs/core.md`)
 
