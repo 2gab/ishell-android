@@ -1,0 +1,8 @@
+Second release candidate of 1.0. Updates rc1 and keeps its data.
+
+* The library updates itself, and has :library add, ls and rm
+* Tap the mode in the bottom bar to switch modes; swipe anywhere on the screen
+* :export and :import! for playlists, history and config
+* Lyrics without times say so; .lrc files found in more folders
+* Long lists, like the themes, scroll to the end
+* Visualizer over any player wallpaper (player_cava)

@@ -1,0 +1,8 @@
+Segundo release candidate da 1.0. Atualiza o rc1 e mantém os dados.
+
+* A biblioteca se atualiza sozinha e ganhou :library add, ls e rm
+* Toque no modo, na barra de baixo, para trocar; ou deslize em qualquer lugar
+* :export e :import! de playlists, histórico e config
+* Letra sem tempos avisa; .lrc achado em mais pastas
+* Listas longas, como a de temas, rolam até o fim
+* Visualizador sobre qualquer fundo do player (player_cava)

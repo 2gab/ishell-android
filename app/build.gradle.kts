@@ -55,8 +55,8 @@ android {
         // MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + N, where N is the release
         // candidate's number, or 99 in the final version (docs/release.md). Literals:
         // F-Droid reads both from this file.
-        versionCode = 1000001
-        versionName = "1.0.0-rc1"
+        versionCode = 1000002
+        versionName = "1.0.0-rc2"
         buildConfigField("String", "CORE_COMMIT", "\"$coreCommit\"")
     }
 

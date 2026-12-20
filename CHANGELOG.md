@@ -4,6 +4,39 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). What comes
 next is in [`docs/roadmap.md`](docs/roadmap.md).
 
+## 1.0.0-rc2
+
+Installs over 1.0.0-rc1, keeping its data.
+
+### Added
+
+- The library updates itself: when the app opens or comes back, and when music arrives
+  while it is open. `:scan` does it now, and `⟳ scan` in the modeline shows it running.
+  Only new and changed files are opened.
+- `:library add`, `:library ls` and `:library rm <n>` for the library's folders.
+- Tapping the mode in the modeline shows all of them, to switch with one more tap.
+- Every mode opens by name (`:home`, `:player`, `:playlist`…), with short names too
+  (`:list`, `:lib`, `:lyr`, `:mon`, `:stat`, `:cfg`).
+- `:export` and `:import!`: playlists with their commits, listening history and config in
+  one file, without a password.
+- `player_cava`: the visualizer over any player wallpaper.
+- The player's `●` is green and pulses while it plays.
+
+### Changed
+
+- Swiping sideways changes modes on the whole screen, and swiping up or down anywhere in
+  the player changes the volume. In the library, tapping the upper level or going back goes
+  up one; in the playlist's queue, reordering and removing by dragging start by holding.
+- `:library` without an argument opens the mode.
+
+### Fixed
+
+- Long lists, like the themes, scroll to the end, open on the current item and filter as
+  you type.
+- Lyrics without times say `sem sincronia` instead of looking stuck.
+- A `.lrc` in an added folder is found whatever app the folder comes from.
+- A three-digit streak no longer touches the next column in stats.
+
 ## 1.0.0-rc1
 
 First release candidate of 1.0.
