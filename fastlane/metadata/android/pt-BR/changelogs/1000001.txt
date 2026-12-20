@@ -1,0 +1,8 @@
+Primeiro release candidate da 1.0.
+
+* Oito modos: home, player, playlist, library, lyrics, monitor, stats e config
+* Playlists versionadas como no git
+* Letra sincronizada, de arquivos .lrc e das tags
+* Histórico de escuta e estatísticas, só no aparelho
+* Oito temas e um visualizador
+* Sem permissão de internet

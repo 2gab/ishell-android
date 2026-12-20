@@ -2,7 +2,8 @@
 #
 # Licenses of the files that can carry neither an SPDX header nor a .license
 # file next to them (https://reuse.software/spec-3.3/): the resource merger
-# refuses any file in res/ that isn't .xml or .png.
+# refuses any file in res/ that isn't .xml or .png, and stores show the listing's
+# text as it is.
 version = 1
 
 # The ishell logo is not GPL.
@@ -23,3 +24,10 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Gabriel da Silva"
 SPDX-License-Identifier = "LicenseRef-ishell-trademark"
+
+# Store listing. The icon is the logo, and says so in the .license file next to it.
+[[annotations]]
+path = "fastlane/metadata/android/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Gabriel da Silva"
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -1,0 +1,26 @@
+O ishell é um player de música com cara de terminal ("a terminal-style music player"). Ele toca os arquivos de música do seu celular e parece um terminal Linux bem configurado: painéis lado a lado, fonte monoespaçada, barra de abas e modeline.
+
+Tudo é um comando. Digite :play, :next ou :stats month, ou só toque: cada toque mostra o comando equivalente.
+
+<b>Modos</b>
+
+* Home: o que está tocando, a fila, a linha atual da letra e o monitor, num relance
+* Player: capa em pixels, progresso e controles, sobre um visualizador no estilo do cava
+* Playlist: versionada como no git, com commits, branches e diffs, e salvamento automático
+* Library: artistas, álbuns e faixas em colunas
+* Lyrics: letra sincronizada ou simples, de arquivos .lrc ou das tags do próprio arquivo
+* Monitor: níveis, codec, saída, latência e tarefas em segundo plano
+* Stats: tempo ouvido, dias seguidos, mapa de calor de 26 semanas e os mais tocados
+* Config: temas, densidade, tamanho da fonte, wallpapers e mais
+
+<b>E também</b>
+
+* Oito temas: ishell, tokyonight, gruvbox, catppuccin, nord, dracula, matrix e discovery
+* Trava de toque, para o bolso
+* Reprodução em segundo plano, com controles na notificação e no fone
+
+<b>Privado</b>
+
+Sem conta, sem anúncios, sem rastreamento e sem permissão de internet. O histórico de escuta fica no aparelho, e você pode desligá-lo ou apagá-lo.
+
+O ishell é software livre, sob a GPL-3.0-or-later. O nome e a logo não são cobertos pela GPL.
