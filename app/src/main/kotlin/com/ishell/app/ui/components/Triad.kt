@@ -19,6 +19,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,10 +127,23 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
             applyEcho(router.dispatch(text))
         }
     }
+
+    companion object {
+        /** The echo only: what was being typed isn't kept. */
+        val Saver: Saver<TriadState, Any> = listSaver(
+            save = { state -> with(state.echo) { listOf(commandText, announcement, isError, isWarn, isOk, gesture) } },
+            restore = { (text, announcement, isError, isWarn, isOk, gesture) ->
+                TriadState(Echo(text as String, announcement as String, isError as Boolean, isWarn as Boolean, isOk as Boolean, gesture as String?))
+            },
+        )
+
+        private operator fun <T> List<T>.component6(): T = get(5)
+    }
 }
 
+/** Survives a rotation, so what the last command answered stays on screen. */
 @Composable
-fun rememberTriadState(): TriadState = remember { TriadState() }
+fun rememberTriadState(): TriadState = rememberSaveable(saver = TriadState.Saver) { TriadState() }
 
 /** The echo as it's drawn: one color, or, for a [Echo.gesture], the board's `: next ← swipe na capa` with the command alone in `ok`. */
 internal fun echoText(echo: Echo, tokens: IshellTokens): AnnotatedString = buildAnnotatedString {

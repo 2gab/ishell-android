@@ -236,7 +236,9 @@ fun IshellApp(
             val onMonitor = mode == ModeRegistry.MONITOR
             val announce = onMonitor && !monitorAnnounced
             monitorAnnounced = onMonitor
-            if (announce) triadState.followEcho(monitorViewModel.jobs.map(MonitorFormat::jobsEcho))
+            // Still showing after a rotation, the count goes on being kept.
+            val resume = onMonitor && MonitorFormat.isJobsEcho(triadState.echo)
+            if (announce || resume) triadState.followEcho(monitorViewModel.jobs.map(MonitorFormat::jobsEcho))
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
@@ -336,7 +338,7 @@ fun IshellApp(
                     playlistViewModel.resolveDeleteTarget(name)?.let { playlist -> playerViewModel.deletePlaylist(playlist.id, playlist.name) }
                 },
                 onPlaySelectedQueueItem = {
-                    playlistViewModel.requireSelectedQueueItemId()?.let { itemId ->
+                    playlistViewModel.selectedQueueItemId()?.let { itemId ->
                         val title = worktree.items.firstOrNull { it.itemId == itemId }?.title
                         playerViewModel.playSelectedQueueItem(itemId)
                         title?.let { Echo(": play $it", "tocando $it") }

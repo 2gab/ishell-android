@@ -2,6 +2,7 @@
 
 package com.ishell.app.ui.components
 
+import androidx.compose.runtime.saveable.SaverScope
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.command.PlayerActions
@@ -120,6 +121,21 @@ class TriadStateTest {
         jobs.value = Echo(": jobs · 0 run · 3 done", "d")
         assertEquals(": kill 3", state.echo.commandText)
         assertTrue(following.isCompleted)
+    }
+
+    @Test
+    fun `the echo on screen survives a rotation, what was being typed does not`() {
+        val state = TriadState()
+        state.applyEcho(router.nextBySwipe())
+        state.beginEditing()
+        state.inputText = "set th"
+
+        val saved = with(TriadState.Saver) { SaverScope { true }.save(state) }
+        val restored = TriadState.Saver.restore(saved!!)!!
+
+        assertEquals(state.echo, restored.echo)
+        assertFalse(restored.isEditing)
+        assertEquals("", restored.inputText)
     }
 
     @Test

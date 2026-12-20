@@ -18,6 +18,7 @@ object MonitorFormat {
     const val UNKNOWN = "—"
     const val TAGGED = "✓ tag"
     private const val MINUS = "−"
+    private const val JOBS_ECHO = ": jobs · "
 
     /** `mp3 cbr`; the second word only when [mode] was read from the file. */
     fun codec(sampleMimeType: String?, mode: BitrateMode?): String {
@@ -88,10 +89,12 @@ object MonitorFormat {
     }
 
     /** The echo on entering the mode: `: jobs · 1 run · 3 done`, with `wait` only when something waits. */
+    fun isJobsEcho(echo: Echo): Boolean = echo.commandText.startsWith(JOBS_ECHO)
+
     fun jobsEcho(jobs: List<JobRow>): Echo {
         val (run, wait, done) = JobCounts.of(jobs)
         return Echo(
-            commandText = ": jobs · ${jobsActive(jobs)} · $done done",
+            commandText = "$JOBS_ECHO${jobsActive(jobs)} · $done done",
             announcement = "jobs: $run rodando, $wait esperando, $done concluídos",
         )
     }
