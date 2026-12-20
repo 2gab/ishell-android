@@ -480,4 +480,17 @@ class CommandRouterTest {
         assertEquals(": seek 1:12", echo.commandText)
         assertEquals(router.dispatch(":seek 1:12").commandText, echo.commandText)
     }
+
+    @Test
+    fun `messages and help open their lists`() {
+        var unreadable = 0
+        var helpShown = false
+        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onMessages = { unreadable }, onHelp = { helpShown = true })
+        assertEquals(": messages · nenhuma", router.dispatch(":messages").commandText)
+        unreadable = 2
+        assertEquals("2 arquivos não lidos", router.dispatch(":messages").announcement)
+        assertEquals(": help", router.dispatch(":help").commandText)
+        assertTrue(helpShown)
+        assertEquals("E474: Invalid argument: help me", router.dispatch(":help me").commandText)
+    }
 }

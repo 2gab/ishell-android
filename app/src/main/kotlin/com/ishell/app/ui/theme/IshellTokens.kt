@@ -3,6 +3,8 @@
 package com.ishell.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -41,7 +43,26 @@ data class IshellTokens(
     /** Same theme with the panes' background at [percent] opacity (`panes`, 60–100). */
     fun withPaneOpacity(percent: Int): IshellTokens = copy(panel = panelOpaque.copy(alpha = percent / 100f))
 
+    /** The bars' background (tab bar, modeline, echo): solid, `panel` at 92% over `bg`, so help text reads on any wallpaper. */
+    val bar: Color get() = panelOpaque.copy(alpha = 0.92f).compositeOver(bg)
+
+    /** The modeline's `user` segment: `deepDark`. */
+    val userSegment: Color get() = darkenedFor(deepDark, fg)
+
+    /** The modeline's playlist segment: `surface`. */
+    val playlistSegment: Color get() = darkenedFor(surface, ok)
+
+    /** [fill], mixed with just enough `bg` for [text] to read on it at WCAG AA (4.5:1); most themes need none. */
+    private fun darkenedFor(fill: Color, text: Color): Color =
+        (0..10).map { step -> fill.copy(alpha = 1f - step / 10f).compositeOver(bg) }
+            .first { it == bg || contrast(text, it) >= 4.5f }
+
     companion object {
+        private fun contrast(a: Color, b: Color): Float {
+            val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+            return (light + 0.05f) / (dark + 0.05f)
+        }
+
         /** The default theme (ADR 0005). Every other theme defines the same token set. */
         val Ishell = IshellTokens(
             bg = Color(0xFF0A0F14),

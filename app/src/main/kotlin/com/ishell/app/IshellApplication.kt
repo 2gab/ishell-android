@@ -6,6 +6,7 @@ import android.app.Application
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.history.PlayHistoryRecorder
 import com.ishell.app.jobs.JobRegistry
+import com.ishell.app.messages.MessageLog
 import com.ishell.app.queue.PlaylistSettings
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlayContextProvider
@@ -38,6 +39,9 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
 
     /** Mode 7's job list (docs/design.md §6.7): app-wide, since jobs also run in the service and outlive screens. */
     val jobs = JobRegistry()
+
+    /** The files that couldn't be read, for `:messages` (docs/design.md §3.1). */
+    val messageLog = MessageLog()
 
     private val libraryDeferred: Deferred<IshellCore.Library> by lazy {
         applicationScope.async(Dispatchers.IO) {

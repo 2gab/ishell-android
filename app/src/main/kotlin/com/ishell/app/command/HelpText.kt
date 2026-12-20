@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package com.ishell.app.command
+
+/** One line of `:help`: the command as it's typed, and what it does. */
+data class HelpLine(val command: String, val description: String)
+
+/** What `:help` lists (docs/design.md §3). */
+object HelpText {
+    val lines: List<HelpLine> = listOf(
+        HelpLine(":1 … :8, :c", "troca de modo"),
+        HelpLine(":q", "volta para a home"),
+        HelpLine(":play :pause :next :prev", "controla a reprodução"),
+        HelpLine(":seek 1:20", "vai para um ponto da faixa"),
+        HelpLine(":vol 70", "volume de mídia, de 0 a 100"),
+        HelpLine(":repeat, :shuffle", "muda a repetição e o embaralhar"),
+        HelpLine(":queue add", "põe a faixa selecionada na fila"),
+        HelpLine(":w [mensagem]", "commita a playlist"),
+        HelpLine(":branch nome, :co nome", "cria uma playlist, muda de playlist"),
+        HelpLine(":diff nome, :log", "compara playlists, mostra os commits"),
+        HelpLine(":add-folder, :rescan", "adiciona uma pasta, lê a biblioteca de novo"),
+        HelpLine(":messages", "arquivos que não puderam ser lidos"),
+        HelpLine(":lyrics offset +100", "adianta a letra, em ms"),
+        HelpLine(":stats month", "estatísticas do período"),
+        HelpLine(":kill 3", "para um job do monitor"),
+        HelpLine(":set chave=valor", "muda uma configuração; :set chave? mostra"),
+        HelpLine(":set nick=2gab", "seu nome na modeline; vazio esconde"),
+        HelpLine(":set fullscreen=on", "esconde a barra do sistema"),
+        HelpLine(":theme, :viz", "escolhe o tema, o visualizador"),
+        HelpLine(":about", "versão e licença"),
+    )
+}

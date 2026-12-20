@@ -15,18 +15,25 @@ package com.ishell.app.modes
  * extended mode-by-mode) once `modes.toml` ships.
  */
 object ModeRegistry {
-    /** [token] is what the status line and `:` use for the mode — the number itself, or a letter for a scratchpad. */
-    data class ModeInfo(val number: Int, val label: String, val token: String = number.toString())
+    /**
+     * [token] is what the tab bar and `:` use for the mode — the number itself, or a letter for a scratchpad.
+     * [chip] is its name in the modeline.
+     */
+    data class ModeInfo(val number: Int, val label: String, val token: String = number.toString(), val chip: String = label.uppercase())
 
     val implemented: List<ModeInfo> = listOf(
-        ModeInfo(number = 1, label = "ishell"),
-        ModeInfo(number = 2, label = "player"),
-        ModeInfo(number = 3, label = "playlist"),
-        ModeInfo(number = 4, label = "library"),
+        ModeInfo(number = HOME, label = "ishell", chip = "HOME"),
+        ModeInfo(number = PLAYER, label = "player"),
+        ModeInfo(number = PLAYLIST, label = "playlist"),
+        ModeInfo(number = LIBRARY, label = "library"),
         ModeInfo(number = LYRICS, label = "lyrics"),
         ModeInfo(number = MONITOR, label = "monitor"),
         ModeInfo(number = STATS, label = "stats"),
     )
+
+    const val PLAYER = 2
+    const val PLAYLIST = 3
+    const val LIBRARY = 4
 
     /** Mode `6` (docs/design.md §6.6); also reached by `:lyrics`. */
     const val LYRICS = 6
@@ -56,6 +63,9 @@ object ModeRegistry {
     fun exists(number: Int): Boolean = statusLine.any { it.number == number }
 
     fun labelOf(number: Int): String? = statusLine.firstOrNull { it.number == number }?.label
+
+    /** The mode's name in the modeline: `HOME`, `PLAYER`. */
+    fun chipOf(number: Int): String = statusLine.firstOrNull { it.number == number }?.chip ?: number.toString()
 
     /** `"2"` for mode 2, `"c"` for config — what `:` takes and the echo shows. */
     fun tokenOf(number: Int): String = statusLine.firstOrNull { it.number == number }?.token ?: number.toString()

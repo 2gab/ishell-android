@@ -18,6 +18,8 @@ import com.ishell.app.IshellApplication
 import com.ishell.app.command.Echo
 import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobRegistry
+import com.ishell.app.messages.MessageLog
+import com.ishell.app.messages.UnreadableFile
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -116,7 +118,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             for (source in library.sources()) {
                 if (source.kind != IshellCore.SourceKind.SafTree) continue
                 scanRow?.progress(0, 0) // Each source counts from zero; the previous one's 100% isn't this one's.
-                val safSummary = LibraryScanner.scanSafTree(getApplication(), library, source.root.toUri(), ::reportProgress)
+                val safSummary = LibraryScanner.scanSafTree(getApplication(), library, source.root.toUri(), ::reportUnreadable, ::reportProgress)
                 summary = IshellCore.ScanSummary(
                     added = summary.added + safSummary.added,
                     updated = summary.updated + safSummary.updated,
@@ -134,8 +136,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             treeUri,
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
         )
-        launchScan { LibraryScanner.scanSafTree(context, library(), treeUri, ::reportProgress) }
+        launchScan { LibraryScanner.scanSafTree(context, library(), treeUri, ::reportUnreadable, ::reportProgress) }
     }
+
+    private fun reportUnreadable(name: String) = messageLog.report(UnreadableFile(name, UnreadableFile.Source.Scan))
 
     /** Called from the scan's IO thread; the state it touches belongs to Main. */
     private suspend fun reportProgress(scanned: Int, total: Int) = withContext(Dispatchers.Main.immediate) {
@@ -162,6 +166,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val self = coroutineContext[Job]
             val row = jobs.start(JobKind.LibraryScan, onKill = { self?.cancel() })
             scanRow = row
+            messageLog.scanStarted()
             var completed = false
             try {
                 // Reading each file's tags blocks: on Main it froze the screen for seconds at a
@@ -195,6 +200,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    private val messageLog: MessageLog get() = (getApplication<Application>() as IshellApplication).messageLog
 
     private val jobs: JobRegistry get() = (getApplication<Application>() as IshellApplication).jobs
 

@@ -100,6 +100,12 @@ sealed interface Command {
     /** `:about` — opens mode `C` at its `[sobre]` section (docs/design.md §6.9). */
     data object About : Command
 
+    /** `:messages` — lists the files that couldn't be read (docs/design.md §3.1). */
+    data object Messages : Command
+
+    /** `:help` — lists the commands. */
+    data object Help : Command
+
     /** `:kill <n>` — stops the job with that number in mode 7's list, if it can be stopped. */
     data class Kill(val job: Int) : Command
 
@@ -192,6 +198,8 @@ object CommandParser {
             "stats" -> parseStats(rest)
             "monitor" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
             "about" -> if (rest.isEmpty()) Command.About else Command.BadArgument(INVALID_ARGUMENT, "about $rest")
+            "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
+            "help" -> if (rest.isEmpty()) Command.Help else Command.BadArgument(INVALID_ARGUMENT, "help $rest")
             "kill" -> parseKill(rest)
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
             "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)

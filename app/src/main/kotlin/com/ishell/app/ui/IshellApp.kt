@@ -43,6 +43,7 @@ import com.ishell.app.BuildConfig
 import com.ishell.app.IshellApplication
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.command.HelpText
 import com.ishell.app.history.RecentPlay
 import com.ishell.app.history.RecentPlays
 import com.ishell.app.command.Echo
@@ -75,7 +76,13 @@ import com.ishell.app.ui.components.RofiPickerContext
 import com.ishell.app.ui.components.RofiPickerEntry
 import com.ishell.app.ui.components.RofiPickerEntryList
 import com.ishell.app.ui.components.RofiPickerTextField
-import com.ishell.app.ui.components.Triad
+import com.ishell.app.ui.components.EchoLine
+import com.ishell.app.ui.components.FullscreenEffect
+import com.ishell.app.ui.components.ListPicker
+import com.ishell.app.ui.components.Modeline
+import com.ishell.app.ui.components.ModelineState
+import com.ishell.app.ui.components.TabBar
+import com.ishell.app.ui.components.rememberSystemStatus
 import com.ishell.app.ui.components.VisualizerFullScreen
 import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
@@ -105,14 +112,15 @@ import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.player.VizStyle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
 private data class AddToContext(val title: String, val detail: String?, val coverUri: String?, val coverSeed: Int)
 
 /**
- * App shell: wallpaper + current mode's panes + the tríade footer
- * (docs/design.md §3). Only modes `1` and `2` are navigable in this etapa —
- * [ModeRegistry] is the single source of truth for which ones exist.
+ * App shell (docs/design.md §3): the tab bar, the current mode's panes over
+ * the wallpaper, the modeline and the echo line. [ModeRegistry] is the
+ * single source of truth for which modes exist.
  */
 @UnstableApi // PlayerViewModel/PlayerMode are @UnstableApi (see their own KDoc).
 @Composable
@@ -136,6 +144,7 @@ fun IshellApp(
     }
     IshellTheme(config, themePreview) {
         SystemBarsFollowTheme()
+        FullscreenEffect(config.fullscreen)
         val mode by modeViewModel.currentMode.collectAsState()
         val saveState by configStore.saveState.collectAsState()
         val uiState by playerViewModel.uiState.collectAsState()
@@ -268,6 +277,9 @@ fun IshellApp(
         var historyClearOpen by rememberSaveable { mutableStateOf(false) }
         // `:about`: mode C scrolls to its [sobre] and clears this.
         var aboutRequested by rememberSaveable { mutableStateOf(false) }
+        var messagesOpen by rememberSaveable { mutableStateOf(false) }
+        var helpOpen by rememberSaveable { mutableStateOf(false) }
+        val messages by app.messageLog.messages.collectAsState()
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
         }
@@ -352,6 +364,13 @@ fun IshellApp(
                 },
                 onAbout = { aboutRequested = true },
                 onKill = (context.applicationContext as IshellApplication).jobs::kill,
+                onMessages = {
+                    app.messageLog.messages.value.files.size.also { count ->
+                        if (count > 0) messagesOpen = true
+                        app.messageLog.markSeen()
+                    }
+                },
+                onHelp = { helpOpen = true },
             )
         }
 
@@ -399,8 +418,20 @@ fun IshellApp(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
+                TabBar(
+                    currentMode = mode,
+                    volumePercent = uiState.volumePercent,
+                    system = if (config.fullscreen) rememberSystemStatus() else null,
+                    // A tap on a number or a swipe on the bar runs the very same `:N` as typing it.
+                    onSelectMode = { number -> triadState.applyEcho(router.switchToMode(number)) },
+                    onOpenVolume = {
+                        playerViewModel.showVolumePanel()
+                        triadState.applyEcho(Echo(": vol ${uiState.volumePercent}", "volume ${uiState.volumePercent} por cento"))
+                    },
+                )
+
                 // Wallpaper is confined to the mode content area only -- it must
-                // end above the tríade, not bleed behind it or the gesture bar.
+                // stay between the bars, not bleed behind them or the gesture bar.
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     // docs/design.md §11, ADR 0005: `none` is the default wallpaper, not `mountains`.
                     Wallpaper(
@@ -768,6 +799,23 @@ fun IshellApp(
                         )
                     }
 
+                    if (messagesOpen) {
+                        ListPicker(
+                            title = "messages · não lidos",
+                            rows = messages.files.map { it.name to it.source.label },
+                            command = ":messages",
+                            onDismiss = { messagesOpen = false },
+                        )
+                    }
+                    if (helpOpen) {
+                        ListPicker(
+                            title = "help · comandos",
+                            rows = HelpText.lines.map { it.command to it.description },
+                            command = ":help",
+                            onDismiss = { helpOpen = false },
+                        )
+                    }
+
                     val pendingNewPlaylist = newPlaylistFromAddTo
                     if (pendingNewPlaylist != null) {
                         var newPlaylistName by remember(pendingNewPlaylist) { mutableStateOf("") }
@@ -798,17 +846,23 @@ fun IshellApp(
                     }
                 }
 
-                Triad(
-                    triadState = triadState,
-                    router = router,
-                    currentMode = mode,
-                    hasTrack = uiState.currentTitle != null,
-                    trackTitle = uiState.currentTitle,
-                    isPlaying = uiState.isPlaying,
-                    positionMs = uiState.positionMs,
-                    volumePercent = uiState.volumePercent,
-                    modifier = Modifier.fillMaxWidth(),
+                val scanState = libraryUiState.scanState
+                Modeline(
+                    state = ModelineState(
+                        user = config.nick.ifEmpty { null },
+                        chip = ModelineState.chip(mode, editing = triadState.isEditing, locked = false),
+                        playlist = worktree.checkedOut?.let { ModelineState.Playlist(it.name, worktree.dirty) },
+                        transients = ModelineState.transients(mode, scanState, messages.unseen, uiState.currentTitle != null, uiState.isPlaying),
+                        context = ModelineState.context(
+                            mode, libraryUiState, playlistUiState, worktree.checkedOut?.id,
+                            statsState.period, statsState.snapshot?.clock?.today?.year ?: LocalDate.now().year,
+                        ),
+                    ),
+                    // Until the profile mode exists, `[sobre]` stands in for it.
+                    onOpenUser = { triadState.applyEcho(router.about()) },
+                    onOpenMessages = { triadState.applyEcho(router.messages()) },
                 )
+                EchoLine(triadState = triadState, router = router)
             }
         }
     }
