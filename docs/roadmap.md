@@ -47,8 +47,21 @@ What exists today:
 
 ## 2.0
 
-- **Sync with the desktop**, and then **circle** (QR/LAN, identity keys). Circle
-  needs a new key, since `9` is now the radio.
+**Desktop**: ishell gets an **OpenSubsonic** client. It is an open standard, so it
+works with yit, Navidrome and Gonic. ishell doesn't know where the songs came from
+and never mentions YouTube.
+
+- **Pairing** by QR code with a token. LAN only by default, opt-in.
+- **Server playlists** show up as remote branches: `⎇ desktop/<name>`, `:fetch`,
+  `:checkout`. Editing one creates a local branch.
+- **Remote songs** count in the listening history.
+- **`:pin`** caches tracks from the user's own server for offline use. It is a
+  sync, not a download.
+- **In the yit repository** (separate): `yit serve --subsonic`, with token
+  authentication.
+
+Later: **sync with the desktop** and **circle**. Circle needs a new key, since `9`
+is the radio.
 
 ## 2.x
 
