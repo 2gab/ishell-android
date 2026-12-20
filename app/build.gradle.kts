@@ -94,6 +94,7 @@ android {
         }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             // Keep rules: core-ffi's consumer rules (JNA, uniffi) and Media3's own.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.findByName("release")

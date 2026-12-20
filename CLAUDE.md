@@ -51,9 +51,10 @@
 ## Environment
 
 - Android SDK in `~/android-sdk`.
-- Gradle runs with the JDK 27 installed on the system; the project uses a Java 17
-  toolchain (resolved through the `foojay-resolver-convention` plugin, see
-  `settings.gradle.kts`) to compile/test.
+- Gradle, the compilers and the unit tests all run on the JDK 27 installed on the
+  system, generating Java 17 bytecode (`sourceCompatibility`/`targetCompatibility`
+  in each module). No Java toolchain is declared: the `foojay-resolver-convention`
+  plugin in `settings.gradle.kts` has nothing to resolve.
 - Default emulator: `emulator-5554` (API 36, x86_64).
 - `local.properties` is never committed (already in `.gitignore`).
 - Don't install anything on the system (`pacman`, `sdkmanager`, `rustup`,
