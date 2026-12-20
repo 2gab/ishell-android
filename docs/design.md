@@ -220,6 +220,15 @@ track name, time, queue or volume in it. A segment with nothing to say disappear
   period (`7d`, `30d`, `2026`, `all`); in `playlist`, the playlist being compared
   while a diff is open (`vs estrada`). In the other modes, empty.
 
+**Navigation.** Tapping the MODE chip turns the line into
+`✕ ▶ home ▶ play ▶ list ▶ lib ▶ lyr ▶ mon ▶ stat ▶ cfg`: the current mode in the
+accent chip, the others alternating two dark tones (`deepDark` at 22% over `panel`, and
+`surface`), the `✕` over `deepDark`. The echo says `: toque num modo · ✕ fecha`. A tap
+on a mode goes there and the line is the modeline again. The `✕`, a tap on the current
+mode, back, 5 s without a touch or a touch anywhere else close it; that touch also
+does what it was meant to. It fits in 360dp with the default `font`, the words getting
+closer, and scrolls sideways with a larger one.
+
 When width runs short, it is the playlist name that gets shortened. Where `deepDark` or
 `surface` don't give 4.5:1 with the text (`gruvbox`, `nord`), the segment's background
 darkens towards `bg` only until it passes. `⎇`, `⟳` and `⏸` are drawn:

@@ -39,6 +39,8 @@ class ThemeContrastTest {
         Pair("err/bar", { it.err }, { it.bar }, 4.5),
         Pair("warn/bar", { it.warn }, { it.bar }, 4.5),
         Pair("fg/userSegment", { it.fg }, { it.userSegment }, 4.5),
+        Pair("fg/navSegments 1", { it.fg }, { it.navSegments[0] }, 4.5),
+        Pair("fg/navSegments 2", { it.fg }, { it.navSegments[1] }, 4.5),
         Pair("ok/playlistSegment", { it.ok }, { it.playlistSegment }, 4.5),
         Pair("bg/accent", { it.bg }, { it.accent }, 4.5),
         Pair("bg/warn", { it.bg }, { it.warn }, 4.5),

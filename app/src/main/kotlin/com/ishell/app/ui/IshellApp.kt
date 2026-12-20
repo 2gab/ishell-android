@@ -18,6 +18,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,7 +43,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -85,6 +92,9 @@ import com.ishell.app.ui.components.FullscreenEffect
 import com.ishell.app.ui.components.ListPicker
 import com.ishell.app.ui.components.LocalPictureWallpaper
 import com.ishell.app.ui.components.LockHoldState
+import com.ishell.app.ui.components.DEFAULT_ECHO
+import com.ishell.app.ui.components.MODE_NAV_ECHO
+import com.ishell.app.ui.components.ModeNavBar
 import com.ishell.app.ui.components.Modeline
 import com.ishell.app.ui.components.ModelineState
 import com.ishell.app.ui.components.RofiPicker
@@ -490,6 +500,21 @@ fun IshellApp(
             }
         }
 
+        // The modeline as navigation (docs/design.md §3.1), from a tap on the mode's chip.
+        var navOpen by remember { mutableStateOf(false) }
+        var navBounds by remember { mutableStateOf(Rect.Zero) }
+        var echoBeforeNav by remember { mutableStateOf(DEFAULT_ECHO) }
+        fun openNav() {
+            echoBeforeNav = triadState.echo
+            triadState.applyEcho(MODE_NAV_ECHO)
+            navOpen = true
+        }
+        fun closeNav() {
+            navOpen = false
+            if (triadState.echo == MODE_NAV_ECHO) triadState.postEcho(echoBeforeNav)
+        }
+        LaunchedEffect(locked, triadState.isEditing) { if (navOpen && (locked || triadState.isEditing)) closeNav() }
+
         // docs/design.md §4: back always returns to mode 1; from mode 1, back
         // exits the app (no BackHandler claims that case, so the system default
         // applies). Routed through the same CommandRouter as `:q` so back also
@@ -504,6 +529,7 @@ fun IshellApp(
         // zoom is open it takes priority: back closes *it*, not the whole mode (docs/design.md
         // §5 -- `↙`/back here only ever collapses the zoom, it never also navigates to mode 1).
         BackHandler(enabled = vizFullscreen) { vizFullscreen = false }
+        BackHandler(enabled = navOpen) { closeNav() }
 
         // Solid `bg` across the *entire* screen first, including under the system
         // bars -- edge-to-edge means this app draws there too, and it must never
@@ -515,6 +541,14 @@ fun IshellApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // A touch outside the open navigation closes it, and goes on to whatever it was meant for.
+                    .pointerInput(navOpen) {
+                        if (!navOpen) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (down.position !in navBounds) closeNav()
+                        }
+                    }
                     // Locked, TalkBack finds only the overlay's own "destravar".
                     .then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)
                     .windowInsetsPadding(WindowInsets.safeDrawing),
@@ -966,7 +1000,13 @@ fun IshellApp(
                 }
 
                 val scanState = libraryUiState.scanState
-                Modeline(
+                if (navOpen) ModeNavBar(
+                    currentMode = mode,
+                    onSelect = { number -> closeNav(); triadState.applyEcho(router.switchToMode(number)) },
+                    onClose = ::closeNav,
+                    modifier = Modifier.onGloballyPositioned { navBounds = it.boundsInRoot() },
+                ) else Modeline(
+                    onOpenNav = ::openNav,
                     state = ModelineState(
                         user = config.nick.ifEmpty { null },
                         chip = ModelineState.chip(mode, editing = triadState.isEditing, locked = locked),

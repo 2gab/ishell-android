@@ -66,6 +66,10 @@ data class IshellTokens(
     /** The modeline's playlist segment: `surface`. */
     val playlistSegment: Color get() = darkenedFor(surface, ok)
 
+    /** The two tones the modeline's navigation alternates: `deepDark` at 22% over `panel`, and `surface`. */
+    val navSegments: List<Color>
+        get() = listOf(darkenedFor(deepDark.copy(alpha = 0.22f).compositeOver(panelOpaque), fg), darkenedFor(surface, fg))
+
     /** [fill], mixed with just enough `bg` for [text] to read on it at WCAG AA (4.5:1); most themes need none. */
     private fun darkenedFor(fill: Color, text: Color): Color =
         (0..10).map { step -> fill.copy(alpha = 1f - step / 10f).compositeOver(bg) }

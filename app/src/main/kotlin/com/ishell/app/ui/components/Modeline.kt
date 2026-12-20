@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +48,8 @@ import com.ishell.app.ui.theme.IshellTheme
 @Composable
 fun Modeline(
     state: ModelineState,
+    /** A tap on the mode's chip: the line becomes [ModeNavBar]. */
+    onOpenNav: () -> Unit,
     onOpenUser: () -> Unit,
     /** A tap on `⎇ detached*`. */
     onSaveDetached: () -> Unit,
@@ -60,7 +63,7 @@ fun Modeline(
     Column(modifier.background(tokens.bar)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Segments(state.fitting(maxWidth.value, char.value, icon.value), textSize, icon, onOpenUser, onSaveDetached, onOpenMessages)
+            Segments(state.fitting(maxWidth.value, char.value, icon.value), textSize, icon, onOpenNav, onOpenUser, onSaveDetached, onOpenMessages)
         }
     }
 }
@@ -70,6 +73,7 @@ private fun Segments(
     state: ModelineState,
     textSize: TextUnit,
     icon: Dp,
+    onOpenNav: () -> Unit,
     onOpenUser: () -> Unit,
     onSaveDetached: () -> Unit,
     onOpenMessages: () -> Unit,
@@ -96,7 +100,14 @@ private fun Segments(
                 }
                 Arrow(tokens.userSegment, over = chipColor)
             }
-            Segment(chipColor, Modifier.clearAndSetSemantics { contentDescription = chipDescription(state.chip) }) {
+            Segment(
+                chipColor,
+                Modifier.clickable(onClick = onOpenNav).clearAndSetSemantics {
+                    contentDescription = chipDescription(state.chip)
+                    role = Role.Button
+                    onClick(label = "trocar de modo") { onOpenNav(); true }
+                },
+            ) {
                 BasicText(state.chip.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = barText(tokens.bg, textSize).copy(fontWeight = FontWeight.Bold))
             }
             Arrow(chipColor, over = if (state.playlist != null) playlistColor else tokens.bar)
@@ -172,8 +183,13 @@ private fun chipDescription(chip: ModelineState.Chip): String = when (chip.kind)
 }
 
 @Composable
-private fun Segment(color: Color, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) = Row(
-    modifier = modifier.fillMaxHeight().background(color).padding(horizontal = ModelineState.SEGMENT_PADDING_DP.dp, vertical = 4.dp),
+internal fun Segment(
+    color: Color,
+    modifier: Modifier = Modifier,
+    sidePadding: Dp = ModelineState.SEGMENT_PADDING_DP.dp,
+    content: @Composable RowScope.() -> Unit,
+) = Row(
+    modifier = modifier.fillMaxHeight().background(color).padding(horizontal = sidePadding, vertical = 4.dp),
     horizontalArrangement = Arrangement.Start,
     verticalAlignment = Alignment.CenterVertically,
     content = content,
@@ -181,7 +197,7 @@ private fun Segment(color: Color, modifier: Modifier = Modifier, content: @Compo
 
 /** The powerline separator: a triangle of the segment it ends ([color]) on the next one's background ([over]). */
 @Composable
-private fun Arrow(color: Color, over: Color, pointsRight: Boolean = true) {
+internal fun Arrow(color: Color, over: Color, pointsRight: Boolean = true) {
     Canvas(Modifier.width(ModelineState.ARROW_DP.dp).fillMaxHeight().background(over)) {
         val base = if (pointsRight) 0f else size.width
         val path = Path().apply {
