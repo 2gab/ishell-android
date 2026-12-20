@@ -23,6 +23,16 @@ val coreCommit: String = runCatching {
     }.standardOutput.asText.get().trim()
 }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "unknown"
 
+// The release key is only ever named by the environment (docs/release.md). Without these
+// variables the release APK comes out unsigned, which is how F-Droid builds it.
+val releaseSigning: Map<String, String> =
+    listOf("ISHELL_KEYSTORE", "ISHELL_KEYSTORE_PASSWORD", "ISHELL_KEY_ALIAS", "ISHELL_KEY_PASSWORD")
+        .associateWith { providers.environmentVariable(it).orNull.orEmpty() }
+val signRelease = releaseSigning.values.all { it.isNotEmpty() }
+check(signRelease || releaseSigning.values.all { it.isEmpty() }) {
+    "To sign the release, also set ${releaseSigning.filterValues { it.isEmpty() }.keys.joinToString()}"
+}
+
 android {
     namespace = "com.ishell.app"
     // AGP 9's block form, needed to pin the 37.2 minor release that Compose
@@ -37,9 +47,24 @@ android {
         applicationId = "com.ishell.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0-spike"
+        // MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + N, where N is the release
+        // candidate's number, or 99 in the final version (docs/release.md). Literals:
+        // F-Droid reads both from this file.
+        versionCode = 1000001
+        versionName = "1.0.0-rc1"
         buildConfigField("String", "CORE_COMMIT", "\"$coreCommit\"")
+    }
+
+    signingConfigs {
+        if (signRelease) {
+            create("release") {
+                storeFile = file(releaseSigning.getValue("ISHELL_KEYSTORE"))
+                storePassword = releaseSigning.getValue("ISHELL_KEYSTORE_PASSWORD")
+                storeType = "pkcs12"
+                keyAlias = releaseSigning.getValue("ISHELL_KEY_ALIAS")
+                keyPassword = releaseSigning.getValue("ISHELL_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -55,7 +80,10 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            // Keep rules: core-ffi's consumer rules (JNA, uniffi) and Media3's own.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
             ndk {
                 abiFilters += setOf("arm64-v8a")
             }
