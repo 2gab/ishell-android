@@ -90,6 +90,13 @@ class CommandParserTest {
     }
 
     @Test
+    fun `viz full is the full screen, not a style`() {
+        assertEquals(ParseResult.Ok(Command.VizFullScreen), CommandParser.parse(":viz full"))
+        assertEquals(ParseResult.Ok(Command.SetOption("theme", "full")), CommandParser.parse(":theme full"))
+        assertEquals(ParseResult.Ok(Command.SetOption("viz", "full")), CommandParser.parse(":set viz=full"))
+    }
+
+    @Test
     fun `set with any other key or an invalid value is a generic SetOption, validated later by ConfigCommands`() {
         assertEquals(ParseResult.Ok(Command.SetOption("viz", "sparkles")), CommandParser.parse(":set viz=sparkles"))
         assertEquals(ParseResult.Ok(Command.SetOption("theme", "dark")), CommandParser.parse(":set theme=dark"))

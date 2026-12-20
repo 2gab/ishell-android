@@ -34,6 +34,7 @@ object HelpText {
         HelpLine(":set wallpaper_dim=40", "escurece o fundo system ou image, de 0 a 90%"),
         HelpLine(":set fullscreen=off", "mostra a barra do sistema"),
         HelpLine(":theme, :viz", "escolhe o tema, o visualizador"),
+        HelpLine(":viz full", "visualizador em tela cheia, em qualquer modo; voltar fecha"),
         HelpLine(":about", "versão e licença"),
     )
 }

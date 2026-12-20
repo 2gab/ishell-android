@@ -334,7 +334,9 @@ Cada painel tem **um só destino**:
 - **⤢** — dá zoom no próprio painel em tela cheia, sem trocar de modo.
   Visto no canto do painel `cava` em [`02-player.png`](design/02-player.png)
   (abre [`02b-viz.png`](design/02b-viz.png)) e, de volta, como `↙` no canto
-  do visualizador em tela cheia.
+  do visualizador em tela cheia. `:viz full` abre o mesmo zoom em qualquer modo,
+  inclusive no `player`, que não tem botão para isso; o `⤢` ecoa `: viz full`.
+  `↙` e voltar fecham e mostram o modo de antes; ir para outro modo também fecha.
 
 **Um painel só cresce se tiver mais conteúdo para mostrar.** Uma lista com
 mais itens do que cabe vai até o rodapé; uma curta para no último item, e
@@ -471,7 +473,7 @@ todo o resto para a direita; cabe em 360dp de altura com o `font` padrão e,
 com um maior, a coluna da direita rola em vez de cortar.
 
 [`02b-viz.png`](design/02b-viz.png) é o visualizador em tela cheia (pelo
-`⤢` do painel `cava` da home): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
+`⤢` do painel `cava` da home, ou `:viz full` em qualquer modo): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
 painel, rótulo de estado (`viz · mirror · auto gain`) e faixa de frequência
 (`30 Hz – 16 kHz · log`); seletor de estilo (`bars`, `blocks` — ícone
 ▁▃▅▇, barras desenhadas com caracteres de bloco Unicode (▁▂▃▄▅▆▇█), como o
@@ -1068,6 +1070,7 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | `:about` | abre o modo `C` já no `[sobre]` |
 | `:theme`, `:viz` | abrem o picker da chave |
 | `:theme nome`, `:viz nome` | atalhos de `:set theme=nome` / `:set viz=nome` |
+| `:viz full` | abre o visualizador em tela cheia, sem trocar de modo (§5) |
 | `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
 | `:set nick=2gab` | o nome na modeline; `:set nick=` apaga |
 | `:lock`, `:unlock` | trava e destrava o toque (§3.2) |
@@ -1113,8 +1116,8 @@ existirem, vale `autosave_interval`).
 
 ## 7. Visualizador
 
-Painel reutilizável (aparece no modo `1`, no modo `2` e em tela cheia via
-`⤢` a partir de qualquer um dos dois — não tem estado próprio por modo).
+Painel reutilizável (aparece no modo `1` e em tela cheia, pelo `⤢` dele ou por
+`:viz full` em qualquer modo — não tem estado próprio por modo).
 Estilo `cava`:
 
 - Bandas logarítmicas, faixa de frequência `30 Hz – 16 kHz` (rótulo visto

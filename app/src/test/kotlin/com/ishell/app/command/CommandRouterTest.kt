@@ -507,6 +507,17 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `viz full opens the visualizer without changing mode`() {
+        var opened = 0
+        var switched = 0
+        val router = CommandRouter(actions, switchMode = { switched++; true }, onQuit = {}, onVizFullScreen = { opened++ })
+        assertEquals(": viz full", router.dispatch(":viz full").commandText)
+        assertEquals(": viz full", router.vizFullScreen().commandText)
+        assertEquals(2, opened)
+        assertEquals(0, switched)
+    }
+
+    @Test
     fun `lock and unlock drive the touch lock`() {
         val lock = TouchLock()
         val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onLock = { if (it) lock.lock() else lock.unlock() })

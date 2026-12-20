@@ -106,6 +106,9 @@ sealed interface Command {
     /** `:wallpaper pick` — chooses the picture behind `wallpaper = image` (docs/design.md §2). */
     data object PickWallpaper : Command
 
+    /** `:viz full` — the full-screen visualizer, over whichever mode is open (docs/design.md §5). */
+    data object VizFullScreen : Command
+
     /** `:lock` — the app stops answering to touch (docs/design.md §3.2). */
     data object Lock : Command
 
@@ -218,7 +221,12 @@ object CommandParser {
             "unlock" -> if (rest.isEmpty()) Command.Unlock else Command.BadArgument(INVALID_ARGUMENT, "unlock $rest")
             "kill" -> parseKill(rest)
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
-            "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
+            // `:viz full` is no style: it opens the full-screen visualizer.
+            "theme", "viz" -> when {
+                rest.isBlank() -> Command.OpenOptionPicker(word)
+                word == "viz" && rest == "full" -> Command.VizFullScreen
+                else -> Command.SetOption(word, rest)
+            }
             else -> null
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)

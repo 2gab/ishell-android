@@ -363,8 +363,9 @@ fun IshellApp(
         val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel, context) {
             CommandRouter(
                 actions = playerViewModel,
-                switchMode = modeViewModel::switchTo,
-                onQuit = modeViewModel::goHome,
+                // Going to a mode shows it: the full-screen visualizer would stay on top of it.
+                switchMode = { number -> modeViewModel.switchTo(number).also { if (it) vizFullscreen = false } },
+                onQuit = { vizFullscreen = false; modeViewModel.goHome() },
                 onRescan = libraryViewModel::rescanAll,
                 onAddFolderRequested = { addFolder.launch(null) },
                 onSources = { libraryViewModel.uiState.value.sourcesSummary },
@@ -450,6 +451,7 @@ fun IshellApp(
                     }
                 },
                 onPickWallpaper = { pickWallpaper(ConfigOptions.wallpaper.key) },
+                onVizFullScreen = { vizFullscreen = true },
                 onHelp = { helpOpen = true },
                 onLock = { lock -> if (lock) app.touchLock.lock() else app.touchLock.unlock() },
             )
@@ -724,7 +726,7 @@ fun IshellApp(
                                     )
                                 },
                                 vizStyle = vizStyle,
-                                onZoomViz = { vizFullscreen = true },
+                                onZoomViz = { triadState.applyEcho(router.vizFullScreen()) },
                                 lyrics = lyricsState,
                                 lyricsStyle = config.lyricsStyle,
                                 onOpenLyrics = { triadState.applyEcho(router.switchToMode(ModeRegistry.LYRICS)) },

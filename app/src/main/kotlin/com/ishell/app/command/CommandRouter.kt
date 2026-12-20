@@ -135,6 +135,8 @@ class CommandRouter(
     private val onMessages: () -> Int = { 0 },
     /** `:wallpaper pick`: opens the photo picker. */
     private val onPickWallpaper: () -> Unit = {},
+    /** `:viz full`, and the home's `⤢`: shows the visualizer in full screen, without leaving the mode. */
+    private val onVizFullScreen: () -> Unit = {},
     /** `:help`: shows [HelpText]. */
     private val onHelp: () -> Unit = {},
     /** `:lock`/`:unlock` (docs/design.md §3.2). */
@@ -181,6 +183,7 @@ class CommandRouter(
     fun cycleRepeat(): Echo = dispatch("repeat")
     fun toggleShuffle(): Echo = dispatch("shuffle")
     fun setVizStyle(style: VizStyle): Echo = setOption("viz", style.token)
+    fun vizFullScreen(): Echo = dispatch("viz full")
     fun rescan(): Echo = dispatch("rescan")
     fun addFolder(): Echo = dispatch("add-folder")
     fun sources(): Echo = dispatch("sources")
@@ -386,6 +389,7 @@ class CommandRouter(
             else -> Echo(": messages", "$count arquivos não lidos")
         }
         Command.PickWallpaper -> { onPickWallpaper(); Echo(": wallpaper pick", "escolha uma imagem") }
+        Command.VizFullScreen -> { onVizFullScreen(); Echo(": viz full", "visualizador em tela cheia") }
         Command.Lock -> { onLock(true); Echo(": lock", "tela travada") }
         Command.Unlock -> { onLock(false); Echo(": unlock", "tela destravada") }
         Command.Help -> { onHelp(); Echo(": help", "lista de comandos") }
