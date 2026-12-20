@@ -173,6 +173,15 @@ class CommandParserTest {
     }
 
     @Test
+    fun `checkout is the same command as co`() {
+        for (argument in listOf(" mare-cheia", "! mare-cheia", " a1f3c")) {
+            assertEquals(CommandParser.parse(":co$argument"), CommandParser.parse(":checkout$argument"))
+        }
+        assertEquals(ParseResult.Ok(Command.Checkout("mare-cheia", force = true)), CommandParser.parse(":checkout! mare-cheia"))
+        assertTrue(CommandParser.parse(":checkout") is ParseResult.Unknown)
+    }
+
+    @Test
     fun `rm and log parse with no arguments`() {
         assertEquals(ParseResult.Ok(Command.RemoveSelected), CommandParser.parse(":rm"))
         assertEquals(ParseResult.Ok(Command.Log), CommandParser.parse(":log"))
