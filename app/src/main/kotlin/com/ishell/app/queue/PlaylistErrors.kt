@@ -11,14 +11,24 @@ import com.ishell.coreffi.IshellCore
  * [IshellCore.PlaylistError.DetachedWorktree]'s text: `:w` with a detached
  * ("solta") worktree gets the specific E32-like message the spec calls for;
  * every other caller (e.g. a checkout that can't normally hit this case) gets
- * a plain one.
+ * a plain one. `detachedEdited` is the same for
+ * [IshellCore.PlaylistError.DirtyWorktree]: a loose queue edited by hand can't
+ * be written with `:w`, so its `E37` says what saves it.
  */
-fun IshellCore.PlaylistError.toEcho(isWriteCommand: Boolean = false): Echo = when (this) {
-    is IshellCore.PlaylistError.DirtyWorktree -> Echo(
-        commandText = "E37: No write since last change (add ! to override)",
-        announcement = "fila com alterações não salvas",
-        isError = true,
-    )
+fun IshellCore.PlaylistError.toEcho(isWriteCommand: Boolean = false, detachedEdited: Boolean = false): Echo = when (this) {
+    is IshellCore.PlaylistError.DirtyWorktree -> if (detachedEdited) {
+        Echo(
+            commandText = "E37: fila não salva — :branch <nome> salva, ! descarta",
+            announcement = "fila editada e não salva, use branch para salvar",
+            isError = true,
+        )
+    } else {
+        Echo(
+            commandText = "E37: No write since last change (add ! to override)",
+            announcement = "fila com alterações não salvas",
+            isError = true,
+        )
+    }
     is IshellCore.PlaylistError.DetachedWorktree -> if (isWriteCommand) {
         Echo(
             commandText = "E32: sem playlist ativa — use :branch <nome>",

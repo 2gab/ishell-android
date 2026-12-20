@@ -123,6 +123,7 @@ class QueueController(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     /** Where the autosave shows up as a job (mode 7): `wait` while the debounce runs, `run` while it commits. */
     private val jobs: JobRegistry = JobRegistry(),
+    private val detachedEdits: DetachedEdits = DetachedEdits.None,
 ) {
     private val mutex = Mutex()
     private var autosaveJob: Job? = null
@@ -161,11 +162,20 @@ class QueueController(
     private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
     val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
 
+    /**
+     * The queue is on no playlist and was edited by hand since it came to be:
+     * tracks added, removed or reordered. Playing from the library, skipping
+     * and [playAgain] are no edits. Replacing it would lose that work, so it
+     * asks first ([playFromLibrary]); `:branch <nome>` saves it.
+     */
+    private val _detachedEdited = MutableStateFlow(false)
+    val detachedEdited: StateFlow<Boolean> = _detachedEdited.asStateFlow()
+
     /** When the pending autosave fires, in [clock]'s time; `null` while none is waiting (the home's `autosave em Ns`). */
     private val _autosaveAtMs = MutableStateFlow<Long?>(null)
     val autosaveAtMs: StateFlow<Long?> = _autosaveAtMs.asStateFlow()
 
-    /** Set when a dirty [playFromLibrary] is blocked; a second call before this deadline forces through (docs/design.md §6.3 item 2). */
+    /** Set when a [playFromLibrary] is blocked; a second call before this deadline forces through (docs/design.md §6.3 item 2). */
     private var blockedReplaceDeadlineMs: Long? = null
 
     /**
@@ -177,6 +187,8 @@ class QueueController(
     suspend fun restore() = mutex.withLock {
         val worktree = store.worktree()
         rebuildMedia3(worktree)
+        _detachedEdited.value = detachedEdits.load()
+        if (worktree.checkedOut != null) setDetachedEdited(false)
         _worktreeState.value = worktree
         _ghostRemovals.value = emptyList()
         _readOnlyCommitLabel.value = null
@@ -188,9 +200,10 @@ class QueueController(
      * Replaces the queue with [tracks] starting at [startIndex] (docs/design.md
      * §6.4: tapping a track in library mode plays its album from there).
      * Detaches any checked-out playlist first, so it stays at its last commit,
-     * never silently dirtied by an unrelated "play this instead" tap. If the worktree is dirty, refuses
-     * with an `E37` echo unless [force] is set or this is a second call
-     * within [FORCE_WINDOW_MS] of a blocked one.
+     * never silently dirtied by an unrelated "play this instead" tap. If that
+     * would lose work (a playlist's uncommitted changes, or a loose queue
+     * [detachedEdited] by hand), refuses with an `E37` echo unless [force] is
+     * set or this is a second call within [FORCE_WINDOW_MS] of a blocked one.
      */
     suspend fun playFromLibrary(tracks: List<IshellCore.TrackRow>, startIndex: Int, force: Boolean = false) = mutex.withLock {
         if (tracks.isEmpty()) return@withLock
@@ -202,15 +215,18 @@ class QueueController(
             if (autosaveEnabled()) autosaveCommitIfDirty()
             val current = store.worktree()
             val bypassGuard = force || withinForceWindow()
-            if (current.dirty && !bypassGuard) {
+            // A loose queue is dirty to the core as soon as it's played: what counts is whether it was edited.
+            val losesWork = if (current.checkedOut != null) current.dirty else _detachedEdited.value
+            if (losesWork && !bypassGuard) {
                 blockedReplaceDeadlineMs = clock() + FORCE_WINDOW_MS
-                _playbackEcho.emit(IshellCore.PlaylistError.DirtyWorktree.toEcho())
+                _playbackEcho.emit(IshellCore.PlaylistError.DirtyWorktree.toEcho(detachedEdited = _detachedEdited.value))
                 return@withLock
             }
             blockedReplaceDeadlineMs = null
 
             if (current.checkedOut != null) {
                 store.detach()
+                setDetachedEdited(current.dirty)
                 // Nothing was thrown away yet: if the replace below fails, this queue goes on, loose.
                 _worktreeState.value = store.worktree()
             }
@@ -221,6 +237,7 @@ class QueueController(
             val targetItemId = updated.items.getOrNull(clampedIndex)?.itemId
             rebuildMedia3(updated, preserveCurrentItemId = targetItemId, pickedItemId = targetItemId)
             queuePlayer.play()
+            setDetachedEdited(false)
             _worktreeState.value = updated
             _ghostRemovals.value = emptyList()
             _readOnlyCommitLabel.value = null
@@ -253,6 +270,7 @@ class QueueController(
                 index = queuePlayer.mediaIds().size,
                 item = track.toQueueItem(newItem.itemId),
             )
+            noteEdit(before, after)
             _worktreeState.value = after
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": queue add ${track.title}", "${track.title} adicionado à fila"))
@@ -280,6 +298,7 @@ class QueueController(
             store.worktreeRemove(itemId)
             val after = store.worktree()
             mediaIndex?.let { queuePlayer.removeMediaItem(it) }
+            noteEdit(before, after)
             _worktreeState.value = after
             _ghostRemovals.value = _ghostRemovals.value + GhostItem(precedingItemId, removedItem)
             _readOnlyCommitLabel.value = null
@@ -300,6 +319,7 @@ class QueueController(
             val after = store.worktree()
             val toIndex = mediaIndexOf(after, itemId)
             if (fromIndex != null && toIndex != null) queuePlayer.moveMediaItem(fromIndex, toIndex)
+            noteEdit(before, after)
             _worktreeState.value = after
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": move", "item reordenado"))
@@ -377,6 +397,7 @@ class QueueController(
             val after = store.worktree()
             val toIndex = mediaIndexOf(after, itemId)
             if (fromIndex != null && toIndex != null) queuePlayer.moveMediaItem(fromIndex, toIndex)
+            noteEdit(before, after)
             _worktreeState.value = after
             _readOnlyCommitLabel.value = null
             val token = if (direction == MoveDirection.Up) "up" else "down"
@@ -419,6 +440,7 @@ class QueueController(
     suspend fun createBranch(name: String): Boolean = mutex.withLock {
         try {
             val row = store.createPlaylist(name, IshellCore.PlaylistSource.Worktree)
+            setDetachedEdited(false)
             _worktreeState.value = store.worktree()
             _ghostRemovals.value = emptyList()
             _readOnlyCommitLabel.value = null
@@ -488,6 +510,7 @@ class QueueController(
             // playlist before switching away, rather than requiring `force` to discard them.
             if (autosaveEnabled()) autosaveCommitIfDirty()
             store.checkout(id, force)
+            setDetachedEdited(false)
             val after = store.worktree()
             rebuildMedia3(after)
             _worktreeState.value = after
@@ -495,7 +518,7 @@ class QueueController(
             _readOnlyCommitLabel.value = null
             _playbackEcho.emit(Echo(": co $name", "playlist $name"))
         } catch (e: IshellCore.PlaylistError) {
-            _playbackEcho.emit(e.toEcho())
+            _playbackEcho.emit(e.toEcho(detachedEdited = _detachedEdited.value))
         }
     }
 
@@ -505,6 +528,7 @@ class QueueController(
             // Same autosave-before-switching rationale as checkoutPlaylist.
             if (autosaveEnabled()) autosaveCommitIfDirty()
             store.checkoutCommit(commitId)
+            setDetachedEdited(false)
             val after = store.worktree()
             rebuildMedia3(after)
             _worktreeState.value = after
@@ -512,7 +536,7 @@ class QueueController(
             _readOnlyCommitLabel.value = label
             _playbackEcho.emit(Echo(": co $label", "commit $label, somente leitura"))
         } catch (e: IshellCore.PlaylistError) {
-            _playbackEcho.emit(e.toEcho())
+            _playbackEcho.emit(e.toEcho(detachedEdited = _detachedEdited.value))
         }
     }
 
@@ -532,7 +556,10 @@ class QueueController(
     /** `:delete! <nome>` (confirmation already required by the caller/parser). */
     suspend fun deletePlaylist(id: String, name: String) = mutex.withLock {
         try {
+            val before = store.worktree()
             store.deletePlaylist(id)
+            // Its queue goes on, loose, with whatever wasn't committed.
+            if (before.checkedOut?.id == id) setDetachedEdited(before.dirty)
             _worktreeState.value = store.worktree()
             _playbackEcho.emit(Echo(": delete! $name", "playlist $name apagada"))
         } catch (e: IshellCore.PlaylistError) {
@@ -616,6 +643,17 @@ class QueueController(
         } finally {
             row.finish(stopped = !saved)
         }
+    }
+
+    /** An edit that left the same items in the same order (a move at the edge) is none. */
+    private suspend fun noteEdit(before: IshellCore.Worktree, after: IshellCore.Worktree) {
+        if (after.checkedOut == null && before.items.map { it.itemId } != after.items.map { it.itemId }) setDetachedEdited(true)
+    }
+
+    private suspend fun setDetachedEdited(edited: Boolean) {
+        if (_detachedEdited.value == edited) return
+        detachedEdits.save(edited)
+        _detachedEdited.value = edited
     }
 
     private fun withinForceWindow(): Boolean {

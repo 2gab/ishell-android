@@ -539,6 +539,15 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   nada é commitado sozinho, em nenhum desses momentos. `:w` (ou `:commit`)
   manual e o bloqueio `E37`/`E32` continuam existindo como modo
   opcional (`autosave = off` no modo `C`, seção 6.9).
+- **Fila solta** (sem playlist em checkout): tocar da library desvincula a
+  playlist, que fica no seu último commit. Mudanças feitas na fila solta nunca
+  voltam para ela; só `:branch <nome>` as salva, numa playlist nova. A fila
+  solta lembra, também entre aberturas do app, se foi **editada à mão**: faixa
+  adicionada, removida ou movida. Tocar da library, pular, mudar de faixa e
+  tocar de novo uma já ouvida (§6.1) não contam.
+  - **Sem edição**: tocar outra coisa da library troca a fila direto.
+  - **Editada**: `E37: fila não salva — :branch <nome> salva, ! descarta`.
+    Tocar de novo em até 5 s descarta.
 
 ### 6.4 `library`
 
