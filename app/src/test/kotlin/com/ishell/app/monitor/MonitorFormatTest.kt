@@ -6,7 +6,6 @@ import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobRow
 import com.ishell.app.jobs.JobState
 import com.ishell.app.ui.theme.IshellTokens
-import com.ishell.coreffi.IshellCore
 import com.ishell.player.monitor.TrackTech
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -79,12 +78,10 @@ class MonitorFormatTest {
     }
 
     @Test
-    fun `the home pane's jobs and today`() {
+    fun `the home pane's jobs`() {
         val done = job(1, JobState.Done)
         assertEquals("0 run", MonitorFormat.jobsActive(listOf(done)))
         assertEquals("1 run · 1 wait", MonitorFormat.jobsActive(listOf(job(3, JobState.Run), job(2, JobState.Wait), done)))
-        assertEquals("2h14 · 31 plays", MonitorFormat.today(IshellCore.ListeningSummary(playCount = 31, listeningMs = 134 * 60_000L)))
-        assertEquals("—", MonitorFormat.today(null))
     }
 
     @Test

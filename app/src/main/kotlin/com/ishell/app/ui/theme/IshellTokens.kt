@@ -129,12 +129,113 @@ data class IshellTokens(
             err = Color(0xFFF38BA8), // red
         )
 
+        /**
+         * Nord (nordtheme/nord, MIT, © Arctic Ice Studio & Sven Greb). Three colors are
+         * lightened until they read on `bg` (same hue): `faint` (nord3 `#4c566a` is 1.7:1),
+         * `err` (nord11 `#bf616a`, 3.1:1) and `warn` (nord12 `#d08770`, 4.4:1).
+         */
+        val Nord = IshellTokens(
+            bg = Color(0xFF2E3440), // nord0
+            panelOpaque = Color(0xFF3B4252), // nord1
+            panel = Color(0xFF3B4252).copy(alpha = 0.8f),
+            border = Color(0xFF4C566A), // nord3
+            surface = Color(0xFF434C5E), // nord2
+            fg = Color(0xFFECEFF4), // nord6
+            dim = Color(0xFFD8DEE9), // nord4
+            faint = Color(0xFF6F7D98), // nord3, lightened
+            accent = Color(0xFF88C0D0), // nord8
+            accent2 = Color(0xFF8FBCBB), // nord7
+            deep = Color(0xFF5E81AC), // nord10
+            deepDark = Color(0xFF4B6080), // between nord3 and nord10
+            selection = Color(0xFFEBCB8B), // nord13
+            selectionText = Color(0xFF2E3440), // nord0
+            warn = Color(0xFFD18A73), // nord12, lightened
+            ok = Color(0xFFA3BE8C), // nord14
+            err = Color(0xFFCF888F), // nord11, lightened
+        )
+
+        /** Dracula (dracula/dracula-theme, MIT, © Zeno Rocha / Dracula Theme). `dim` is in between the palette's `comment` and `foreground`. */
+        val Dracula = IshellTokens(
+            bg = Color(0xFF282A36), // background
+            panelOpaque = Color(0xFF21222C),
+            panel = Color(0xFF21222C).copy(alpha = 0.8f),
+            border = Color(0xFF44475A), // current line
+            surface = Color(0xFF343746),
+            fg = Color(0xFFF8F8F2), // foreground
+            dim = Color(0xFFA4AAC6),
+            faint = Color(0xFF6272A4), // comment
+            accent = Color(0xFFBD93F9), // purple
+            accent2 = Color(0xFF8BE9FD), // cyan
+            deep = Color(0xFF6272A4), // comment
+            deepDark = Color(0xFF44475A), // current line
+            selection = Color(0xFFF1FA8C), // yellow
+            selectionText = Color(0xFF282A36), // background
+            warn = Color(0xFFFFB86C), // orange
+            ok = Color(0xFF50FA7B), // green
+            err = Color(0xFFFF5555), // red
+        )
+
+        /**
+         * Green phosphor, inspired by iruzo/matrix-nvim (MIT, © iruzo): `accent`, `deep` and
+         * `deepDark` are its own greens, the rest is ishell's. `warn` and `err` stay orange
+         * and red, so they never read as one more green.
+         */
+        val Matrix = IshellTokens(
+            bg = Color(0xFF020702),
+            panelOpaque = Color(0xFF061206),
+            panel = Color(0xFF061206).copy(alpha = 0.8f),
+            border = Color(0xFF0F2A12),
+            surface = Color(0xFF0A1D0C),
+            fg = Color(0xFFB6F5C0),
+            dim = Color(0xFF5FBF6F),
+            faint = Color(0xFF2F6B38),
+            accent = Color(0xFF00FF41), // matrix-nvim
+            accent2 = Color(0xFF22B14C),
+            deep = Color(0xFF008F11), // matrix-nvim
+            deepDark = Color(0xFF003B00), // matrix-nvim
+            selection = Color(0xFFB6F5C0),
+            selectionText = Color(0xFF020702),
+            warn = Color(0xFFFF9F1C),
+            ok = Color(0xFF00FF41), // matrix-nvim
+            err = Color(0xFFFF3B3B),
+        )
+
+        /**
+         * Discovery, the `veridis-quo` palette of 2gab-themes (2gab, GPL-3.0-or-later).
+         * Two colors are lightened until they read on `bg` (same hue): `faint`
+         * (`#675848`, 2.8:1) and `err` (`#C4405A`, 3.9:1). `deep` and `deepDark` are
+         * darker steps of `accent`.
+         */
+        val Discovery = IshellTokens(
+            bg = Color(0xFF0F0C11),
+            panelOpaque = Color(0xFF1C1620),
+            panel = Color(0xFF1C1620).copy(alpha = 0.8f),
+            border = Color(0xFF2C2534),
+            surface = Color(0xFF17121B),
+            fg = Color(0xFFD9CBBB),
+            dim = Color(0xFFA3907C),
+            faint = Color(0xFF6B5C4B), // lightened
+            accent = Color(0xFFC99A2E),
+            accent2 = Color(0xFF8CA3C7),
+            deep = Color(0xFF8A6B24),
+            deepDark = Color(0xFF4A3A1A),
+            selection = Color(0xFF3D3454),
+            selectionText = Color(0xFFD9CBBB),
+            warn = Color(0xFFE2591A),
+            ok = Color(0xFF9FBE84),
+            err = Color(0xFFC95269), // lightened
+        )
+
         /** The tokens of [theme] (mode `C`'s `theme`), at the spec's default 80% pane opacity. */
         fun forTheme(theme: IshellConfig.Theme): IshellTokens = when (theme) {
             IshellConfig.Theme.Ishell -> Ishell
             IshellConfig.Theme.TokyoNight -> TokyoNight
             IshellConfig.Theme.Gruvbox -> Gruvbox
             IshellConfig.Theme.Catppuccin -> Catppuccin
+            IshellConfig.Theme.Nord -> Nord
+            IshellConfig.Theme.Dracula -> Dracula
+            IshellConfig.Theme.Matrix -> Matrix
+            IshellConfig.Theme.Discovery -> Discovery
         }
     }
 }

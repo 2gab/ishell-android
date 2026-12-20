@@ -2,7 +2,6 @@
 
 package com.ishell.app.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -35,14 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.ishell.app.R
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.modes.ModeRegistry
@@ -235,7 +231,6 @@ private fun StatusLine(
             ModeRegistry.statusLine.forEachIndexed { index, mode ->
                 if (index > 0) Spacer(Modifier.width(6.dp))
                 ModePill(
-                    number = mode.number,
                     token = mode.token,
                     label = mode.label,
                     isCurrent = mode.number == currentMode,
@@ -287,7 +282,7 @@ private fun StatusLine(
 }
 
 @Composable
-private fun ModePill(number: Int, token: String, label: String, isCurrent: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
+private fun ModePill(token: String, label: String, isCurrent: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val text = if (isCurrent) "${token.uppercase()} ${label.uppercase()}" else token
@@ -308,19 +303,6 @@ private fun ModePill(number: Int, token: String, label: String, isCurrent: Boole
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // docs/design.md §9: the brand mark glyph only ever appears inside the
-        // highlighted pill of mode 1, and only while it's the current mode.
-        if (isCurrent && number == 1) {
-            // Tinted to the pill's own text color (foreground, §9) via SrcIn —
-            // the source PNG has real gradient colors, but SrcIn replaces every
-            // opaque pixel with the tint regardless, using only its alpha shape.
-            Image(
-                painter = painterResource(R.drawable.ic_ishell_mark),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(foreground),
-                modifier = Modifier.padding(end = 4.dp).heightIn(max = (density.bodyTextSp + 2).dp),
-            )
-        }
         BasicText(
             text = text,
             style = TextStyle(color = foreground, fontFamily = IshellFontFamily, fontSize = density.textSp()),

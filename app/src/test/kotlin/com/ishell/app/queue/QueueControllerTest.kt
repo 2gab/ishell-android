@@ -45,7 +45,8 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
         calls += "worktreeInsert"
         val start = worktreeValue.items.size
         val newItems = recordingIds.mapIndexed { i, id -> fakeItem(id, start + i) }
-        worktreeValue = worktreeValue.copy(items = worktreeValue.items + newItems, dirty = true)
+        val at = worktreeValue.items.indexOfFirst { it.itemId == afterItemId } + 1
+        worktreeValue = worktreeValue.copy(items = worktreeValue.items.take(at) + newItems + worktreeValue.items.drop(at), dirty = true)
     }
 
     override suspend fun worktreeRemove(itemId: String) {
@@ -437,6 +438,58 @@ class QueueControllerTest {
     }
 
     @Test
+    fun `the deadline the home counts down to follows the timer`() = runTest {
+        val controller = QueueController(checkedOutDirty(), ::fakeTrack, FakePlayer(), scope = this, clock = { testScheduler.currentTime })
+        assertEquals(null, controller.autosaveAtMs.value)
+        controller.queueAdd(fakeTrack("a"))
+        assertEquals(30_000L, controller.autosaveAtMs.value)
+        advanceTimeBy(10_000)
+        controller.queueAdd(fakeTrack("b"))
+        assertEquals("another edit restarts it", 40_000L, controller.autosaveAtMs.value)
+        advanceUntilIdle()
+        assertEquals("nothing waits after the commit", null, controller.autosaveAtMs.value)
+
+        controller.queueAdd(fakeTrack("c"))
+        controller.commit(null)
+        assertEquals("`:w` took its place", null, controller.autosaveAtMs.value)
+    }
+
+    @Test
+    fun `changes left uncommitted by the last process get a timer of their own`() = runTest {
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this, clock = { testScheduler.currentTime })
+        controller.restore()
+        assertEquals(30_000L, controller.autosaveAtMs.value)
+        advanceUntilIdle()
+        assertEquals(1, store.calls.count { it == "commit" })
+    }
+
+    @Test
+    fun `switching autosave off drops the timer, on starts one`() = runTest {
+        var enabled = true
+        val store = checkedOutDirty()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this, clock = { testScheduler.currentTime }, autosaveEnabled = { enabled })
+        controller.queueAdd(fakeTrack("a"))
+        enabled = false
+        controller.onAutosaveToggled()
+        assertEquals(null, controller.autosaveAtMs.value)
+        advanceUntilIdle()
+        assertEquals(0, store.calls.count { it == "commit" })
+
+        enabled = true
+        controller.onAutosaveToggled()
+        advanceUntilIdle()
+        assertEquals(1, store.calls.count { it == "commit" })
+    }
+
+    @Test
+    fun `with autosave off, leaving mode 3 or the app commits nothing`() = runTest {
+        val store = checkedOutDirty()
+        QueueController(store, ::fakeTrack, FakePlayer(), scope = this, autosaveEnabled = { false }).autosaveNow()
+        assertFalse(store.calls.contains("commit"))
+    }
+
+    @Test
     fun `a net-zero burst reports NoChanges instead of leaving a bogus commit`() = runTest {
         val store = checkedOutDirty().apply { throwOnCommit = IshellCore.PlaylistError.NoChanges }
         val controller = QueueController(store, ::fakeTrack, FakePlayer(), scope = this)
@@ -566,6 +619,49 @@ class QueueControllerTest {
         val echo = controller.playbackEcho.replayCache.last()
         assertEquals(": play", echo.commandText)
         assertTrue(echo.isError)
+    }
+
+    private fun queued(vararg recordingIds: String, current: Int): Pair<FakeStore, FakePlayer> {
+        val items = recordingIds.mapIndexed { i, id -> fakeItem(id, i) }
+        val store = FakeStore().apply { worktreeValue = worktreeValue.copy(items = items) }
+        val player = FakePlayer().apply {
+            this.items += items.map { QueueMediaItem(it.itemId, "content://${it.recordingId}", it.title, null, null, null, null, null) }
+            this.current = items[current].itemId
+        }
+        return store to player
+    }
+
+    @Test
+    fun `playAgain jumps to the closest entry of a track still in the queue`() = runBlocking {
+        val (store, player) = queued("a", "b", "c", "a", current = 2)
+        val controller = QueueController(store, ::fakeTrack, player)
+        controller.playAgain("a")
+        assertEquals("item-a-3", player.current)
+        assertTrue(player.playCalled)
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertEquals(": play title-a", controller.playbackEcho.replayCache.last().commandText)
+    }
+
+    @Test
+    fun `playAgain puts a track that left the queue after the current one, keeping the rest`() = runBlocking {
+        val (store, player) = queued("a", "b", "c", current = 1)
+        val controller = QueueController(store, ::fakeTrack, player)
+        controller.playAgain("old")
+        assertEquals(listOf("a", "b", "old", "c"), store.worktreeValue.items.map { it.recordingId })
+        assertEquals(store.worktreeValue.items.map { it.itemId }, player.items.map { it.itemId })
+        assertEquals("item-old-3", player.current)
+        assertTrue(player.playCalled)
+        assertEquals(": play title-old", controller.playbackEcho.replayCache.last().commandText)
+    }
+
+    @Test
+    fun `playAgain of a track gone from the library is an error and changes nothing`() = runBlocking {
+        val (store, player) = queued("a", current = 0)
+        val controller = QueueController(store, { null }, player)
+        controller.playAgain("gone")
+        assertFalse(player.playCalled)
+        assertFalse(store.calls.contains("worktreeInsert"))
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
     }
 
     @Test

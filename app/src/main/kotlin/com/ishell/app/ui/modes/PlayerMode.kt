@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -45,6 +44,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import com.ishell.app.PlayerUiState
@@ -63,6 +65,7 @@ import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Below this drag distance, a cover gesture hasn't committed to an axis yet (docs/design.md §6.2). */
 private val AXIS_LOCK_THRESHOLD = 12.dp
@@ -81,17 +84,16 @@ private val VOLUME_DRAG_PX_PER_INDEX = 24.dp
 /** One tap of the volume [Stepper] (docs/design.md §6.2 4d-fix) — one real `STREAM_MUSIC` step, clamped to the device's own range. */
 internal fun steppedVolumeIndex(currentIndex: Int, maxIndex: Int, delta: Int): Int = (currentIndex + delta).coerceIn(0, maxIndex)
 
-/** `cava`'s floor in portrait (review item #3 — the old fixed 96dp read as a thin strip, not a usable visualizer). */
-private val CAVA_MIN_HEIGHT_PORTRAIT = 120.dp
-
 /**
  * Portrait: how the height left over after track/next·mode/transport is split
  * between the cover pane and `cava` (cover : cava). Both flex, so `cava` keeps
  * a real share (C2 item 4: it used to get only what a fixed-size cover left,
  * often a ~30dp strip) and the cover still dominates as in `02-player.png`.
  */
-private const val COVER_WEIGHT_PORTRAIT = 1.6f
-private const val CAVA_WEIGHT_PORTRAIT = 1f
+private const val COVER_SHARE = 0.615f
+
+/** The cover's side on the board, as a share of the width: it stops growing there. */
+private const val COVER_MAX_WIDTH_SHARE = 0.68f
 
 /**
  * `cava`'s floor in landscape — lower than portrait's because the side-by-side layout gives
@@ -200,7 +202,7 @@ fun PlayerMode(
             }
         } else {
             // One column, cover included (C2 item 4): the cover pane and `cava` split whatever
-            // the fixed-height panes leave (COVER_WEIGHT_PORTRAIT : CAVA_WEIGHT_PORTRAIT), and
+            // the fixed-height panes leave ([PortraitStack]), and
             // the cover is the largest square that fits its share.
             PlayerDetails(
                 cover = {
@@ -210,8 +212,7 @@ fun PlayerMode(
                         onNext = onNext,
                         onVolumeChange = onVolumeChange,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(COVER_WEIGHT_PORTRAIT)
+                            .fillMaxSize()
                             // The 16dp gap the cover always had below it (the other panes are 8dp apart).
                             .padding(bottom = density.space(8.dp)),
                         coverModifier = Modifier.aspectRatio(1f),
@@ -395,8 +396,8 @@ private fun PlayerDetails(
     vizStyle: VizStyle,
     isWide: Boolean,
     modifier: Modifier = Modifier,
-    /** Portrait puts the cover pane at the top of this same column, so it and `cava` share the leftover height by weight. */
-    cover: (@Composable ColumnScope.() -> Unit)? = null,
+    /** Portrait puts the cover pane at the top of this same column ([PortraitStack]). */
+    cover: (@Composable () -> Unit)? = null,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
@@ -407,12 +408,7 @@ private fun PlayerDetails(
     // pane's content silently scrolling past its own bounds or getting clipped.
     // Same 8dp in both orientations (4d-fix item 4): portrait's old 16dp was slack `cava`
     // could no longer afford once the volume `Stepper` made "mode" a real two-row pane.
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(density.space(8.dp)),
-    ) {
-        cover?.invoke(this)
-
+    val panes: @Composable (cavaModifier: Modifier) -> Unit = { cavaModifier ->
         Pane(
             label = "track",
             modifier = Modifier.fillMaxWidth(),
@@ -447,16 +443,9 @@ private fun PlayerDetails(
 
         Pane(
             label = "cava",
-            // Flexes to whatever's left in the column (see the Column's own KDoc above),
-            // same in both orientations, with a floor so it never reads as a thin strip
-            // (review item #3 — the old fixed 96dp did, in portrait). That floor only
-            // actually holds if "mode" below stays compact (4d-fix item 4): a weighted
-            // sibling can't claim more than the column's true leftover space, however
-            // high its own heightIn floor asks for — the fix is keeping the *other*,
-            // unweighted panes (this row included) small enough that there's always
-            // >=120dp/96dp left over, not a modifier trick on this Pane itself.
-            modifier = Modifier.fillMaxWidth().weight(if (isWide) 1f else CAVA_WEIGHT_PORTRAIT)
-                .heightIn(min = if (isWide) CAVA_MIN_HEIGHT_LANDSCAPE else CAVA_MIN_HEIGHT_PORTRAIT),
+            // Whatever the fixed-height panes (and, in portrait, the cover) leave: see the
+            // callers below. "mode" staying one compact row is what keeps that a usable height.
+            modifier = cavaModifier,
             contentDescription = "cava, visualizador de áudio",
             onZoom = onZoomViz,
         ) {
@@ -530,6 +519,45 @@ private fun PlayerDetails(
 
         if (!isWide) {
             TransportPane(uiState, onPrevious, onTogglePlayPause, onNext, Modifier.fillMaxWidth())
+        }
+    }
+    val gap = density.space(8.dp)
+    if (cover == null) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+            panes(Modifier.fillMaxWidth().weight(1f).heightIn(min = CAVA_MIN_HEIGHT_LANDSCAPE))
+        }
+    } else {
+        PortraitStack(gap, modifier) {
+            cover()
+            panes(Modifier.fillMaxSize())
+        }
+    }
+}
+
+/**
+ * Portrait's column: cover, track, `cava`, next·mode, transport. The first
+ * and the third split what the others leave, [COVER_SHARE] for the cover —
+ * but never more than its board size, so on a tall screen all of the rest is
+ * `cava`'s instead of an empty band around the cover.
+ */
+@Composable
+private fun PortraitStack(gap: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    val coverChrome = paneVerticalChrome() + IshellTheme.density.space(8.dp)
+    Layout(content, modifier) { measurables, constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val fixed = measurables.mapIndexed { index, child -> if (index == 0 || index == 2) null else child.measure(loose) }
+        val left = (constraints.maxHeight - gap.roundToPx() * (measurables.size - 1) - fixed.sumOf { it?.height ?: 0 }).coerceAtLeast(0)
+        val coverMost = (constraints.maxWidth * COVER_MAX_WIDTH_SHARE).roundToInt() + coverChrome.roundToPx()
+        val coverHeight = (left * COVER_SHARE).roundToInt().coerceAtMost(coverMost)
+        val placeables = fixed.mapIndexed { index, child ->
+            child ?: measurables[index].measure(Constraints.fixed(constraints.maxWidth, if (index == 0) coverHeight else left - coverHeight))
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            var y = 0
+            placeables.forEach {
+                it.place(0, y)
+                y += it.height + gap.roundToPx()
+            }
         }
     }
 }

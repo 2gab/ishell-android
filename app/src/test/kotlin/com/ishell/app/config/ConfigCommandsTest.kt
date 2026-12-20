@@ -83,7 +83,7 @@ class ConfigCommandsTest {
             "autosave" to "maybe",
             "autosave_interval" to "130",
             "autosave_interval" to "15",
-            "theme" to "dracula",
+            "theme" to "solarized",
             "viz" to "sparkles",
         ).forEach { (key, value) ->
             val echo = commands.set(key, value)
@@ -138,7 +138,7 @@ class ConfigCommandsTest {
     fun `invalid theme or viz keeps the current value`() {
         commands.set("theme", "gruvbox")
         commands.set("viz", "wave")
-        listOf("theme" to "dracula", "theme" to "", "theme" to "gruvbox-light", "viz" to "spectrum", "viz" to "none").forEach { (key, value) ->
+        listOf("theme" to "solarized", "theme" to "", "theme" to "gruvbox-light", "viz" to "spectrum", "viz" to "none").forEach { (key, value) ->
             val echo = commands.set(key, value)
             assertTrue("$key=$value", echo.isError)
             assertEquals("E474: Invalid argument: $key=$value", echo.commandText)

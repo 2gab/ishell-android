@@ -161,6 +161,10 @@ class QueueController(
     private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
     val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
 
+    /** When the pending autosave fires, in [clock]'s time; `null` while none is waiting (the home's `autosave em Ns`). */
+    private val _autosaveAtMs = MutableStateFlow<Long?>(null)
+    val autosaveAtMs: StateFlow<Long?> = _autosaveAtMs.asStateFlow()
+
     /** Set when a dirty [playFromLibrary] is blocked; a second call before this deadline forces through (docs/design.md §6.3 item 2). */
     private var blockedReplaceDeadlineMs: Long? = null
 
@@ -176,6 +180,8 @@ class QueueController(
         _worktreeState.value = worktree
         _ghostRemovals.value = emptyList()
         _readOnlyCommitLabel.value = null
+        // Changes the last process left uncommitted: its timer died with it.
+        scheduleAutosave(worktree)
     }
 
     /**
@@ -242,18 +248,7 @@ class QueueController(
             val newItem = after.items.last()
             queuePlayer.addMediaItem(
                 index = queuePlayer.mediaIds().size,
-                item = QueueMediaItem(
-                    itemId = newItem.itemId,
-                    uri = track.uri,
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album,
-                    trackNo = track.trackNo,
-                    discNo = track.discNo,
-                    year = track.year,
-                    recordingId = track.id,
-                    durationMs = track.durationMs,
-                ),
+                item = track.toQueueItem(newItem.itemId),
             )
             _worktreeState.value = after
             _readOnlyCommitLabel.value = null
@@ -326,6 +321,45 @@ class QueueController(
         _playbackEcho.emit(Echo(": play ${item.title}", "tocando ${item.title}"))
     }
 
+    /**
+     * A tap on an already played track in the home's `queue` (docs/design.md
+     * §6.1). Still in the queue, playback jumps to its entry closest to the
+     * current one; otherwise it's inserted right after the current track and
+     * played from there, so the rest of the queue stays as it is.
+     */
+    suspend fun playAgain(recordingId: String) = mutex.withLock {
+        try {
+            val before = store.worktree()
+            val playable = before.items.filter { it.available }
+            val currentIndex = playable.indexOfFirst { it.itemId == queuePlayer.currentMediaId() }
+            val queued = playable.indices.filter { playable[it].recordingId == recordingId }.minByOrNull { kotlin.math.abs(it - currentIndex) }
+            if (queued != null) {
+                queuePlayer.seekToIndex(queued)
+                queuePlayer.play()
+                _playbackEcho.emit(Echo(": play ${playable[queued].title}", "tocando ${playable[queued].title}"))
+                return@withLock
+            }
+            val track = resolveTrack(recordingId) ?: throw IshellCore.PlaylistError.UnknownRecording
+            val anchor = playable.getOrNull(currentIndex) ?: before.items.lastOrNull()
+            store.worktreeInsert(afterItemId = anchor?.itemId, recordingIds = listOf(recordingId))
+            val after = store.worktree()
+            val known = before.items.mapTo(HashSet()) { it.itemId }
+            val inserted = after.items.first { it.itemId !in known }
+            val mediaIndex = mediaIndexOf(after, inserted.itemId) ?: throw IshellCore.PlaylistError.UnknownRecording
+            queuePlayer.addMediaItem(mediaIndex, track.toQueueItem(inserted.itemId))
+            _worktreeState.value = after
+            _readOnlyCommitLabel.value = null
+            verifyConsistency(after)
+            queuePlayer.seekToIndex(mediaIndex)
+            queuePlayer.prepare()
+            queuePlayer.play()
+            _playbackEcho.emit(Echo(": play ${track.title}", "tocando ${track.title}"))
+            scheduleAutosave(after)
+        } catch (e: IshellCore.PlaylistError) {
+            _playbackEcho.emit(e.toEcho())
+        }
+    }
+
     /** The action row's `↑`/`↓ mover` (docs/design.md §5.1): shifts [itemId] one slot via [afterItemIdForMove], same underlying op as [moveItem]'s drag gesture. */
     suspend fun moveSelected(itemId: String, direction: MoveDirection) = mutex.withLock {
         try {
@@ -371,9 +405,12 @@ class QueueController(
      * triggers: leaving mode 3, the app going to background, and (via
      * [checkoutPlaylist]/[checkoutCommitRef] calling [autosaveCommitIfDirty]
      * directly) switching playlists. A thin public wrapper so UI call sites
-     * don't need their own mutex handling.
+     * don't need their own mutex handling. Nothing happens with autosave off.
      */
-    suspend fun autosaveNow() = mutex.withLock { autosaveCommitIfDirty() }
+    suspend fun autosaveNow() = mutex.withLock { if (autosaveEnabled()) autosaveCommitIfDirty() }
+
+    /** `autosave` was switched in mode `C`: off drops the pending timer, on starts one for what's already uncommitted. */
+    suspend fun onAutosaveToggled() = mutex.withLock { scheduleAutosave(store.worktree()) }
 
     /** `:branch <nome>` — snapshots the worktree into a new playlist and checks it out (core does the checkout itself). Returns whether it succeeded, so the new-playlist picker (docs/design.md §6.3) knows whether to close itself or keep showing a [IshellCore.PlaylistError.DuplicateName] echo. */
     suspend fun createBranch(name: String): Boolean = mutex.withLock {
@@ -509,8 +546,7 @@ class QueueController(
      * nothing dirty to group.
      */
     private fun scheduleAutosave(worktree: IshellCore.Worktree) {
-        autosaveJob?.cancel()
-        autosaveJob = null
+        cancelAutosaveTimer()
         if (!autosaveEnabled() || worktree.checkedOut == null || !worktree.dirty) {
             takeAutosaveRow()?.drop()
             return
@@ -518,6 +554,7 @@ class QueueController(
         val delayMs = autosaveDelayMs()
         // A burst of edits is one waiting job, however often the timer restarts.
         val row = autosaveRow ?: jobs.start(JobKind.PlaylistAutosave, JobState.Wait).also { autosaveRow = it }
+        _autosaveAtMs.value = clock() + delayMs
         autosaveJob = scope.launch {
             delay(delayMs)
             // Clear the reference to *this* job before calling autosaveCommitIfDirty -- its
@@ -536,6 +573,7 @@ class QueueController(
     private fun cancelAutosaveTimer() {
         autosaveJob?.cancel()
         autosaveJob = null
+        _autosaveAtMs.value = null
     }
 
     /**
@@ -603,6 +641,19 @@ class QueueController(
         val headCommitId = store.log(checkedOut.id).first().id
         store.checkoutCommit(headCommitId)
     }
+
+    private fun IshellCore.TrackRow.toQueueItem(itemId: String) = QueueMediaItem(
+        itemId = itemId,
+        uri = uri,
+        title = title,
+        artist = artist,
+        album = album,
+        trackNo = trackNo,
+        discNo = discNo,
+        year = year,
+        recordingId = id,
+        durationMs = durationMs,
+    )
 
     /** Position (ignoring unavailable items, which Media3 never holds) of [itemId] in [worktree], or `null` if absent/unavailable. */
     private fun mediaIndexOf(worktree: IshellCore.Worktree, itemId: String): Int? {

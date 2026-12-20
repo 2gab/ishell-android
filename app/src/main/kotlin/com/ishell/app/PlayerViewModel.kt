@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
@@ -65,6 +66,8 @@ data class PlayerUiState(
     val queueSize: Int = 0,
     val currentIndex: Int = 0,
     val queueTitles: List<String> = emptyList(),
+    /** Same order as [queueTitles]: the `item_id` each is played by. */
+    val queueItemIds: List<String> = emptyList(),
     /** Same order as [queueTitles], from the library; `null` where it has no duration. */
     val queueDurationsMs: List<Long?> = emptyList(),
     /** Rounded to the nearest percent from [volumeIndex]/[volumeMaxIndex] (docs/design.md §6.2 4d-fix) — display only; the `Stepper`/cover-drag gesture step [volumeIndex] directly, one `STREAM_MUSIC` step at a time, not this. */
@@ -117,6 +120,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private val _readOnlyCommitLabel = MutableStateFlow<String?>(null)
     val readOnlyCommitLabel: StateFlow<String?> = _readOnlyCommitLabel.asStateFlow()
+
+    private val _autosaveAtMs = MutableStateFlow<Long?>(null)
+    val autosaveAtMs: StateFlow<Long?> = _autosaveAtMs.asStateFlow()
 
     private val _playbackEcho = MutableSharedFlow<Echo>(extraBufferCapacity = 8)
     val playbackEcho: SharedFlow<Echo> = _playbackEcho
@@ -220,6 +226,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             queueSize = availableTitles.size,
             currentIndex = player.currentMediaItemIndex,
             queueTitles = availableTitles,
+            queueItemIds = available.map { it.itemId },
             queueDurationsMs = available.map { it.durationMs },
             nextTitle = nextTitleFor(player, availableTitles),
         )
@@ -282,6 +289,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             launch { queue.playbackEcho.collect { echo -> _playbackEcho.emit(echo) } }
             launch { queue.ghostRemovals.collect { ghosts -> _ghostRemovals.value = ghosts } }
             launch { queue.readOnlyCommitLabel.collect { label -> _readOnlyCommitLabel.value = label } }
+            launch { queue.autosaveAtMs.collect { at -> _autosaveAtMs.value = at } }
+            launch { app.configStore.config.map { it.autosave }.distinctUntilChanged().drop(1).collect { queue.onAutosaveToggled() } }
             // Restores the Media3 queue from the worktree at startup -- position/index
             // intentionally restart from zero (not preserved across process death), a
             // one-time startup simplification documented on QueueController.restore.
@@ -333,6 +342,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     /** The action row's `▶ tocar` (docs/design.md §5.1) — jumps playback to the selected queue item. */
     fun playSelectedQueueItem(itemId: String) {
         viewModelScope.launch { queueController?.playSelected(itemId) }
+    }
+
+    /** A played track of the home's `queue` (docs/design.md §6.1). */
+    fun playAgain(recordingId: String) {
+        viewModelScope.launch { queueController?.playAgain(recordingId) }
     }
 
     /** The action row's `↑`/`↓ mover` (docs/design.md §5.1). */
