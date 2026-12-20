@@ -97,6 +97,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun checkout(playlistId: String, force: Boolean) {
         calls += "checkout($playlistId,force=$force)"
+        if (worktreeValue.dirty && !force) throw IshellCore.PlaylistError.DirtyWorktree
         worktreeValue = worktreeValue.copy(dirty = false)
     }
 
@@ -312,6 +313,34 @@ class QueueControllerTest {
         now = 60_000L
         playOther(force = true)
         assertEquals(listOf("other"), queued())
+    }
+
+    @Test
+    fun `checking out a playlist over a loose queue asks only if it was edited`() = runBlocking {
+        val store = FakeStore()
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
+        suspend fun checkout(force: Boolean = false) = controller.checkoutPlaylist("playlist-1", "mare-cheia", force)
+
+        controller.playFromLibrary(listOf(fakeTrack("a")), startIndex = 0)
+        assertTrue("to the core it's dirty", store.worktreeValue.dirty)
+        checkout()
+        assertEquals(": co mare-cheia", controller.lastEcho())
+
+        controller.queueAdd(fakeTrack("mine"))
+        checkout()
+        assertTrue(controller.lastEcho().startsWith("E37: fila não salva"))
+        assertTrue("still there", controller.detachedEdited.value)
+
+        checkout(force = true)
+        assertEquals(": co mare-cheia", controller.lastEcho())
+        assertFalse(controller.detachedEdited.value)
+    }
+
+    @Test
+    fun `checking out another playlist over a dirty one is still E37, with autosave off`() = runBlocking {
+        val controller = QueueController(checkedOutDirty(), ::fakeTrack, FakePlayer(), autosaveEnabled = { false })
+        controller.checkoutPlaylist("playlist-2", "mare-vazante", force = false)
+        assertEquals("E37: No write since last change (add ! to override)", controller.lastEcho())
     }
 
     @Test

@@ -509,7 +509,9 @@ class QueueController(
             // Autosave (docs/design.md §6.3 item 5): group pending edits onto the outgoing
             // playlist before switching away, rather than requiring `force` to discard them.
             if (autosaveEnabled()) autosaveCommitIfDirty()
-            store.checkout(id, force)
+            // A loose queue nobody edited has nothing to lose, though it's dirty to the core: same rule as [playFromLibrary].
+            val unedited = store.worktree().checkedOut == null && !_detachedEdited.value
+            store.checkout(id, force || unedited)
             setDetachedEdited(false)
             val after = store.worktree()
             rebuildMedia3(after)

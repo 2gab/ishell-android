@@ -550,9 +550,10 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   solta lembra, também entre aberturas do app, se foi **editada à mão**: faixa
   adicionada, removida ou movida. Tocar da library, pular, mudar de faixa e
   tocar de novo uma já ouvida (§6.1) não contam.
-  - **Sem edição**: tocar outra coisa da library troca a fila direto.
+  - **Sem edição**: tocar outra coisa da library ou `:co <playlist>` troca a
+    fila direto.
   - **Editada**: `E37: fila não salva — :branch <nome> salva, ! descarta`.
-    Tocar de novo em até 5 s descarta.
+    Tocar de novo em até 5 s, ou `:co!`, descarta.
 - `:checkout` é o mesmo que `:co`, como `:commit` é de `:w`.
 
 ### 6.4 `library`
