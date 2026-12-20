@@ -33,6 +33,7 @@ while IFS= read -r -d '' file; do
 done < <(git ls-files -z -- \
   'docs/design/brand/*' \
   'app/src/main/assets/ascii/*' \
+  'fastlane/metadata/android/*/images/icon.png' \
   'app/src/main/res/*ic_launcher_*.png' \
   'app/src/main/res/*ic_ishell_mark.png')
 

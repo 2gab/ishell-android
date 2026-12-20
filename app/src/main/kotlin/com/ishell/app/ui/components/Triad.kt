@@ -2,6 +2,8 @@
 
 package com.ishell.app.ui.components
 
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -24,11 +26,13 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -158,6 +163,33 @@ internal fun echoText(echo: Echo, tokens: IshellTokens): AnnotatedString = build
     }
 }
 
+/** Commands are lowercase and exact: the keyboard must not capitalize or correct them. */
+private val CommandKeyboardOptions = KeyboardOptions(
+    capitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled = false,
+    imeAction = ImeAction.Done,
+)
+
+/**
+ * Turns the keyboard's suggestions off for the field in [content]. [KeyboardOptions] has
+ * nothing for it, so the flag goes straight into the [EditorInfo]. The field stays plain
+ * text, not a password or ASCII-only one: playlist names have accents (`:branch maré-baixa`).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun CommandKeyboard(content: @Composable () -> Unit) {
+    InterceptPlatformTextInput(
+        interceptor = { request, next ->
+            next.startInputMethod { info ->
+                request.createInputConnection(info).also {
+                    info.inputType = info.inputType or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                }
+            }
+        },
+        content = content,
+    )
+}
+
 /**
  * The last line of the screen (docs/design.md §3): the resting eco, or the
  * `:` input field, like vim's command line.
@@ -191,21 +223,23 @@ fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier =
             LaunchedEffect(inputFocus) { inputFocus.requestFocus() }
             BasicText(":", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
             var field by remember { mutableStateOf(TextFieldValue()) }
-            BasicTextField(
-                // Text that didn't come from this field ([TriadState.type]) leaves the cursor at its end.
-                value = field.takeIf { it.text == triadState.inputText }
-                    ?: TextFieldValue(triadState.inputText, TextRange(triadState.inputText.length)),
-                onValueChange = { field = it; triadState.inputText = it.text },
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .focusRequester(inputFocus)
-                    .semantics { contentDescription = "entrada de comando" },
-                textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-                singleLine = true,
-                cursorBrush = SolidColor(tokens.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { triadState.submit(router) }),
-            )
+            CommandKeyboard {
+                BasicTextField(
+                    // Text that didn't come from this field ([TriadState.type]) leaves the cursor at its end.
+                    value = field.takeIf { it.text == triadState.inputText }
+                        ?: TextFieldValue(triadState.inputText, TextRange(triadState.inputText.length)),
+                    onValueChange = { field = it; triadState.inputText = it.text },
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .focusRequester(inputFocus)
+                        .semantics { contentDescription = "entrada de comando" },
+                    textStyle = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
+                    singleLine = true,
+                    cursorBrush = SolidColor(tokens.accent),
+                    keyboardOptions = CommandKeyboardOptions,
+                    keyboardActions = KeyboardActions(onDone = { triadState.submit(router) }),
+                )
+            }
         } else if (locked) {
             val style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.textSp())
             BasicText("-- LOCKED -- segure ", style = style)

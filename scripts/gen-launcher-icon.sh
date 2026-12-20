@@ -3,7 +3,8 @@
 #
 # Regenerates every PNG made from docs/design/brand/ishell_mark_1024.png: the
 # adaptive launcher icon's foreground/monochrome (one per density) and
-# drawable-nodpi/ic_ishell_mark.png. Reproducible: deterministic ffmpeg filter
+# drawable-nodpi/ic_ishell_mark.png; and, from ishell_icon_1024.png, the store
+# listing's icon. Reproducible: deterministic ffmpeg filter
 # graph, no randomness, same input bytes always produce the same output bytes.
 #
 # This script is GPL; the PNGs it reads and writes are the ishell logo and are
@@ -63,3 +64,12 @@ ffmpeg -y -loglevel error -i "$SRC" -vf \
   "format=gbrap,crop=818:780:103:122,$(scaled "192:-1")" \
   -frames:v 1 -update 1 "$mark"
 echo "generated $mark"
+
+# The store listing's icon: the logo with its background, 512x512.
+for locale in en-US pt-BR; do
+  icon="fastlane/metadata/android/$locale/images/icon.png"
+  mkdir -p "$(dirname "$icon")"
+  ffmpeg -y -loglevel error -i docs/design/brand/ishell_icon_1024.png \
+    -vf "scale=512:512:flags=area" -frames:v 1 -update 1 "$icon"
+  echo "generated $icon"
+done

@@ -1,0 +1,8 @@
+First release candidate of 1.0.
+
+* Eight modes: home, player, playlist, library, lyrics, monitor, stats and config
+* Playlists versioned like git
+* Synced lyrics from .lrc files and tags
+* Local listening history and stats
+* Eight themes and a visualizer
+* No internet permission

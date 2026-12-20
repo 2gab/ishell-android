@@ -1,98 +1,98 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# CLAUDE.md — regras de trabalho neste repositório
+# CLAUDE.md — working rules for this repository
 
-## Git e fluxo de PR
+## Git and PR flow
 
-- Nunca commitar direto na `main`. Um branch por tarefa, prefixado por
-  `feat/`, `fix/`, `docs/` ou `chore/`.
-- Commits em [Conventional Commits](https://www.conventionalcommits.org/), em inglês.
-- Nunca dar `git push`, abrir PR ou fazer merge sozinho. Ao terminar uma tarefa:
-  escrever o corpo do PR em `~/pr-<branch>.md` (seções "O que mudou" e "Como
-  testar", com comandos e passos) e entregar ao usuário os comandos prontos para
-  ele rodar:
+- Never commit directly to `main`. One branch per task, prefixed with
+  `feat/`, `fix/`, `docs/` or `chore/`.
+- Commits in [Conventional Commits](https://www.conventionalcommits.org/), in English.
+- Never run `git push`, open a PR or merge on your own. When a task is finished:
+  write the PR body in `~/pr-<branch>.md` (sections "O que mudou" and "Como
+  testar", with commands and steps) and hand the user the commands ready for
+  them to run:
   ```
   git push -u origin <branch>
   gh pr create --base main --title "..." --body-file ~/pr-<branch>.md
   ```
-- Subagentes só leem. Nenhum subagente escreve arquivo, commita ou dá push —
-  isso é feito sempre pelo agente principal.
-- Arquivos untracked que não pertencem à tarefa atual (ex. material de outra
-  tarefa em progresso) não são adicionados, movidos nem apagados.
+- Subagents only read. No subagent writes files, commits or pushes —
+  that is always done by the main agent.
+- Untracked files that don't belong to the current task (e.g. material from another
+  task in progress) are not added, moved or deleted.
 
-## Licença
+## License
 
-- Todo arquivo novo leva o cabeçalho `SPDX-License-Identifier: GPL-3.0-or-later`
-  nas primeiras linhas (comentário no formato da linguagem do arquivo).
-- O ishell desktop é fork do termusic e é majoritariamente MIT (exceção:
-  `lib/src/podcast/mod.rs`, GPLv3). Código MIT trazido de lá pode ser
-  incorporado: o arquivo mantém o aviso de copyright original e
-  `SPDX-License-Identifier: MIT` (ou `MIT AND GPL-3.0-or-later` se for
-  modificado aqui de forma substancial), e nunca é relicenciado
-  silenciosamente. Em caso de dúvida sobre a origem ou licença de um trecho,
-  parar e perguntar.
-- O script de SPDX aceita qualquer identificador; a regra GPL-3.0-or-later
-  vale para arquivos novos.
-- `scripts/check-spdx.sh` roda no CI e falha se faltar o cabeçalho em `.kt`,
-  `.kts`, `.java`, `.rs`, `.sh` ou `.xml` versionado (exceto `build/` e gerados).
-- Imagens de referência de terceiros (moodboards, prints de outros apps) nunca
-  entram no repositório.
+- Every new file carries the header `SPDX-License-Identifier: GPL-3.0-or-later`
+  in its first lines (a comment in the format of the file's language).
+- ishell desktop is a fork of termusic and is mostly MIT (exception:
+  `lib/src/podcast/mod.rs`, GPLv3). MIT code brought from there may be
+  incorporated: the file keeps the original copyright notice and
+  `SPDX-License-Identifier: MIT` (or `MIT AND GPL-3.0-or-later` if it is
+  substantially modified here), and is never silently
+  relicensed. When in doubt about the origin or license of a piece of code,
+  stop and ask.
+- The SPDX script accepts any identifier; the GPL-3.0-or-later rule
+  applies to new files.
+- `scripts/check-spdx.sh` runs in CI and fails if the header is missing in a versioned `.kt`,
+  `.kts`, `.java`, `.rs`, `.sh` or `.xml` (except `build/` and generated files).
+- Third-party reference images (moodboards, screenshots of other apps) never
+  enter the repository.
 
-## Conteúdo
+## Content
 
-- Sem downloader no app principal; áudio nunca vai para outra pessoa (só
-  controle/metadados); exemplos/testes/fixtures só com conteúdo Creative
-  Commons ou domínio público; nada de contornar DRM — ver
+- No downloader in the main app; audio never goes to another person (only
+  control/metadata); examples/tests/fixtures only with Creative
+  Commons or public domain content; no circumventing DRM — see
   [docs/adr/0001-distribution.md](docs/adr/0001-distribution.md),
-  [docs/adr/0003-yit.md](docs/adr/0003-yit.md) e
+  [docs/adr/0003-yit.md](docs/adr/0003-yit.md) and
   [docs/adr/0004-audio-sharing.md](docs/adr/0004-audio-sharing.md).
-- Fontes remotas só do próprio usuário, sem SDK proprietário — ver
+- Remote sources only from the user themselves, with no proprietary SDK — see
   [ADR 0006](docs/adr/0006-remote-sources.md).
 
-## Ambiente
+## Environment
 
-- Android SDK em `~/android-sdk`.
-- O Gradle roda com o JDK 27 instalado no sistema; o projeto usa toolchain
-  Java 17 (resolvido via plugin `foojay-resolver-convention`, ver
-  `settings.gradle.kts`) para compilar/testar.
-- Emulador padrão: `emulator-5554` (API 36, x86_64).
-- `local.properties` nunca é commitado (já no `.gitignore`).
-- Não instalar nada no sistema (`pacman`, `sdkmanager`, `rustup`,
-  `cargo install`, etc.) sem perguntar antes.
+- Android SDK in `~/android-sdk`.
+- Gradle runs with the JDK 27 installed on the system; the project uses a Java 17
+  toolchain (resolved through the `foojay-resolver-convention` plugin, see
+  `settings.gradle.kts`) to compile/test.
+- Default emulator: `emulator-5554` (API 36, x86_64).
+- `local.properties` is never committed (already in `.gitignore`).
+- Don't install anything on the system (`pacman`, `sdkmanager`, `rustup`,
+  `cargo install`, etc.) without asking first.
 
-## Verificação obrigatória antes de dizer que terminou
+## Mandatory checks before saying it is finished
 
 ```
 ./gradlew assembleDebug testDebugUnitTest lint
 ```
 
-Se a tarefa mexeu em UI: instalar no emulador e tirar screenshots em retrato e
-paisagem (`adb exec-out screencap`), listando os caminhos dos arquivos gerados.
+If the task touched the UI: install on the emulator and take screenshots in portrait and
+landscape (`adb exec-out screencap`), listing the paths of the generated files.
 
-Antes de rodar os testes instrumentados (`connectedDebugAndroidTest`
-desinstala o app e apaga os dados dele): copiar os dados do app para
-`~/ishell-backup/<data>/`. Depois, restaurar e conferir cada arquivo por hash.
-Backups e arquivos temporários ficam sempre em `~/`, que sobrevive a um
-reinício da máquina.
+Before running the instrumented tests (`connectedDebugAndroidTest`
+uninstalls the app and deletes its data): copy the app's data to
+`~/ishell-backup/<date>/`. Afterwards, restore it and check each file by hash.
+Backups and temporary files always stay in `~/`, which survives a
+reboot of the machine.
 
-### Emulador
+### Emulator
 
-- Nunca iniciar o AVD com `-read-only`: ele devolve o disco do AVD ao último
-  snapshot e apaga tudo o que veio depois. Usar `-no-snapshot`.
-- Scripts de input (`adb shell input`) rodam em modo avião e checam, antes de
-  **cada** input, se o ishell está em primeiro plano. Se não estiver, param.
-- Nunca interagir com outros apps do emulador.
+- Never start the AVD with `-read-only`: it rolls the AVD's disk back to the last
+  snapshot and deletes everything that came after. Use `-no-snapshot`.
+- Input scripts (`adb shell input`) run in airplane mode and check, before
+  **each** input, whether ishell is in the foreground. If it isn't, they stop.
+- Never interact with other apps on the emulator.
 
-## Outras regras inferidas dos docs (`docs/android.md`, `docs/vision.md`, `docs/core.md`)
+## Other rules inferred from the docs (`docs/android.md`, `docs/vision.md`, `docs/core.md`)
 
-- `minSdk` 26 / `targetSdk` 37 (`compileSdk` 37.2) — não baixar sem motivo.
-- ABIs: só `arm64-v8a` em build publicado; `x86_64` é só para
-  debug/emulador, nunca publicado; `armeabi-v7a` fora.
-- O ishell-core entra como git submodule em `third_party/ishell-core`,
-  fixado num commit (nunca branch móvel), compilado com `cargo-ndk` por uma
-  task do Gradle; para desenvolvimento local, `ishell.core.dir` no
-  `local.properties` aponta para outro checkout.
-- Sem telemetria; descoberta por proximidade desligada por padrão; tema
-  padrão `ishell`; visualizador só processa PCM enquanto está visível na tela
-  (bateria).
-- `jam with me` sincroniza controle, nunca áudio; nenhum recurso social
-  compartilha histórico bruto, só resumos agregados ou estado de sessão.
+- `minSdk` 26 / `targetSdk` 37 (`compileSdk` 37.2) — don't lower without a reason.
+- ABIs: only `arm64-v8a` in a published build; `x86_64` is only for
+  debug/emulator, never published; `armeabi-v7a` is out.
+- ishell-core comes in as a git submodule in `third_party/ishell-core`,
+  pinned to a commit (never a moving branch), compiled with `cargo-ndk` by a
+  Gradle task; for local development, `ishell.core.dir` in
+  `local.properties` points to another checkout.
+- No telemetry; proximity discovery off by default; default theme
+  `ishell`; the visualizer only processes PCM while it is visible on screen
+  (battery).
+- `jam with me` syncs control, never audio; no social feature
+  shares raw history, only aggregated summaries or session state.
