@@ -27,6 +27,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
     var worktreeDelayMs = 0L
     var nextHeadCommitId = "head-1"
     var throwOnCommit: IshellCore.PlaylistError? = null
+    var throwOnReplace: IshellCore.PlaylistError? = null
     var throwOnCreatePlaylist: IshellCore.PlaylistError? = null
     var throwOnAppendToPlaylist: IshellCore.PlaylistError? = null
 
@@ -38,6 +39,7 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun worktreeReplace(recordingIds: List<String>) {
         calls += "worktreeReplace"
+        throwOnReplace?.let { throw it }
         worktreeValue = worktreeValue.copy(items = recordingIds.mapIndexed { i, id -> fakeItem(id, i) }, dirty = true)
     }
 
@@ -97,6 +99,11 @@ private class FakeStore : IshellCore.PlaylistStoreApi {
 
     override suspend fun checkoutCommit(commitId: String) {
         calls += "checkoutCommit($commitId)"
+        worktreeValue = worktreeValue.copy(checkedOut = null)
+    }
+
+    override suspend fun detach() {
+        calls += "detach"
         worktreeValue = worktreeValue.copy(checkedOut = null)
     }
 
@@ -269,18 +276,13 @@ class QueueControllerTest {
         val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
         val store = FakeStore().apply {
             worktreeValue = IshellCore.Worktree(checkedOut = checkedOut, items = listOf(fakeItem("old", 0)), dirty = false)
-            nextHeadCommitId = "head-99"
         }
-        val player = FakePlayer()
-        val controller = QueueController(store, ::fakeTrack, player)
+        val controller = QueueController(store, ::fakeTrack, FakePlayer())
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0)
 
-        // Clean worktree: no force-discard checkout, but still detaches via log + checkoutCommit before replacing.
-        assertFalse(store.calls.any { it.startsWith("checkout(") })
-        assertTrue(store.calls.contains("log(playlist-1)"))
-        assertTrue(store.calls.contains("checkoutCommit(head-99)"))
-        assertTrue(store.calls.indexOf("checkoutCommit(head-99)") < store.calls.indexOf("worktreeReplace"))
+        assertEquals(listOf("detach", "worktreeReplace"), store.calls - setOf("worktree"))
+        assertEquals(null, controller.worktreeState.value.checkedOut)
     }
 
     @Test
@@ -288,7 +290,6 @@ class QueueControllerTest {
         val checkedOut = IshellCore.PlaylistRow("playlist-1", "daft-mix", 1, "abcde", 0L)
         val store = FakeStore().apply {
             worktreeValue = IshellCore.Worktree(checkedOut = checkedOut, items = listOf(fakeItem("old", 0)), dirty = true)
-            nextHeadCommitId = "head-99"
         }
         val player = FakePlayer()
         // Autosave on (the default) would commit this dirty state instead of discarding it --
@@ -298,8 +299,23 @@ class QueueControllerTest {
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0, force = true)
 
-        val order = listOf("checkout(playlist-1,force=true)", "log(playlist-1)", "checkoutCommit(head-99)", "worktreeReplace")
-        assertEquals(order, store.calls.filter { it in order })
+        // The pending changes only ever leave the queue: nothing writes them to the playlist.
+        assertEquals(listOf("detach", "worktreeReplace"), store.calls - setOf("worktree"))
+        assertEquals(listOf("new"), store.worktreeValue.items.map { it.recordingId })
+    }
+
+    @Test
+    fun `a replace that fails after the detach keeps the queue and its changes, loose`() = runBlocking {
+        val store = checkedOutDirty().apply { throwOnReplace = IshellCore.PlaylistError.UnknownRecording }
+        val controller = QueueController(store, ::fakeTrack, FakePlayer(), autosaveEnabled = { false })
+
+        controller.playFromLibrary(listOf(fakeTrack("gone")), startIndex = 0, force = true)
+
+        assertEquals(store.worktreeValue, controller.worktreeState.value)
+        assertEquals(null, store.worktreeValue.checkedOut)
+        assertEquals(listOf("old"), store.worktreeValue.items.map { it.recordingId })
+        assertTrue(store.worktreeValue.dirty)
+        assertTrue(controller.playbackEcho.replayCache.last().isError)
     }
 
     @Test
@@ -561,16 +577,14 @@ class QueueControllerTest {
 
     @Test
     fun `playFromLibrary autosave-commits a dirty checked-out queue first, avoiding E37, then detaches and replaces`() = runTest {
-        val store = checkedOutDirty().apply { nextHeadCommitId = "head-99" }
+        val store = checkedOutDirty()
         val player = FakePlayer()
         val controller = QueueController(store, ::fakeTrack, player, scope = this)
 
         controller.playFromLibrary(listOf(fakeTrack("new")), startIndex = 0)
 
         assertFalse(controller.playbackEcho.replayCache.last().commandText.startsWith("E37"))
-        assertTrue(store.calls.contains("commit"))
-        // Clean by the time detachIfNeeded runs -- no force-discard checkout, just log + checkoutCommit.
-        assertFalse(store.calls.any { it.startsWith("checkout(") })
+        assertEquals(listOf("commit", "detach", "worktreeReplace"), store.calls - setOf("worktree"))
         assertEquals(1, player.items.size)
     }
 

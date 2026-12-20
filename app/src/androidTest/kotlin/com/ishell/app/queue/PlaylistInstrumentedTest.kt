@@ -85,6 +85,44 @@ class PlaylistInstrumentedTest {
         }
     }
 
+    /** What `:branch` saves after the queue came loose from a playlist with pending changes: all of it, and the playlist stays as it was. */
+    @Test
+    fun detach_keeps_the_queue_and_its_changes_and_leaves_the_playlist_alone() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbFile = File(context.cacheDir, "playlist-instrumented-test-${System.nanoTime()}.sqlite3")
+        val library = IshellCore.openLibrary(dbFile.absolutePath)
+        try {
+            val scan = library.beginScan(IshellCore.SourceDescriptor(kind = IshellCore.SourceKind.MediaStore, root = "external"))
+            library.upsertBatch(
+                scan,
+                listOf("Farol Aceso", "Maré Baixa", "Rua Sete").mapIndexed { i, title ->
+                    fixtureTrack("content://fixture/detach/$i", title, "Vela Norte", "Costa Clara", i + 1)
+                },
+            )
+            library.finishScan(scan)
+            val tracks = library.tracks("Vela Norte", "Costa Clara")
+            val store = library.openPlaylistStore()
+            store.worktreeReplace(tracks.take(2).map { it.id })
+            val playlist = store.createPlaylist("mare-cheia", IshellCore.PlaylistSource.Worktree)
+            store.worktreeInsert(afterItemId = store.worktree().items.last().itemId, recordingIds = listOf(tracks[2].id))
+            val before = store.worktree()
+
+            store.detach()
+
+            assertEquals(before.copy(checkedOut = null), store.worktree())
+            assertTrue(store.worktree().dirty)
+            assertEquals(1, store.log(playlist.id).size)
+
+            val saved = store.createPlaylist("mare-vazante", IshellCore.PlaylistSource.Worktree)
+            assertEquals(3, saved.trackCount)
+            assertEquals(2, store.playlists().single { it.id == playlist.id }.trackCount)
+            assertEquals("the new playlist starts from the old one's history", 2, store.log(saved.id).size)
+        } finally {
+            library.removeSource(library.sources().first().id)
+            dbFile.delete()
+        }
+    }
+
     private fun fixtureTrack(uri: String, title: String, artist: String, album: String, trackNo: Int) = IshellCore.ScannedTrack(
         uri = uri,
         title = title,

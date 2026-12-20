@@ -187,9 +187,8 @@ class QueueController(
     /**
      * Replaces the queue with [tracks] starting at [startIndex] (docs/design.md
      * §6.4: tapping a track in library mode plays its album from there).
-     * Detaches any checked-out playlist first (see [detachIfNeeded]) so the
-     * old playlist is left untouched and clean, never silently dirtied by an
-     * unrelated "play this instead" tap. If the worktree is dirty, refuses
+     * Detaches any checked-out playlist first, so it stays at its last commit,
+     * never silently dirtied by an unrelated "play this instead" tap. If the worktree is dirty, refuses
      * with an `E37` echo unless [force] is set or this is a second call
      * within [FORCE_WINDOW_MS] of a blocked one.
      */
@@ -210,7 +209,11 @@ class QueueController(
             }
             blockedReplaceDeadlineMs = null
 
-            detachIfNeeded(current)
+            if (current.checkedOut != null) {
+                store.detach()
+                // Nothing was thrown away yet: if the replace below fails, this queue goes on, loose.
+                _worktreeState.value = store.worktree()
+            }
             store.worktreeReplace(tracks.map { it.id })
             val updated = store.worktree()
 
@@ -618,28 +621,6 @@ class QueueController(
     private fun withinForceWindow(): Boolean {
         val deadline = blockedReplaceDeadlineMs ?: return false
         return clock() <= deadline
-    }
-
-    /**
-     * **Tech debt**: `ishell-core`'s `PlaylistStore` has no direct "detach the
-     * worktree, keep its current (possibly dirty) items" operation — only
-     * [IshellCore.PlaylistStore.checkoutCommit] detaches, and it requires a
-     * clean worktree first. Emulated here as: discard any dirty state back
-     * onto the checked-out playlist's head (`checkout(id, force = true)`),
-     * then `checkoutCommit` that same head commit — a no-op content change
-     * (the worktree is now clean and already matches it) whose only real
-     * effect is clearing `checked_out_playlist_id`. Replace with a real
-     * `detach()` op on the core once one exists (tracked as follow-up work
-     * on `ishell-core`, called out in this PR's body) — until then this
-     * costs an extra `log()` round-trip per library-tap replace.
-     */
-    private suspend fun detachIfNeeded(current: IshellCore.Worktree) {
-        val checkedOut = current.checkedOut ?: return
-        if (current.dirty) {
-            store.checkout(checkedOut.id, force = true)
-        }
-        val headCommitId = store.log(checkedOut.id).first().id
-        store.checkoutCommit(headCommitId)
     }
 
     private fun IshellCore.TrackRow.toQueueItem(itemId: String) = QueueMediaItem(
