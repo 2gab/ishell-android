@@ -4,6 +4,31 @@ App Android nativo do [ishell](https://github.com/2gab/ishell), player de músic
 
 The name "ishell" and the logo are not covered by the GPL: see [TRADEMARKS.md](TRADEMARKS.md).
 
+## Instalar o 1.0.0-rc1
+
+Precisa de Android 8.0 ou mais novo, num celular de 64 bits (`arm64-v8a`).
+
+1. Baixe o `ishell-1.0.0-rc1.apk` em
+   [Releases](https://github.com/2gab/ishell-android/releases).
+2. Abra o arquivo no celular e permita a instalação por essa origem, se o Android pedir.
+
+Pelo computador, com a depuração USB ligada: `adb install ishell-1.0.0-rc1.apk`.
+
+Para conferir que o APK é o oficial, rode, com o `apksigner` do build-tools do Android:
+
+```sh
+apksigner verify --print-certs ishell-1.0.0-rc1.apk
+```
+
+O SHA-256 do certificado tem que ser (o `apksigner` mostra em minúsculas e sem os `:`):
+
+```
+7C:90:D1:99:A6:3A:1E:7E:D1:EC:AB:03:9A:A7:2F:CB:A3:84:96:B3:12:AD:1A:0E:75:05:72:21:A4:D7:AC:F5
+```
+
+O que mudou em cada versão está no [CHANGELOG.md](CHANGELOG.md); como gerar e conferir uma
+versão, em [docs/release.md](docs/release.md).
+
 ## Core Rust (`:core-ffi`)
 
 O núcleo em Rust ([ishell-core](https://github.com/2gab/ishell-core)) entra como
@@ -30,5 +55,5 @@ ishell.core.dir=/caminho/para/ishell-core
 
 Pré-requisitos no ambiente de build: Rust (toolchain fixada no
 `rust-toolchain.toml` do core, instalada automaticamente pelo rustup),
-`cargo-ndk`, e o NDK na versão `ndkVersion` do `core-ffi/build.gradle.kts`
+`cargo-ndk`, e o NDK na versão `ndk` do `gradle/libs.versions.toml`
 (hoje 28.2.13676358) instalado via `sdkmanager`.
