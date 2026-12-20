@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -144,6 +146,8 @@ fun RofiPicker(
             .fillMaxSize()
             .background(tokens.bg.copy(alpha = SCRIM_ALPHA))
             .clickable(onClick = onDismiss)
+            // A drag on the picker that nothing in it wanted isn't a swipe on the mode behind.
+            .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
             .semantics { contentDescription = title },
     ) {
         val showFooter = maxHeight >= FOOTER_MIN_HEIGHT

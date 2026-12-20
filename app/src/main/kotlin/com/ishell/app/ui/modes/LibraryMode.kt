@@ -6,7 +6,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,7 +32,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -169,14 +167,6 @@ private fun BrowseLayout(
 
     Column(
         modifier = modifier
-            .pointerInput(onUp) {
-                detectHorizontalDragGestures { change, dragAmount ->
-                    if (dragAmount > 24f) {
-                        onUp()
-                        change.consume()
-                    }
-                }
-            }
             .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
     ) {
         Breadcrumb(uiState.level, onUp)
@@ -210,7 +200,7 @@ private fun BrowseLayout(
         }
 
         FitText(
-            listOf("swipe → up a level · tap: open · hold: queue", "tap: open · hold: queue").map(::AnnotatedString),
+            listOf("back: up a level · tap: open · hold: queue", "tap: open · hold: queue").map(::AnnotatedString),
             // Solid, as the bars: this line sits on the wallpaper, not in a pane.
             modifier = Modifier.padding(top = 6.dp).background(tokens.bar).padding(horizontal = 4.dp, vertical = 2.dp),
             style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),

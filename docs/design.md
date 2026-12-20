@@ -321,20 +321,26 @@ are identical to those of the typed command.
   center wins. Each number has the `contentDescription`
   "modo N, label" (e.g. "modo 2, player"), the tab role and the selected
   state on the current mode.
-- **Horizontal drag over the bar**: `←` goes to the next mode,
+
+### Gestures
+
+- **← → anywhere on the screen**: `←` goes to the next mode,
   `→` to the previous one, cycling only through the implemented modes (from the last
   back to the first and vice versa). The `c` stays out of this cycle: the drag
   never leads to mode `C`, and from it `←` goes to `1` and `→` to the last
   mode. It counts as a drag from 56dp of
   distance, or from 24dp in a fast gesture (≥800dp/s); below that it is treated
   as a tap, so that a trembling finger doesn't change modes.
-- **Where it does NOT apply**: the drag is only recognized inside the tab bar.
-  The gestures inside the modes stay the same and don't change modes (`← →`
-  skip on the player's cover, swipe `←` removes in mode `3`'s queue, swipe `→`
-  goes up a level in the library), the swipe `↑` on the command/echo line still
-  opens the `:` input, and Android's edge back gesture still
-  belongs to the system (it leads to mode `1`, see above) — the bar doesn't
-  ask for system gesture exclusion.
+- **Where ← → means something else**: on the player's cover it skips the track (§6.2),
+  on the progress it seeks, and whatever scrolls sideways scrolls (the modeline's
+  navigation, §3.1). In a picker and over the open `:` line it changes nothing behind
+  them, and in the full-screen visualizer it skips the track. The edges of the screen
+  belong to Android's back gesture: a drag that starts inside the system's gesture
+  insets is never a swipe, and the app doesn't ask for system gesture exclusion.
+- **↕** scrolls, except in the player, where it is the volume (§6.2). The
+  swipe `↑` on the echo line opens the `:` input.
+- **Holding first** is for a row's own gestures: in mode `3`'s queue, hold and drag
+  `↕` to reorder or `←` to remove (the action row below does both too).
 
 ## 5. Panes
 
@@ -482,7 +488,8 @@ feed the screen's theme). Everything centered and floating over the
   lines on top like an old TV, `● now playing` interrupting the top
   border and the position in the queue (`1 / 14`) the bottom one. Dragging sideways
   changes the track, and the echo also shows the gesture, with the command in `ok`
-  (`: next ← swipe na capa`); up or down, it changes the volume.
+  (`: next ← swipe na capa`). Dragging up or down, on the cover or anywhere else on
+  the player, changes the volume.
 - **Title** in bold `accent`, `artist · album · year` and
   `mp3 320k 44.1k · plays 9`, centered on a `panel` background.
 - **Progress** in `■`, with the times at the ends; tapping or dragging seeks.
@@ -587,7 +594,7 @@ of the old `▶`. `ScrollIndicator` (section 5.1) in the album and
 track columns when they exceed the visible area. Bottom `preview` pane with cover,
 duration/codec, play count and date, identity status (`mbid ✓`) and
 `[+ adicionar a…]` (opens the "adicionar a…" `RofiPicker` described below,
-for the track in the preview). Footer: `swipe → up a level · tap: open ·
+for the track in the preview). Footer: `back: up a level · tap: open ·
 hold: queue`.
 
 The columns have the height of their own rows, up to the limit of the screen, and the

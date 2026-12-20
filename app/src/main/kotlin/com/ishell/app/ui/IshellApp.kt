@@ -111,6 +111,7 @@ import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.components.matchesRofiFilter
+import com.ishell.app.ui.components.modeSwipe
 import com.ishell.app.ui.components.rememberSystemStatus
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.components.showsSystemWallpaper
@@ -541,6 +542,13 @@ fun IshellApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .modeSwipe(
+                        currentMode = mode,
+                        // Over the open `:` line or the full-screen visualizer, ← → have their own meaning.
+                        enabled = !triadState.isEditing && !vizFullscreen,
+                        excludes = { navOpen && it in navBounds },
+                        onSelectMode = { number -> triadState.applyEcho(router.switchToMode(number)) },
+                    )
                     // A touch outside the open navigation closes it, and goes on to whatever it was meant for.
                     .pointerInput(navOpen) {
                         if (!navOpen) return@pointerInput
