@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +57,7 @@ import com.ishell.app.queue.afterItemIdForMove
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
+import com.ishell.app.ui.components.textSizeDp
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerEntry
@@ -621,10 +623,10 @@ private fun QueueActionsRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // One row, or more when a large font leaves no room for that.
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         ActionChip("▶ tocar", hasSelection, onPlay)
         Row {
@@ -649,7 +651,7 @@ private fun ActionChip(label: String, enabled: Boolean, onClick: () -> Unit, con
             .semantics { this.contentDescription = contentDescription },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
+        BasicText(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
 }
 
@@ -750,7 +752,7 @@ private fun QueueRow(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             if (isCurrent) {
                 val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
-                PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp))
+                PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 10.dp, height = textSizeDp(-2)))
                 BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
             } else {
                 val marker = if (added) "+" else " "

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ishell.app.command.Echo
 import com.ishell.app.stats.HeatmapGrid
 import com.ishell.app.stats.LibraryTarget
@@ -77,8 +79,12 @@ import com.ishell.app.ui.components.BlockMeterBar
 import com.ishell.app.ui.components.DenseRows
 import com.ishell.app.ui.components.DotCell
 import com.ishell.app.ui.components.DotColumns
+import com.ishell.app.ui.components.FirstThatFits
+import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.GrowingStack
 import com.ishell.app.ui.components.Pane
+import com.ishell.app.ui.components.charsWidth
+import com.ishell.app.ui.components.lineHeightDp
 import com.ishell.app.ui.components.paneVerticalChrome
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellFontFamily
@@ -123,6 +129,8 @@ fun StatsMode(
         val top = density.space(if (isWide) 8.dp else 16.dp)
         val bottom = density.space(8.dp)
         val viewport = maxHeight - top - bottom
+        val width = maxWidth - 16.dp
+        val minHalfWidth = charsWidth(HALF_PANE_MIN_CHARS) + 16.dp
         // Landscape fits by itself; it only scrolls with a `font` too large for the screen.
         Box(Modifier.verticalScroll(rememberScrollState()).padding(top = top, start = 8.dp, end = 8.dp, bottom = bottom)) {
             if (isWide) {
@@ -136,9 +144,16 @@ fun StatsMode(
                     HeatmapPane(snapshot, clock.today, HeatmapGrid.PORTRAIT_WEEKS, firstDayOfWeek, onEcho, Modifier.fillMaxWidth())
                     TopPane(state.topKind, snapshot, onCycleTop, onOpen, Modifier.fillMaxWidth())
                     ByHourPane(snapshot, onEcho, Modifier.fillMaxSize())
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                        GitPane(snapshot, Modifier.weight(1f).fillMaxHeight())
-                        SkippedPane(snapshot, onOpen, Modifier.weight(1f).fillMaxHeight())
+                    if ((width - gap) / 2 >= minHalfWidth) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                            GitPane(snapshot, Modifier.weight(1f).fillMaxHeight())
+                            SkippedPane(snapshot, onOpen, Modifier.weight(1f).fillMaxHeight())
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                            GitPane(snapshot, Modifier.fillMaxWidth())
+                            SkippedPane(snapshot, onOpen, Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -166,8 +181,7 @@ private fun WideStats(
 ) {
     val snapshot = state.snapshot
     val chrome = paneVerticalChrome()
-    // JetBrains Mono's line height is 1.32em.
-    val line = with(LocalDensity.current) { IshellTheme.density.textSp(WIDE_DELTA).toDp() } * 1.32f
+    val line = lineHeightDp(WIDE_DELTA)
     val rowCount = StatsController.TOP_LIMIT + StatsController.SKIPPED_LIMIT
     val rowHeight = ((viewport - gap - chrome * 2) / rowCount).coerceAtMost(denseRowHeight()).coerceAtLeast(line)
     CompositionLocalProvider(LocalWideRow provides rowHeight) {
@@ -210,25 +224,23 @@ private val WIDE_BUTTON_MIN = 36.dp
 @Composable
 private fun rowDelta(portrait: Int = 0): Int = if (LocalWideRow.current == null) portrait else WIDE_DELTA
 
+/** With less room than this for a key, its meter and the count, the last two panes go one under the other. */
+private const val HALF_PANE_MIN_CHARS = 16
+
 /** `by hour` still reads as a graph at this height; under it, the screen scrolls instead. */
 private val BY_HOUR_MIN_HEIGHT = 130.dp
 
 private fun textStyle(color: Color, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight? = null, align: TextAlign? = null) =
     TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = size, fontWeight = weight, textAlign = align ?: TextAlign.Unspecified)
 
-/** The text a pane carries in its top-right corner. */
+/** The text a pane carries in its top-right corner: the first of [options] that fits beside the label, or nothing. */
 @Composable
-private fun Corner(text: AnnotatedString) = BasicText(
-    text,
-    modifier = Modifier.padding(top = 1.dp, end = 8.dp),
-    maxLines = 1,
-    style = textStyle(IshellTheme.tokens.dim, IshellTheme.density.textSp(-2)),
+private fun Corner(vararg options: AnnotatedString) = FitText(
+    options.asList(),
+    textStyle(IshellTheme.tokens.dim, IshellTheme.density.textSp(-2)),
+    Modifier.padding(top = 1.dp, end = 8.dp),
+    keepLast = false,
 )
-
-/** Width of [count] characters of the (monospaced) font at the body size plus [sizeDelta]. */
-@Composable
-private fun charsWidth(count: Int, sizeDelta: Int = 0): Dp =
-    with(LocalDensity.current) { IshellTheme.density.textSp(sizeDelta).toDp() } * 0.6f * count
 
 // --- Period buttons ---------------------------------------------------------
 
@@ -272,7 +284,13 @@ private fun PeriodButton(label: String, selected: Boolean, onClick: () -> Unit, 
                     onClick { onClick(); true }
                 },
         )
-        BasicText(label, maxLines = 1, style = textStyle(if (selected) tokens.accent else tokens.fg, IshellTheme.density.textSp()))
+        BasicText(
+            label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = textStyle(if (selected) tokens.accent else tokens.fg, IshellTheme.density.textSp()),
+            autoSize = TextAutoSize.StepBased(minFontSize = IshellTheme.density.textSp(-4), maxFontSize = IshellTheme.density.textSp(), stepSize = 0.5.sp),
+        )
     }
 }
 
@@ -317,7 +335,8 @@ private fun HeatmapPane(
         accentBorder = true,
         quietLabel = true,
         // Landscape has no height to spare for a line of its own.
-        cornerContent = if (wide) ({ HeatLegend(9.dp, Modifier.padding(top = 1.dp, end = 8.dp)) }) else null,
+        cornerContent = if (wide) ({ FirstThatFits(listOf { HeatLegend(9.dp, Modifier.padding(top = 1.dp, end = 8.dp)) }) }) else null,
+        cornerYields = true,
         contentDescription = "escuta nas últimas $weeks semanas; toque num dia para ver o tempo e os plays",
         modifier = modifier,
     ) {
@@ -372,16 +391,20 @@ private fun HeatmapPane(
     }
 }
 
-/** The days' names beside the grid, each centered on its row. */
+/** The days' names beside the grid, each centered on its row; one that would run into the previous isn't drawn. */
 @Composable
 private fun WeekdayLabels(labels: List<Pair<Int, String>>, pitch: Dp, cell: Dp) {
     val style = textStyle(IshellTheme.tokens.faint, IshellTheme.density.textSp(-2))
     Layout(content = { labels.forEach { (_, text) -> BasicText(text, maxLines = 1, style = style) } }) { measurables, constraints ->
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         layout(placeables.maxOfOrNull { it.width } ?: 0, (pitch * 6 + cell).roundToPx()) {
+            var lastCenter: Int? = null
             placeables.forEachIndexed { index, placeable ->
                 val center = (pitch * labels[index].first + cell / 2).roundToPx()
+                // Letters are about 0.75 of the line: at that distance they still don't touch.
+                if (lastCenter?.let { center - it < placeable.height * 3 / 4 } == true) return@forEachIndexed
                 placeable.place(0, center - placeable.height / 2)
+                lastCenter = center
             }
         }
     }
@@ -404,6 +427,7 @@ private fun HeatLegend(cell: Dp, modifier: Modifier = Modifier) {
 /**
  * A row of labels, each starting at its column (one of [columns] across the
  * width) and pulled back inside the row when it would run off the end (`dec`, `23h`).
+ * One that would touch the label before it isn't drawn.
  */
 @Composable
 private fun AxisLabels(labels: List<Pair<Int, String>>, columns: Int, color: Color, modifier: Modifier = Modifier) {
@@ -416,9 +440,12 @@ private fun AxisLabels(labels: List<Pair<Int, String>>, columns: Int, color: Col
         val width = constraints.maxWidth
         val height = placeables.maxOfOrNull { it.height } ?: 0
         layout(width, height) {
+            var end = 0
             placeables.forEachIndexed { index, placeable ->
                 val x = (labels[index].first * width / columns).coerceAtMost(width - placeable.width).coerceAtLeast(0)
+                if (index > 0 && x < end + 4.dp.roundToPx()) return@forEachIndexed
                 placeable.place(x, 0)
+                end = x + placeable.width
             }
         }
     }
@@ -446,27 +473,45 @@ private fun TotalsPane(snapshot: StatsSnapshot?, today: LocalDate, firstDayOfWee
         cornerContent = versus?.let {
             {
                 Corner(
-                    buildAnnotatedString {
-                        append("$versusLabel ")
-                        when {
-                            it.percent > 0 -> withStyle(SpanStyle(color = tokens.ok)) { append("▲ ${it.percent}%") }
-                            it.percent < 0 -> withStyle(SpanStyle(color = tokens.warn)) { append("▼ ${-it.percent}%") }
-                            else -> append("0%")
+                    *listOf("$versusLabel ", "").map { label ->
+                        buildAnnotatedString {
+                            append(label)
+                            when {
+                                it.percent > 0 -> withStyle(SpanStyle(color = tokens.ok)) { append("▲ ${it.percent}%") }
+                                it.percent < 0 -> withStyle(SpanStyle(color = tokens.warn)) { append("▼ ${-it.percent}%") }
+                                else -> append("0%")
+                            }
                         }
-                    },
+                    }.toTypedArray(),
                 )
             }
         },
+        cornerYields = true,
         modifier = modifier,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(if (LocalWideRow.current == null) IshellTheme.density.space(4.dp) else 0.dp)) {
-            Row {
-                TotalCell("time", time, "", Modifier.weight(TOTALS_LEFT))
-                TotalCell("plays", plays, " · $perDay", Modifier.weight(1f - TOTALS_LEFT), keyWidth = TOTALS_KEY_WIDTH - 1)
-            }
-            Row {
-                TotalCell("streak", streak.substringBefore(" · "), " · " + streak.substringAfter(" · "), Modifier.weight(TOTALS_LEFT))
-                TotalCell("new", new, "", Modifier.weight(1f - TOTALS_LEFT), keyWidth = TOTALS_KEY_WIDTH - 1)
+        val rowGap = if (LocalWideRow.current == null) IshellTheme.density.space(4.dp) else 0.dp
+        Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
+            val cells = listOf<@Composable (Modifier, Int) -> Unit>(
+                { cell, _ -> TotalCell("time", time, "", cell) },
+                { cell, key -> TotalCell("plays", plays, " · $perDay", cell, keyWidth = key) },
+                { cell, _ -> TotalCell("streak", streak.substringBefore(" · "), " · " + streak.substringAfter(" · "), cell) },
+                { cell, key -> TotalCell("new", new.substringBefore(" "), " " + new.substringAfter(" "), cell, keyWidth = key, noteColor = tokens.fg) },
+            )
+            BoxWithConstraints {
+                // Two to a row, unless a number would be cut.
+                val inPairs = maxWidth * (1f - TOTALS_LEFT) >= charsWidth(TOTALS_KEY_WIDTH - 1 + TOTALS_NUMBER_CHARS, totalsDelta())
+                Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
+                    if (inPairs) {
+                        cells.chunked(2).forEach { (left, right) ->
+                            Row {
+                                left(Modifier.weight(TOTALS_LEFT), TOTALS_KEY_WIDTH)
+                                right(Modifier.weight(1f - TOTALS_LEFT), TOTALS_KEY_WIDTH - 1)
+                            }
+                        }
+                    } else {
+                        cells.forEach { it(Modifier, TOTALS_KEY_WIDTH) }
+                    }
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TotalCell("trend", "", "")
@@ -481,21 +526,27 @@ private fun TotalsPane(snapshot: StatsSnapshot?, today: LocalDate, firstDayOfWee
     }
 }
 
-/** `time    412h`: the key in bold `accent`, padded (the font is monospace) so the values line up; [note] is the quieter part after the value. */
+/** `time    412h`: the key in bold `accent`, padded (the font is monospace) so the values line up; [note] is the quieter part after the value, left out when there's no room for it. */
 @Composable
-private fun TotalCell(key: String, value: String, note: String, modifier: Modifier = Modifier, keyWidth: Int = TOTALS_KEY_WIDTH) {
+private fun TotalCell(key: String, value: String, note: String, modifier: Modifier = Modifier, keyWidth: Int = TOTALS_KEY_WIDTH, noteColor: Color = IshellTheme.tokens.faint) {
     val tokens = IshellTheme.tokens
-    val text = buildAnnotatedString {
+    fun text(note: String) = buildAnnotatedString {
         withStyle(SpanStyle(color = tokens.accent, fontWeight = FontWeight.Bold)) { append(key.padEnd(keyWidth)) }
         withStyle(SpanStyle(color = tokens.fg)) { append(value) }
-        withStyle(SpanStyle(color = tokens.faint)) { append(note) }
+        withStyle(SpanStyle(color = noteColor)) { append(note) }
     }
-    BasicText(text, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = textStyle(
+    FitText(listOf(text(note), text("")), modifier = modifier, style = textStyle(
         tokens.fg,
-        // Landscape: the size at which `14d · best 58` fits beside the other column.
-        IshellTheme.density.textSp(if (LocalWideRow.current == null) 1 else WIDE_DELTA - 1),
+        IshellTheme.density.textSp(totalsDelta()),
     ))
 }
+
+/** Landscape: the size at which `14d · best 58` fits beside the other column. */
+@Composable
+private fun totalsDelta(): Int = if (LocalWideRow.current == null) 1 else WIDE_DELTA - 1
+
+/** A number of plays. */
+private const val TOTALS_NUMBER_CHARS = 4
 
 /** `streak` plus a gap: the widest key. */
 private const val TOTALS_KEY_WIDTH = 8
@@ -507,7 +558,7 @@ private const val TOTALS_LEFT = 0.54f
 
 /** Dense rows, as on the board: a list row's 44dp would make these panes twice its height. */
 @Composable
-private fun denseRowHeight(): Dp = LocalWideRow.current ?: if (IshellTheme.density.compact) 20.dp else 24.dp
+private fun denseRowHeight(): Dp = LocalWideRow.current ?: maxOf(if (IshellTheme.density.compact) 20.dp else 24.dp, lineHeightDp(1))
 
 @Composable
 private fun TopPane(
@@ -535,15 +586,29 @@ private fun TopPane(
         labelClickDescription = "top ${kind.token}; tocar mostra top ${kind.next().token}",
         modifier = modifier,
     ) {
-        Column {
-            // Always five rows, so the pane keeps its height with fewer (or no) entries.
-            repeat(StatsController.TOP_LIMIT) { index -> TopRowView(index, rows.getOrNull(index), first, onOpen) }
+        BoxWithConstraints {
+            val delta = rowDelta(1)
+            val nameShare = topNameWeight() / (topNameWeight() + TOP_METER_WEIGHT)
+            val showMeter = (maxWidth - charsWidth(8, delta)) * nameShare >= charsWidth(TOP_NAME_MIN_CHARS, delta)
+            Column {
+                // Always five rows, so the pane keeps its height with fewer (or no) entries.
+                repeat(StatsController.TOP_LIMIT) { index -> TopRowView(index, rows.getOrNull(index), first, showMeter, onOpen) }
+            }
         }
     }
 }
 
+/** The name's share of the row; the meter has [TOP_METER_WEIGHT]. */
 @Composable
-private fun TopRowView(index: Int, row: TopRow?, firstCount: Int, onOpen: (LibraryTarget?) -> Unit) {
+private fun topNameWeight(): Float = if (LocalWideRow.current == null) 0.4f else 1.1f
+
+private const val TOP_METER_WEIGHT = 0.5f
+
+/** With less room than this for the name, the meter goes away: the count says the same. */
+private const val TOP_NAME_MIN_CHARS = 8
+
+@Composable
+private fun TopRowView(index: Int, row: TopRow?, firstCount: Int, showMeter: Boolean, onOpen: (LibraryTarget?) -> Unit) {
     val tokens = IshellTheme.tokens
     val delta = rowDelta(1)
     val wide = LocalWideRow.current != null
@@ -564,12 +629,12 @@ private fun TopRowView(index: Int, row: TopRow?, firstCount: Int, onOpen: (Libra
         BasicText("${index + 1}", Modifier.width(charsWidth(2, sizeDelta = delta)), style = textStyle(tokens.faint, size))
         BasicText(
             text = row.label,
-            modifier = Modifier.weight(if (wide) 1.1f else 0.4f).padding(end = if (wide) 4.dp else 8.dp),
+            modifier = Modifier.weight(topNameWeight()).padding(end = if (wide) 4.dp else 8.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = textStyle(tokens.fg, size),
         )
-        BlockMeterBar(row.playCount, firstCount, if (index == 0) tokens.accent else tokens.deep, Modifier.weight(0.5f))
+        if (showMeter) BlockMeterBar(row.playCount, firstCount, if (index == 0) tokens.accent else tokens.deep, Modifier.weight(TOP_METER_WEIGHT))
         BasicText(
             text = row.playCount.toString(),
             modifier = Modifier.width(charsWidth(if (wide) 5 else 6, sizeDelta = delta)),
@@ -603,6 +668,7 @@ private fun ByHourPane(snapshot: StatsSnapshot?, onEcho: (Echo) -> Unit, modifie
                 )
             }
         },
+        cornerYields = true,
         modifier = modifier,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -684,14 +750,9 @@ private fun GitPane(snapshot: StatsSnapshot?, modifier: Modifier = Modifier) {
                     maxLines = 1,
                     style = textStyle(tokens.fg, size),
                 )
-                BasicText(
-                    "faixas",
-                    modifier = Modifier.weight(1f).padding(start = 6.dp),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    style = textStyle(tokens.faint, IshellTheme.density.textSp(-2), align = TextAlign.End),
-                )
+                Box(Modifier.weight(1f).padding(start = 6.dp), contentAlignment = Alignment.CenterEnd) {
+                    FitText(listOf(AnnotatedString("faixas")), textStyle(tokens.faint, IshellTheme.density.textSp(-2)), keepLast = false)
+                }
             }
         }
     }
@@ -728,6 +789,7 @@ private fun SkippedPane(snapshot: StatsSnapshot?, onOpen: (LibraryTarget?) -> Un
         contentDescription = if (rows?.isEmpty() == true) "mais puladas: nada pulado" else "mais puladas",
         quietLabel = true,
         cornerContent = { Corner(AnnotatedString("skips")) },
+        cornerYields = true,
         modifier = modifier,
     ) {
         Column {

@@ -39,7 +39,45 @@ data class ModelineState(
         data class Playback(val playing: Boolean) : Transient
     }
 
+    /**
+     * What fits in [widthDp], pure so it's unit-testable: the playlist's name
+     * shrinks first (down to [NAME_MIN_CHARS]); then whole segments go, the
+     * least important first: user, context, the play icon, the playlist. The
+     * mode, a scan and files that can't be read always stay.
+     */
+    fun fitting(widthDp: Float, charDp: Float, iconDp: Float): ModelineState {
+        fun ModelineState.fits(): Boolean {
+            val name = playlist?.let { iconDp + ICON_GAP_DP + charDp * (minOf(it.name.length, NAME_MIN_CHARS) + if (it.dirty) 1 else 0) }
+            val segments = listOfNotNull(user?.let { it.length * charDp }, chip.label.length * charDp, name, context?.let { it.length * charDp })
+            val temporaries = transients.sumOf {
+                val content = when (it) {
+                    is Transient.Scan -> iconDp + ICON_GAP_DP + charDp * ("scan".length + (it.percent?.let { percent -> " $percent%".length } ?: 0))
+                    is Transient.Unreadable -> charDp * (UNREADABLE_CHARS + it.count.toString().length)
+                    is Transient.Playback -> iconDp
+                }
+                (content + TRANSIENT_PADDING_DP * 2).toDouble()
+            }
+            return segments.sum() + segments.size * (SEGMENT_PADDING_DP * 2 + ARROW_DP) + temporaries <= widthDp
+        }
+        val inOrder = listOf<ModelineState.() -> ModelineState>(
+            { copy(user = null) },
+            { copy(context = null) },
+            { copy(transients = transients.filterNot { it is Transient.Playback }) },
+            { copy(playlist = null) },
+        )
+        return inOrder.fold(this) { state, shorter -> if (state.fits()) state else state.shorter() }
+    }
+
     companion object {
+        const val SEGMENT_PADDING_DP = 7f
+        const val ARROW_DP = 9f
+        const val TRANSIENT_PADDING_DP = 5f
+        private const val ICON_GAP_DP = 5f
+        private const val NAME_MIN_CHARS = 4
+
+        /** `⚠ `: the sign is wider than a character. */
+        private const val UNREADABLE_CHARS = 3
+
         fun chip(mode: Int, editing: Boolean, locked: Boolean): Chip = when {
             locked -> Chip("LOCKED", Chip.Kind.Locked)
             editing -> Chip("CMD", Chip.Kind.Command)

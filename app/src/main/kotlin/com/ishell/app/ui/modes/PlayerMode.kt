@@ -5,6 +5,7 @@ package com.ishell.app.ui.modes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -66,9 +68,13 @@ import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.components.BarGlyph
 import com.ishell.app.ui.components.BarGlyphIcon
 import com.ishell.app.ui.components.BlockMeterBar
+import com.ishell.app.ui.components.FirstThatFits
+import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.PaneActionGlyph
 import com.ishell.app.ui.components.PaneActionGlyphIcon
 import com.ishell.app.ui.components.TrackCover
+import com.ishell.app.ui.components.charsWidth
+import com.ishell.app.ui.components.textSizeDp
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
@@ -135,6 +141,8 @@ fun PlayerMode(
         TransportRow(uiState, onPrevious, onTogglePlayPause, onNext, if (wide) BUTTON_HEIGHT_WIDE else BUTTON_HEIGHT)
         NextLine(uiState, onToggleShuffle, onCycleRepeat)
     }
+    // The frame's labels reach half a line past it.
+    val labelRoom = maxOf(10.dp, frameLabelStraddle() + 2.dp)
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
             val height = maxHeight
@@ -145,26 +153,40 @@ fun PlayerMode(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                cover(Modifier.widthIn(max = coverMost).padding(vertical = 10.dp).aspectRatio(1f))
-                // Everything fits on a phone; a large `font` makes this scroll instead of cutting anything.
-                Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).heightIn(min = height).padding(vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(CONTROLS_GAP, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                cover(Modifier.widthIn(max = coverMost).padding(vertical = labelRoom).aspectRatio(1f))
+                // With a large font the technical line goes first; past that this scrolls instead of cutting anything.
+                Box(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).heightIn(min = height),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    TitleBlock(uiState)
-                    controls(true)
+                    FirstThatFits(
+                        listOf(true, false).map { technical ->
+                            {
+                                Column(
+                                    Modifier.padding(vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(CONTROLS_GAP),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    TitleBlock(uiState, technical)
+                                    controls(true)
+                                }
+                            }
+                        },
+                        orientation = Orientation.Vertical,
+                        keepLast = true,
+                        limit = height,
+                    )
                 }
             }
         } else {
             val coverMost = maxWidth * COVER_WIDTH_SHARE
             Column(
-                Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+                Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = labelRoom, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(CONTROLS_GAP),
             ) {
                 Column(
                     Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(maxOf(12.dp, labelRoom), Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // The largest square in what the title leaves, up to the board's share of the width.
@@ -195,7 +217,6 @@ private fun CoverFrame(
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
-    val labelSize = IshellTheme.density.textSp(-3)
     val localDensity = LocalDensity.current
     val latestVolumeIndex = rememberUpdatedState(uiState.volumeIndex)
     val latestVolumeMaxIndex = rememberUpdatedState(uiState.volumeMaxIndex)
@@ -206,8 +227,7 @@ private fun CoverFrame(
     val swipeThresholdPx = with(localDensity) { SWIPE_THRESHOLD.toPx() }
     val axisLockThresholdPx = with(localDensity) { AXIS_LOCK_THRESHOLD.toPx() }
     val volumeDragPxPerIndex = with(localDensity) { VOLUME_DRAG_PX_PER_INDEX.toPx() }
-    // Half a label's line, so each one sits astride the border.
-    val straddle = with(localDensity) { labelSize.toDp() } * 0.66f
+    val straddle = frameLabelStraddle()
     Box(modifier) {
         Box(
             Modifier
@@ -258,6 +278,10 @@ private fun CoverFrame(
     }
 }
 
+/** Half a label's line, so each one sits astride the border. */
+@Composable
+private fun frameLabelStraddle(): Dp = textSizeDp(-3) * 0.66f
+
 @Composable
 private fun FrameLabel(text: String, modifier: Modifier) {
     val tokens = IshellTheme.tokens
@@ -272,7 +296,7 @@ private fun FrameLabel(text: String, modifier: Modifier) {
 
 /** Title, `artist · album · year`, `codec · plays`, centered on a `panel` patch as wide as they are. */
 @Composable
-private fun TitleBlock(uiState: PlayerUiState) {
+private fun TitleBlock(uiState: PlayerUiState, technical: Boolean = true) {
     val tokens = IshellTheme.tokens
     val center = TextStyle(textAlign = TextAlign.Center)
     Column(
@@ -304,8 +328,10 @@ private fun TitleBlock(uiState: PlayerUiState) {
                 style = text(tokens.fg).merge(center),
             )
         }
-        technicalLine(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz, uiState.currentPlays)?.let {
-            BasicText(it, style = text(tokens.faint, sizeDelta = -1).merge(center))
+        if (technical) {
+            // Without the plays when both don't fit on the line.
+            val lines = listOf(uiState.currentPlays, null).mapNotNull { technicalLine(uiState.codec, uiState.bitrateKbps, uiState.sampleRateHz, it) }
+            if (lines.isNotEmpty()) FitText(lines.map(::AnnotatedString), text(tokens.faint, sizeDelta = -1))
         }
     }
 }
@@ -459,6 +485,9 @@ private fun TransportButton(
     }
 }
 
+private const val NEXT_KEY = "next "
+private const val NEXT_TITLE_MIN_CHARS = 8
+
 /** `next <title> · ⇄ off · ↻ all`. */
 @Composable
 private fun NextLine(uiState: PlayerUiState, onToggleShuffle: () -> Unit, onCycleRepeat: () -> Unit) {
@@ -468,9 +497,13 @@ private fun NextLine(uiState: PlayerUiState, onToggleShuffle: () -> Unit, onCycl
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val next = uiState.nextTitle
-        Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = "próxima faixa, ${next ?: "nenhuma"}" }) {
-            BasicText("next ", style = text(tokens.faint))
-            BasicText(next ?: "—", maxLines = 1, overflow = TextOverflow.Ellipsis, style = text(if (next != null) tokens.fg else tokens.faint))
+        BoxWithConstraints(Modifier.weight(1f).clearAndSetSemantics { contentDescription = "próxima faixa, ${next ?: "nenhuma"}" }) {
+            // Too narrow for both: the title matters more than its key.
+            val showKey = maxWidth >= charsWidth(NEXT_KEY.length + NEXT_TITLE_MIN_CHARS)
+            Row {
+                if (showKey) BasicText(NEXT_KEY, style = text(tokens.faint))
+                BasicText(next ?: "—", maxLines = 1, overflow = TextOverflow.Ellipsis, style = text(if (next != null) tokens.fg else tokens.faint))
+            }
         }
         Separator()
         ModeToggle(
@@ -512,7 +545,7 @@ private fun ModeToggle(glyph: PaneActionGlyph, value: String, active: Boolean, o
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        PaneActionGlyphIcon(glyph = glyph, color = tokens.dim, modifier = Modifier.size((IshellTheme.density.bodyTextSp + 1).dp))
+        PaneActionGlyphIcon(glyph = glyph, color = tokens.dim, modifier = Modifier.size(textSizeDp(1)))
         BasicText(" $value", maxLines = 1, softWrap = false, style = text(if (active) tokens.ok else tokens.faint))
     }
 }

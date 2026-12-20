@@ -1147,7 +1147,13 @@ Estilo `cava`:
   (pontuação de separador, como os pontinhos tênues vistos entre linhas
   nos mockups), nunca em texto de corpo ou rótulo lido como informação.
 - **Fonte do sistema**: tamanhos em `sp`, nunca `dp`, para respeitar a
-  escala de fonte do usuário.
+  escala de fonte do usuário (conferido em 1.0, 1.3 e 2.0, a partir de
+  360×640dp). Nada é cortado sem `…`: o que não cabe some inteiro, do menos
+  importante para o mais importante (`FirstThatFits`). Na modeline somem, nessa
+  ordem, o usuário, o contexto, o ícone de reprodução e a playlist; na barra de
+  abas, a bateria, o número do volume e o relógio. Painéis lado a lado (`track`
+  e `output`, `playlists · git` e `mais puladas`) passam a ficar um sob o outro,
+  e a library em retrato mostra só a coluna atual.
 - **TalkBack**: todo painel e controle leva `contentDescription`
   (rótulo do painel + resumo do conteúdo, ex. "now playing, One More Time,
   Daft Punk, 1:12 de 5:20"); o eco de gesto na área de comando também é

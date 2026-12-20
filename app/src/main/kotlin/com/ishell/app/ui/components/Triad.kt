@@ -208,7 +208,7 @@ fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier =
         } else if (locked) {
             val style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.textSp())
             BasicText("-- LOCKED -- segure ", style = style)
-            BarGlyphIcon(BarGlyph.Lock, tokens.warn, Modifier.size((density.bodyTextSp + 1).dp))
+            BarGlyphIcon(BarGlyph.Lock, tokens.warn, Modifier.size(textSizeDp(1)))
             BasicText(" 1s", style = style)
         } else {
             val echo = triadState.echo

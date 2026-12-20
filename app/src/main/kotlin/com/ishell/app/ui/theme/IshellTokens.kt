@@ -280,9 +280,6 @@ data class IshellDensity(val compact: Boolean = false, val fontSp: Int = DESIGN_
     /** List-row minimum height: 44dp `comfortable`, 36dp `compact`. */
     val minLineHeightDp: Int get() = if (compact) 36 else 44
 
-    /** The base size as a plain number, for the few glyph boxes sized in dp from it. */
-    val bodyTextSp: Int get() = fontSp
-
     /** The size of text designed at `13 + delta` sp, scaled to the user's `font`. */
     fun textSp(delta: Int = 0): TextUnit = (fontSp * (DESIGN_FONT_SP + delta) / DESIGN_FONT_SP.toFloat()).sp
 

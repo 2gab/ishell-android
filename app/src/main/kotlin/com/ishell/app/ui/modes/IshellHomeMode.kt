@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +44,7 @@ import com.ishell.app.lyrics.LyricsTimeline
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.ascii.AsciiLogoSize
 import com.ishell.app.ui.ascii.AsciiLogoText
+import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.GrowingStack
 import com.ishell.app.ui.components.LYRICS_LINE_INDENT
 import com.ishell.app.ui.components.Pane
@@ -163,13 +165,13 @@ fun IshellHomeMode(
                         nowPlaying(true)
                         gitPane(Modifier.fillMaxWidth())
                     }
-                    GrowingStack(viewport, growing = 0, minGrowing = CAVA_MIN_HEIGHT_WIDE, gap = gap, modifier = Modifier.weight(0.52f), maxGrowing = CAVA_HEIGHT) {
+                    GrowingStack(viewport, growing = 0, minGrowing = maxOf(CAVA_MIN_HEIGHT_WIDE, homeQueueMinHeight()), gap = gap, modifier = Modifier.weight(0.52f), maxGrowing = CAVA_HEIGHT) {
                         cavaAndQueue()
                         lyricsAndMonitor(LYRICS_LINES_WIDE)
                     }
                 }
             } else {
-                GrowingStack(viewport, growing = 1, minGrowing = CAVA_MIN_HEIGHT, gap = gap, maxGrowing = CAVA_HEIGHT) {
+                GrowingStack(viewport, growing = 1, minGrowing = maxOf(CAVA_MIN_HEIGHT, homeQueueMinHeight()), gap = gap, maxGrowing = CAVA_HEIGHT) {
                     nowPlaying(false)
                     cavaAndQueue()
                     lyricsAndMonitor(LYRICS_LINES)
@@ -406,9 +408,14 @@ private fun MetaRow(label: String, value: String, gap: Dp) {
             text = label.padEnd(META_LABEL_COLUMNS),
             style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
         )
-        BasicText(
-            text = value,
-            style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-        )
+        val style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp())
+        // `mp3 320k 44.1k`, `1:01 / 2:42`: without the last parts when there's no room.
+        val separator = mapOf("codec" to " ", "time" to " / ")[label]
+        if (separator != null) {
+            val parts = value.split(separator)
+            FitText(parts.indices.reversed().map { AnnotatedString(parts.take(it + 1).joinToString(separator)) }, style)
+        } else {
+            BasicText(text = value, style = style)
+        }
     }
 }

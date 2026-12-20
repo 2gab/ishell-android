@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,7 @@ import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.app.lyrics.LyricsTimeline
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.ui.components.LYRICS_LINE_INDENT
+import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.PaneActionGlyph
 import com.ishell.app.ui.components.PaneActionGlyphIcon
 import com.ishell.app.ui.components.ScrollIndicator
@@ -405,6 +407,8 @@ private fun OffsetButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(text, maxLines = 1, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp(1)))
+        // Just the number when `−100 ms` or `offset 0` doesn't fit.
+        val number = text.removeSuffix(" ms").removePrefix("offset ")
+        FitText(listOf(AnnotatedString(text), AnnotatedString(number)), TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp(1)))
     }
 }

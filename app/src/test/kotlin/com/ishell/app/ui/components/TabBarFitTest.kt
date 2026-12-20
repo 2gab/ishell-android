@@ -29,4 +29,11 @@ class TabBarFitTest {
         assertTrue(fit(300f).textDelta < TabBarFit.LARGEST)
         assertEquals(TabBarFit.Fit(TabBarFit.SMALLEST, showBattery = false), fit(300f, font = 17))
     }
+
+    @Test
+    fun `past the battery, the volume's number goes before the clock`() {
+        val smallest = TabBarFit.Fit(TabBarFit.SMALLEST, showBattery = false)
+        assertEquals(smallest.copy(showVolumeText = false), fit(260f, font = 17))
+        assertEquals(smallest.copy(showVolumeText = false, showClock = false), fit(215f, font = 17))
+    }
 }

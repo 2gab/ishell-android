@@ -61,4 +61,25 @@ class ModelineStateTest {
         assertEquals("álbuns · 0", context(ModeRegistry.LIBRARY, LibraryUiState(artists = artists, level = LibraryLevel.Albums("Artista 1"))))
         assertNull(context(ModeRegistry.LIBRARY))
     }
+
+    @Test
+    fun `with little room whole segments go, the least important first`() {
+        val full = ModelineState(
+            user = "2gab",
+            chip = ModelineState.Chip("LIBRARY"),
+            playlist = ModelineState.Playlist("uma playlist comprida", dirty = true),
+            transients = listOf(ModelineState.Transient.Scan(50), ModelineState.Transient.Unreadable(2), ModelineState.Transient.Playback(true)),
+            context = "faixas · 7",
+        )
+        fun at(width: Float) = full.fitting(width, charDp = 14f, iconDp = 26f)
+
+        assertEquals(full, at(900f))
+        val noUser = full.copy(user = null)
+        val noContext = noUser.copy(context = null)
+        val noPlayback = noContext.copy(transients = full.transients.dropLast(1))
+        val least = noPlayback.copy(playlist = null)
+        // Each step is what's left when the one before doesn't fit.
+        val steps = (900 downTo 100).map { at(it.toFloat()) }.distinct()
+        assertEquals(listOf(full, noUser, noContext, noPlayback, least), steps)
+    }
 }
