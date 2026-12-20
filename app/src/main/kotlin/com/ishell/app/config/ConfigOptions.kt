@@ -130,6 +130,7 @@ object ConfigOptions {
     val playerWallpaper = ConfigOption.Choice(
         "player_wallpaper", LOOK, IshellConfig.Wallpaper.entries, { it.token }, { it.playerWallpaper }, { c, v -> c.copy(playerWallpaper = v) },
     )
+    val playerCava = ConfigOption.Toggle("player_cava", LOOK, { it.playerCava }, { c, v -> c.copy(playerCava = v) })
     val wallpaperDim = ConfigOption.Ranged(
         "wallpaper_dim", LOOK, IshellConfig.WALLPAPER_DIM, "%", { it.wallpaperDimPercent }, { c, v -> c.copy(wallpaperDimPercent = v) },
     )
@@ -157,7 +158,7 @@ object ConfigOptions {
     val renamed: Map<Pair<String, String>, ConfigOption> = mapOf((PLAYLIST to "intervalo") to autosaveInterval)
 
     val all: List<ConfigOption> = listOf(
-        theme, density, viz, cover, wallpaper, playerWallpaper, wallpaperDim, lyricsStyle, font, panes, fullscreen, autosave, autosaveInterval, history, lockOnScreenOff, nick,
+        theme, density, viz, cover, wallpaper, playerWallpaper, playerCava, wallpaperDim, lyricsStyle, font, panes, fullscreen, autosave, autosaveInterval, history, lockOnScreenOff, nick,
     )
 
     fun byKey(key: String): ConfigOption? = all.firstOrNull { it.key == key }

@@ -111,6 +111,7 @@ import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.components.matchesRofiFilter
+import com.ishell.app.ui.components.cavaOver
 import com.ishell.app.ui.components.modeSwipe
 import com.ishell.app.ui.components.rememberSystemStatus
 import com.ishell.app.ui.components.rememberTriadState
@@ -591,6 +592,7 @@ fun IshellApp(
                             image = (userImage as? UserImage.Ready)?.image,
                             dimPercent = config.wallpaperDimPercent,
                         )
+                        if (cavaOver(config, mode, wallpaperStyle)) Wallpaper(WallpaperStyle.Cava, vizStyle, Modifier.fillMaxSize())
                     }
 
                     if (vizFullscreen) {

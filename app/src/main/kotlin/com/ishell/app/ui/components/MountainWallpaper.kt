@@ -67,6 +67,10 @@ internal fun wallpaperFor(config: IshellConfig, mode: Int, image: UserImage<*> =
     }
 }
 
+/** Whether the visualizer goes over [style] too: `player_cava`, where there is none already. */
+internal fun cavaOver(config: IshellConfig, mode: Int, style: WallpaperStyle): Boolean =
+    config.playerCava && mode == ModeRegistry.PLAYER && style != WallpaperStyle.Cava && config.viz != VizStyle.Off
+
 /** Whether either key wants the phone's wallpaper, so the window has to let it through. */
 internal val IshellConfig.showsSystemWallpaper: Boolean
     get() = wallpaper == IshellConfig.Wallpaper.System || playerWallpaper == IshellConfig.Wallpaper.System

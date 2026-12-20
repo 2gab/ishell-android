@@ -84,6 +84,10 @@ dependency. Packaging the font is work for stage 2, not for this document.
   key's default applies, and the image shows up in `:messages`.
 - **`none`**: solid `bg`.
 
+`player_cava` (default `off`) puts the `cava` over the `player_wallpaper`, whichever it
+is: the same one, at 45%, drawn after the wallpaper and its `wallpaper_dim`. Over
+`player_wallpaper = cava`, or with `viz = off`, it changes nothing.
+
 `wallpaper_dim` (default 40%) darkens `system` and `image` with `bg`: that way `fg`
 passes 4.5:1 inside the panes in every theme, even over white. Text
 outside a pane (the library's path, the playlist's `[1]`) gets, only over
@@ -1056,6 +1060,7 @@ an `accent` border (`ScrollIndicator` if it scrolls). Each row is `key = value`:
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
 | `[look]` | `wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, in every mode except `player` (§2) | `mountains` |
 | `[look]` | `player_wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, only in `player` (§2) | `cava` |
+| `[look]` | `player_cava` | `on` / `off`, the `cava` over the `player_wallpaper` (§2) | `off` |
 | `[look]` | `wallpaper_dim` | 0–90% (step 10), how much `system` and `image` darken (§2) | 40% |
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (step 1), base text size in sp | 13 |

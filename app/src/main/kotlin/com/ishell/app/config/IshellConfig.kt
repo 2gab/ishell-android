@@ -23,6 +23,8 @@ data class IshellConfig(
     /** Behind every mode but the player, which has its own: [playerWallpaper]. */
     val wallpaper: Wallpaper = Wallpaper.Mountains,
     val playerWallpaper: Wallpaper = Wallpaper.Cava,
+    /** The visualizer over [playerWallpaper], whatever it is; no difference over [Wallpaper.Cava]. */
+    val playerCava: Boolean = false,
     /** How much a [Wallpaper.System] or [Wallpaper.Image] wallpaper is darkened, in percent. */
     val wallpaperDimPercent: Int = WALLPAPER_DIM.default,
     /** How the current lyrics line is drawn in mode 6 and the home's `lyrics` pane (docs/design.md §6.6). */

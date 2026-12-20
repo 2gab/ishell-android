@@ -35,6 +35,7 @@ object HelpText {
         HelpLine(":set nick=2gab", "seu nome na modeline; vazio esconde"),
         HelpLine(":set wallpaper=mountains", "fundo de todos os modos menos o player: cava, mountains, system, image ou none"),
         HelpLine(":set player_wallpaper=cava", "fundo do player, com as mesmas opções"),
+        HelpLine(":set player_cava=on", "o cava por cima do fundo do player, seja ele qual for"),
         HelpLine(":wallpaper pick", "escolhe a imagem do fundo"),
         HelpLine(":set wallpaper_dim=40", "escurece o fundo system ou image, de 0 a 90%"),
         HelpLine(":set fullscreen=off", "mostra a barra do sistema"),
