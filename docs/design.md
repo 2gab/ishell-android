@@ -578,6 +578,18 @@ The columns have the height of their own rows, up to the limit of the screen, an
 column, and the root lists the artists in two columns, read from left to
 right.
 
+**Scan.** The library keeps itself up to date: it looks for changes when the app
+opens or comes back to the front and, while it is open, when MediaStore says its
+audio changed (notices are gathered for 2 s). It shows as `⟳ scan N%` in the
+modeline; if nothing changed, nothing shows. `:scan` (or `:rescan`) looks at
+everything now, and tells its progress in the echo too.
+
+It is incremental. Listing the files (address, size, modification time) is cheap
+and comes first; a source that looks as it did in its last scan is left alone. In one
+that changed, only the new or changed files are opened. MediaStore already has the
+tags in its columns; only the files of an added folder are opened for them. A folder
+that can't be listed (its card is out) keeps what it had.
+
 **`+ adicionar a…`** (see [`03c-add-to.png`](design/03c-add-to.png)),
 reachable from the queue (mode `3`, action row) and from the library's preview
 (mode `4`): a `RofiPicker` with a context header (cover + track) and the options

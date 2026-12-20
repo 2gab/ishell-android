@@ -367,7 +367,7 @@ fun IshellApp(
                 // Going to a mode shows it: the full-screen visualizer would stay on top of it.
                 switchMode = { number -> modeViewModel.switchTo(number).also { if (it) vizFullscreen = false } },
                 onQuit = { vizFullscreen = false; modeViewModel.goHome() },
-                onRescan = libraryViewModel::rescanAll,
+                onScan = libraryViewModel::scan,
                 onAddFolderRequested = { addFolder.launch(null) },
                 onSources = { libraryViewModel.uiState.value.sourcesSummary },
                 onQueueAddSelection = {

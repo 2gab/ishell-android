@@ -249,20 +249,20 @@ class CommandRouterTest {
     }
 
     @Test
-    fun `rescan and add-folder run their callback and echo a fixed message`() {
-        var rescanned = false
+    fun `scan and add-folder run their callback and echo a fixed message`() {
+        var scanned = false
         var folderRequested = false
         val libRouter = CommandRouter(
             actions = actions,
             switchMode = { it in existingModes },
             onQuit = {},
-            onRescan = { rescanned = true },
+            onScan = { scanned = true },
             onAddFolderRequested = { folderRequested = true },
         )
 
-        val rescanEcho = libRouter.dispatch(":rescan")
-        assertTrue(rescanned)
-        assertEquals(": rescan", rescanEcho.commandText)
+        val scanEcho = libRouter.dispatch(":scan")
+        assertTrue(scanned)
+        assertEquals(": scan", scanEcho.commandText)
 
         val addFolderEcho = libRouter.dispatch(":add-folder")
         assertTrue(folderRequested)

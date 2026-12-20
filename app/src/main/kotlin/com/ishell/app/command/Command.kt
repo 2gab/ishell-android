@@ -22,8 +22,8 @@ sealed interface Command {
     /** `:q` — docs/design.md §4: always returns to mode `1`. */
     data object Quit : Command
 
-    /** `:rescan` — docs/design.md §6.4: re-scan every known library source. */
-    data object Rescan : Command
+    /** `:scan`, or `:rescan` — docs/design.md §6.4: scans every library source now, changed or not. */
+    data object Scan : Command
 
     /** `:add-folder` — opens the SAF tree picker for a new source. */
     data object AddFolder : Command
@@ -191,7 +191,7 @@ object CommandParser {
             "seek" -> parseSeek(rest)
             "vol" -> parseVolume(rest)
             "set" -> parseSet(rest)
-            "rescan" -> Command.Rescan
+            "scan", "rescan" -> Command.Scan
             "add-folder" -> Command.AddFolder
             "sources" -> Command.Sources
             "queue" -> parseQueue(rest)

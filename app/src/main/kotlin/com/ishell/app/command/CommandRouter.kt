@@ -66,7 +66,7 @@ interface PlayerActions {
  * @param switchMode attempts to switch to the given mode number; returns
  *   `false` if that mode doesn't exist (triggers the vim-style `E492` echo).
  * @param onQuit `:q` handler — always returns to mode `1` (docs/design.md §4).
- * @param onRescan re-scans every known library source (docs/design.md §6.4).
+ * @param onScan scans every library source (docs/design.md §6.4).
  * @param onAddFolderRequested opens the SAF tree picker for a new source;
  *   the actual scan only starts once that picker returns a `Uri`, outside
  *   this synchronous router.
@@ -76,7 +76,7 @@ interface PlayerActions {
  *   nothing is selected.
  *
  * Playlist mode (`3`, docs/design.md §6.3) commands are all fire-and-launch,
- * like [onRescan]/[onAddFolderRequested]: the callback kicks off a suspend
+ * like [onScan]/[onAddFolderRequested]: the callback kicks off a suspend
  * operation (through `QueueController`/`PlaylistViewModel`) and this method
  * returns an immediate, optimistic [Echo]; the real result (success or an
  * `E37`/`E32`-style error) arrives moments later via `playbackEcho`/
@@ -86,7 +86,7 @@ class CommandRouter(
     private val actions: PlayerActions,
     private val switchMode: (Int) -> Boolean,
     private val onQuit: () -> Unit,
-    private val onRescan: () -> Unit = {},
+    private val onScan: () -> Unit = {},
     private val onAddFolderRequested: () -> Unit = {},
     private val onSources: () -> String = { "" },
     private val onQueueAddSelection: () -> String? = { null },
@@ -184,7 +184,7 @@ class CommandRouter(
     fun toggleShuffle(): Echo = dispatch("shuffle")
     fun setVizStyle(style: VizStyle): Echo = setOption("viz", style.token)
     fun vizFullScreen(): Echo = dispatch("viz full")
-    fun rescan(): Echo = dispatch("rescan")
+    fun scan(): Echo = dispatch("scan")
     fun addFolder(): Echo = dispatch("add-folder")
     fun sources(): Echo = dispatch("sources")
     fun queueAddSelection(): Echo = dispatch("queue add")
@@ -258,7 +258,7 @@ class CommandRouter(
             Echo(": shuffle $token", announcement)
         }
         Command.Quit -> { onQuit(); Echo(": q", "modo ishell") }
-        Command.Rescan -> { onRescan(); Echo(": rescan", "escaneando biblioteca") }
+        Command.Scan -> { onScan(); Echo(": scan", "escaneando biblioteca") }
         Command.AddFolder -> { onAddFolderRequested(); Echo(": add-folder", "escolher pasta") }
         Command.Sources -> {
             val summary = onSources().ifBlank { "nenhuma fonte" }

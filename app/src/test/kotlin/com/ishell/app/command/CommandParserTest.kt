@@ -140,7 +140,8 @@ class CommandParserTest {
 
     @Test
     fun `library commands parse with no arguments`() {
-        assertEquals(ParseResult.Ok(Command.Rescan), CommandParser.parse(":rescan"))
+        assertEquals(ParseResult.Ok(Command.Scan), CommandParser.parse(":scan"))
+        assertEquals(ParseResult.Ok(Command.Scan), CommandParser.parse(":rescan"))
         assertEquals(ParseResult.Ok(Command.AddFolder), CommandParser.parse(":add-folder"))
         assertEquals(ParseResult.Ok(Command.Sources), CommandParser.parse(":sources"))
     }

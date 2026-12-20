@@ -26,6 +26,7 @@ import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobState
 import com.ishell.app.library.LibraryScanner
 import com.ishell.app.library.LibraryViewModel
+import com.ishell.app.library.ScanSignatures
 import com.ishell.app.library.ScanState
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.ModeViewModel
@@ -192,8 +193,9 @@ class MonitorInstrumentedTest {
                 // The real MediaStore scan, over and over: long enough to be caught running on any library.
                 libraryModel.launchScan {
                     assertNotEquals("a scan must not block the screen", Looper.getMainLooper(), Looper.myLooper())
-                    val library = app.library()
-                    while (true) LibraryScanner.scanMediaStore(app, library) { _, _ -> }
+                    val signatures = ScanSignatures(app.getSharedPreferences("monitor-instrumented-test", Context.MODE_PRIVATE))
+                    val scanner = LibraryScanner(app, app.library(), signatures)
+                    while (true) scanner.pending(force = true).forEach { it.scan { _, _ -> } }
                     @Suppress("UNREACHABLE_CODE")
                     error("only a kill ends this scan")
                 }
