@@ -5,6 +5,7 @@ package com.ishell.app.ui.modes
 import com.ishell.app.config.IshellConfig
 import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.ui.components.WallpaperStyle
+import com.ishell.app.ui.components.cavaOver
 import com.ishell.app.ui.components.showsSystemWallpaper
 import com.ishell.app.ui.components.wallpaperFor
 import com.ishell.app.wallpaper.UserImage
@@ -43,6 +44,18 @@ class PlayerModeTest {
         ModeRegistry.statusLine.forEach { assertEquals(WallpaperStyle.Mountains, wallpaperFor(off, it.number)) }
         val none = off.copy(wallpaper = IshellConfig.Wallpaper.None, playerWallpaper = IshellConfig.Wallpaper.None)
         ModeRegistry.statusLine.forEach { assertEquals(WallpaperStyle.None, wallpaperFor(none, it.number)) }
+    }
+
+    @Test
+    fun `player_cava puts the visualizer over any wallpaper, only in the player`() {
+        IshellConfig.Wallpaper.entries.forEach { wallpaper ->
+            val config = IshellConfig(playerWallpaper = wallpaper, playerCava = true)
+            val style = wallpaperFor(config, ModeRegistry.PLAYER, UserImage.Ready(Unit))
+            assertEquals("$wallpaper", wallpaper != IshellConfig.Wallpaper.Cava, cavaOver(config, ModeRegistry.PLAYER, style))
+            assertFalse(cavaOver(config.copy(playerCava = false), ModeRegistry.PLAYER, style))
+            assertFalse(cavaOver(config.copy(viz = VizStyle.Off), ModeRegistry.PLAYER, style))
+            assertFalse(cavaOver(config, ModeRegistry.HOME, WallpaperStyle.Mountains))
+        }
     }
 
     @Test

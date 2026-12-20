@@ -18,6 +18,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,7 +43,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -52,6 +59,7 @@ import com.ishell.app.BuildConfig
 import com.ishell.app.IshellApplication
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.backup.BackupException
 import com.ishell.app.command.Echo
 import com.ishell.app.command.HelpText
 import com.ishell.app.command.MoveDirection
@@ -63,6 +71,7 @@ import com.ishell.app.config.IshellConfig
 import com.ishell.app.history.RecentPlay
 import com.ishell.app.history.RecentPlays
 import com.ishell.app.library.LibraryCoverCache
+import com.ishell.app.library.LibraryLevel
 import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.app.lyrics.LyricsTimeline
@@ -84,6 +93,9 @@ import com.ishell.app.ui.components.FullscreenEffect
 import com.ishell.app.ui.components.ListPicker
 import com.ishell.app.ui.components.LocalPictureWallpaper
 import com.ishell.app.ui.components.LockHoldState
+import com.ishell.app.ui.components.DEFAULT_ECHO
+import com.ishell.app.ui.components.MODE_NAV_ECHO
+import com.ishell.app.ui.components.ModeNavBar
 import com.ishell.app.ui.components.Modeline
 import com.ishell.app.ui.components.ModelineState
 import com.ishell.app.ui.components.RofiPicker
@@ -100,6 +112,8 @@ import com.ishell.app.ui.components.Wallpaper
 import com.ishell.app.ui.components.WallpaperStyle
 import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.components.matchesRofiFilter
+import com.ishell.app.ui.components.cavaOver
+import com.ishell.app.ui.components.modeSwipe
 import com.ishell.app.ui.components.rememberSystemStatus
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.components.showsSystemWallpaper
@@ -125,11 +139,13 @@ import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.app.wallpaper.UserImage
 import com.ishell.player.VizStyle
+import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -210,6 +226,44 @@ fun IshellApp(
         val addFolder = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree(),
         ) { uri -> uri?.let { libraryViewModel.addFolder(it) } }
+
+        // `:export` and `:import!` (docs/design.md §6.9).
+        fun backupEcho(command: String, outcome: Result<String>) {
+            val problem = outcome.exceptionOrNull()?.let { (it as? BackupException)?.message ?: "não foi possível usar o arquivo" }
+            triadState.postEcho(Echo(": $command · ${problem ?: outcome.getOrNull()}", problem ?: outcome.getOrNull().orEmpty(), isError = problem != null))
+        }
+        val saveExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) scope.launch {
+                // The app's scope: leaving the screen doesn't cut the file short.
+                val saved = app.applicationScope.async {
+                    runCatching {
+                        (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")).use { app.backup.export(it, configStore.text()) }
+                        "playlists, histórico e config salvos"
+                    }
+                }.await()
+                backupEcho("export", saved)
+            }
+        }
+        val openImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                val ready = app.applicationScope.async {
+                    runCatching { (app.contentResolver.openInputStream(uri) ?: throw IOException("no stream")).use { app.backup.stage(it) } }
+                }.await()
+                if (ready.isSuccess) app.restart() else backupEcho("import!", ready.map { "" })
+            }
+        }
+        fun pickFile(command: String, launch: () -> Unit) = try {
+            launch()
+        } catch (_: ActivityNotFoundException) {
+            scope.launch { triadState.postEcho(Echo(": $command · nenhum seletor de arquivos", "este aparelho não tem seletor de arquivos", isError = true)) }
+            Unit
+        }
+        LaunchedEffect(app) {
+            if (app.justImported) {
+                app.justImported = false
+                backupEcho("import!", Result.success("playlists, histórico e config restaurados"))
+            }
+        }
 
         // `wallpaper = image` (docs/design.md §2).
         val userImage by app.userWallpaper.image.collectAsState()
@@ -350,6 +404,7 @@ fun IshellApp(
         var aboutRequested by rememberSaveable { mutableStateOf(false) }
         var messagesOpen by rememberSaveable { mutableStateOf(false) }
         var helpOpen by rememberSaveable { mutableStateOf(false) }
+        var rootsOpen by rememberSaveable { mutableStateOf(false) }
         val messages by app.messageLog.messages.collectAsState()
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
@@ -367,9 +422,16 @@ fun IshellApp(
                 // Going to a mode shows it: the full-screen visualizer would stay on top of it.
                 switchMode = { number -> modeViewModel.switchTo(number).also { if (it) vizFullscreen = false } },
                 onQuit = { vizFullscreen = false; modeViewModel.goHome() },
-                onRescan = libraryViewModel::rescanAll,
-                onAddFolderRequested = { addFolder.launch(null) },
-                onSources = { libraryViewModel.uiState.value.sourcesSummary },
+                onScan = libraryViewModel::scan,
+                onAddRoot = {
+                    try {
+                        addFolder.launch(null)
+                    } catch (_: ActivityNotFoundException) {
+                        scope.launch { triadState.postEcho(Echo(": library add · nenhum seletor de pastas", "este aparelho não tem seletor de pastas", isError = true)) }
+                    }
+                },
+                onListRoots = { rootsOpen = true },
+                onRemoveRoot = libraryViewModel::removeRoot,
                 onQueueAddSelection = {
                     libraryViewModel.uiState.value.previewTrack?.also { playerViewModel.queueAddFromLibrary(it) }?.title
                 },
@@ -451,6 +513,9 @@ fun IshellApp(
                         app.messageLog.markSeen()
                     }
                 },
+                onExport = { pickFile("export") { saveExport.launch("ishell-${LocalDate.now()}.zip") } },
+                // Not every file manager knows a zip by its type; what isn't an export is refused when read.
+                onImport = { pickFile("import!") { openImport.launch(arrayOf("*/*")) } },
                 onPickWallpaper = { pickWallpaper(ConfigOptions.wallpaper.key) },
                 onVizFullScreen = { vizFullscreen = true },
                 onHelp = { helpOpen = true },
@@ -481,6 +546,21 @@ fun IshellApp(
             }
         }
 
+        // The modeline as navigation (docs/design.md §3.1), from a tap on the mode's chip.
+        var navOpen by remember { mutableStateOf(false) }
+        var navBounds by remember { mutableStateOf(Rect.Zero) }
+        var echoBeforeNav by remember { mutableStateOf(DEFAULT_ECHO) }
+        fun openNav() {
+            echoBeforeNav = triadState.echo
+            triadState.applyEcho(MODE_NAV_ECHO)
+            navOpen = true
+        }
+        fun closeNav() {
+            navOpen = false
+            if (triadState.echo == MODE_NAV_ECHO) triadState.postEcho(echoBeforeNav)
+        }
+        LaunchedEffect(locked, triadState.isEditing) { if (navOpen && (locked || triadState.isEditing)) closeNav() }
+
         // docs/design.md §4: back always returns to mode 1; from mode 1, back
         // exits the app (no BackHandler claims that case, so the system default
         // applies). Routed through the same CommandRouter as `:q` so back also
@@ -488,10 +568,14 @@ fun IshellApp(
         // (docs/design.md §8), not just typed/tapped commands.
         BackHandler(enabled = mode != ModeRegistry.HOME) { triadState.applyEcho(router.quit()) }
 
-        // Composed (and so added to the back dispatcher) after the one above, so while the
+        // Inside an artist or an album, back goes up a level first (docs/design.md §6.4).
+        BackHandler(enabled = mode == ModeRegistry.LIBRARY && libraryUiState.level != LibraryLevel.Artists) { libraryViewModel.up() }
+
+        // Composed (and so added to the back dispatcher) after the ones above, so while the
         // zoom is open it takes priority: back closes *it*, not the whole mode (docs/design.md
         // §5 -- `↙`/back here only ever collapses the zoom, it never also navigates to mode 1).
         BackHandler(enabled = vizFullscreen) { vizFullscreen = false }
+        BackHandler(enabled = navOpen) { closeNav() }
 
         // Solid `bg` across the *entire* screen first, including under the system
         // bars -- edge-to-edge means this app draws there too, and it must never
@@ -503,6 +587,21 @@ fun IshellApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .modeSwipe(
+                        currentMode = mode,
+                        // Over the open `:` line or the full-screen visualizer, ← → have their own meaning.
+                        enabled = !triadState.isEditing && !vizFullscreen,
+                        excludes = { navOpen && it in navBounds },
+                        onSelectMode = { number -> triadState.applyEcho(router.switchToMode(number)) },
+                    )
+                    // A touch outside the open navigation closes it, and goes on to whatever it was meant for.
+                    .pointerInput(navOpen) {
+                        if (!navOpen) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (down.position !in navBounds) closeNav()
+                        }
+                    }
                     // Locked, TalkBack finds only the overlay's own "destravar".
                     .then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)
                     .windowInsetsPadding(WindowInsets.safeDrawing),
@@ -537,6 +636,7 @@ fun IshellApp(
                             image = (userImage as? UserImage.Ready)?.image,
                             dimPercent = config.wallpaperDimPercent,
                         )
+                        if (cavaOver(config, mode, wallpaperStyle)) Wallpaper(WallpaperStyle.Cava, vizStyle, Modifier.fillMaxSize())
                     }
 
                     if (vizFullscreen) {
@@ -905,6 +1005,14 @@ fun IshellApp(
                             onDismiss = { messagesOpen = false },
                         )
                     }
+                    if (rootsOpen) {
+                        ListPicker(
+                            title = "library · raízes",
+                            rows = libraryViewModel.rootRows(),
+                            command = ":library add · :library rm",
+                            onDismiss = { rootsOpen = false },
+                        )
+                    }
                     if (helpOpen) {
                         ListPicker(
                             title = "help · comandos",
@@ -946,7 +1054,13 @@ fun IshellApp(
                 }
 
                 val scanState = libraryUiState.scanState
-                Modeline(
+                if (navOpen) ModeNavBar(
+                    currentMode = mode,
+                    onSelect = { number -> closeNav(); triadState.applyEcho(router.switchToMode(number)) },
+                    onClose = ::closeNav,
+                    modifier = Modifier.onGloballyPositioned { navBounds = it.boundsInRoot() },
+                ) else Modeline(
+                    onOpenNav = ::openNav,
                     state = ModelineState(
                         user = config.nick.ifEmpty { null },
                         chip = ModelineState.chip(mode, editing = triadState.isEditing, locked = locked),

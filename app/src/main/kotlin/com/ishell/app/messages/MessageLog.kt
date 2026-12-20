@@ -24,7 +24,7 @@ class MessageLog {
     private val _messages = MutableStateFlow(Messages())
     val messages: StateFlow<Messages> = _messages.asStateFlow()
 
-    /** A new scan reads every file again, so what the last one couldn't read no longer counts. */
+    /** `:scan` tries again every file that couldn't be read, so the last answer no longer counts. */
     fun scanStarted() = forget(UnreadableFile.Source.Scan)
 
     /** Another picture was chosen, so the one that couldn't be read no longer matters. */

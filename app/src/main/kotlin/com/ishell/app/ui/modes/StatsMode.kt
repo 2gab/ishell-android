@@ -499,13 +499,20 @@ private fun TotalsPane(snapshot: StatsSnapshot?, today: LocalDate, firstDayOfWee
             )
             BoxWithConstraints {
                 // Two to a row, unless a number would be cut.
-                val inPairs = maxWidth * (1f - TOTALS_LEFT) >= charsWidth(TOTALS_KEY_WIDTH - 1 + TOTALS_NUMBER_CHARS, totalsDelta())
+                val width = maxWidth
+                val inPairs = width * (1f - TOTALS_LEFT) >= charsWidth(TOTALS_KEY_WIDTH - 1 + TOTALS_NUMBER_CHARS, totalsDelta())
                 Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
                     if (inPairs) {
+                        val char = charsWidth(1, totalsDelta())
+                        val leftWidth = totalsLeftWidth(
+                            width, char,
+                            leftChars = TOTALS_KEY_WIDTH + maxOf(time.length, streak.length),
+                            rightChars = TOTALS_KEY_WIDTH - 1 + maxOf("$plays · $perDay".length, new.length),
+                        )
                         cells.chunked(2).forEach { (left, right) ->
                             Row {
-                                left(Modifier.weight(TOTALS_LEFT), TOTALS_KEY_WIDTH)
-                                right(Modifier.weight(1f - TOTALS_LEFT), TOTALS_KEY_WIDTH - 1)
+                                left(Modifier.width(leftWidth).padding(end = char), TOTALS_KEY_WIDTH)
+                                right(Modifier.weight(1f), TOTALS_KEY_WIDTH - 1)
                             }
                         }
                     } else {
@@ -553,6 +560,17 @@ private const val TOTALS_KEY_WIDTH = 8
 
 /** The left column's share: `48d · best 58` is longer than anything on the right. */
 private const val TOTALS_LEFT = 0.54f
+
+/**
+ * The left column, a space ([char] wide) at its end included, so that nothing
+ * in it touches the right one: its share, or more for a `108d · best 108`
+ * if the right one can spare it.
+ */
+internal fun totalsLeftWidth(width: Dp, char: Dp, leftChars: Int, rightChars: Int): Dp {
+    val share = width * TOTALS_LEFT
+    val needed = char * (leftChars + 1)
+    return if (needed > share && width - needed >= char * rightChars) needed else share
+}
 
 // --- Top --------------------------------------------------------------------
 

@@ -4,7 +4,6 @@ package com.ishell.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -94,8 +92,8 @@ internal object TabBarFit {
 /**
  * The top bar, in every mode (docs/design.md §4): the modes' numbers, then
  * the padlock, the volume — and, when `fullscreen` hides the system's own, the battery
- * and the clock ([system]). A tap on a number or a swipe along the bar runs
- * the very same `:N` as typing it.
+ * and the clock ([system]). A tap on a number runs the very same `:N` as
+ * typing it; a swipe along the bar is the whole screen's ([modeSwipe]).
  */
 @Composable
 fun TabBar(
@@ -117,7 +115,6 @@ fun TabBar(
     // Tab extents in root px, recorded as they're placed (a plain map: reading it never recomposes).
     val tabExtents = remember { mutableMapOf<Int, Pair<Float, Float>>() }
     var barLeftInRoot by remember { mutableFloatStateOf(0f) }
-    val latestMode by rememberUpdatedState(currentMode)
     val latestOnSelect by rememberUpdatedState(onSelectMode)
     Column(modifier.background(tokens.bar)) {
         BoxWithConstraints(
@@ -131,22 +128,6 @@ fun TabBar(
                         val targets = tabExtents.map { (mode, extent) -> StatusLineNav.Target(mode, extent.first, extent.second) }
                         StatusLineNav.modeAt(offset.x + barLeftInRoot, targets, StatusLineNav.MIN_TARGET_DP.dp.toPx())
                             ?.let { latestOnSelect(it) }
-                    }
-                }
-                // Swipe ← / → on this bar only; mode-internal gestures live in the panes below.
-                .pointerInput(Unit) {
-                    val velocity = VelocityTracker()
-                    var totalDx = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { velocity.resetTracking(); totalDx = 0f },
-                        onDragEnd = {
-                            StatusLineNav.swipeTarget(latestMode, totalDx, velocity.calculateVelocity().x, density = this.density)
-                                ?.let { latestOnSelect(it) }
-                        },
-                    ) { change, dragAmount ->
-                        velocity.addPosition(change.uptimeMillis, change.position)
-                        totalDx += dragAmount
-                        change.consume()
                     }
                 }
                 .padding(horizontal = 6.dp),

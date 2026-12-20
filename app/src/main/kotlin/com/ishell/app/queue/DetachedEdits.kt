@@ -24,7 +24,7 @@ interface DetachedEdits {
 }
 
 class PrefsDetachedEdits(context: Context) : DetachedEdits {
-    private val prefs = context.getSharedPreferences("ishell_queue", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override suspend fun load() = withContext(Dispatchers.IO) { prefs.getBoolean(KEY, false) }
 
@@ -33,7 +33,8 @@ class PrefsDetachedEdits(context: Context) : DetachedEdits {
         withContext(Dispatchers.IO) { prefs.edit(commit = true) { putBoolean(KEY, edited) } }
     }
 
-    private companion object {
-        const val KEY = "detached_edited"
+    companion object {
+        const val PREFS_NAME = "ishell_queue"
+        private const val KEY = "detached_edited"
     }
 }

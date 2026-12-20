@@ -84,6 +84,10 @@ dependency. Packaging the font is work for stage 2, not for this document.
   key's default applies, and the image shows up in `:messages`.
 - **`none`**: solid `bg`.
 
+`player_cava` (default `off`) puts the `cava` over the `player_wallpaper`, whichever it
+is: the same one, at 45%, drawn after the wallpaper and its `wallpaper_dim`. Over
+`player_wallpaper = cava`, or with `viz = off`, it changes nothing.
+
 `wallpaper_dim` (default 40%) darkens `system` and `image` with `bg`: that way `fg`
 passes 4.5:1 inside the panes in every theme, even over white. Text
 outside a pane (the library's path, the playlist's `[1]`) gets, only over
@@ -220,6 +224,15 @@ track name, time, queue or volume in it. A segment with nothing to say disappear
   period (`7d`, `30d`, `2026`, `all`); in `playlist`, the playlist being compared
   while a diff is open (`vs estrada`). In the other modes, empty.
 
+**Navigation.** Tapping the MODE chip turns the line into
+`✕ ▶ home ▶ play ▶ list ▶ lib ▶ lyr ▶ mon ▶ stat ▶ cfg`: the current mode in the
+accent chip, the others alternating two dark tones (`deepDark` at 22% over `panel`, and
+`surface`), the `✕` over `deepDark`. The echo says `: toque num modo · ✕ fecha`. A tap
+on a mode goes there and the line is the modeline again. The `✕`, a tap on the current
+mode, back, 5 s without a touch or a touch anywhere else close it; that touch also
+does what it was meant to. It fits in 360dp with the default `font`, the words getting
+closer, and scrolls sideways with a larger one.
+
 When width runs short, it is the playlist name that gets shortened. Where `deepDark` or
 `surface` don't give 4.5:1 with the text (`gruvbox`, `nord`), the segment's background
 darkens towards `bg` only until it passes. `⎇`, `⟳` and `⏸` are drawn:
@@ -275,8 +288,14 @@ in [`04-library.png`](design/04-library.png) and
 [`05-podcast.png`](design/05-podcast.png) as `5•` — the same role as i3's
 urgent workspace.
 
-Navigation: the back button/gesture always leads to mode `1`; from mode
+Navigation: the back button/gesture leads to mode `1`, except inside an artist or
+an album of the library, where it goes up one level (§6.4); from mode
 `1`, back leaves the app ([ADR 0005](adr/0005-defaults.md)).
+
+Every mode also opens by name, `:home :player :playlist :library :lyrics :monitor
+:stats :config`, and by its short name in the modeline's navigation (§3.1), `:list :lib
+:lyr :mon :stat :cfg`, with the same arguments (`:lib add`, `:stat month`). The one
+exception is `:play`, which plays: the player is `:player` or `:2`.
 
 ### Tab bar
 
@@ -306,20 +325,26 @@ are identical to those of the typed command.
   center wins. Each number has the `contentDescription`
   "modo N, label" (e.g. "modo 2, player"), the tab role and the selected
   state on the current mode.
-- **Horizontal drag over the bar**: `←` goes to the next mode,
+
+### Gestures
+
+- **← → anywhere on the screen**: `←` goes to the next mode,
   `→` to the previous one, cycling only through the implemented modes (from the last
   back to the first and vice versa). The `c` stays out of this cycle: the drag
   never leads to mode `C`, and from it `←` goes to `1` and `→` to the last
   mode. It counts as a drag from 56dp of
   distance, or from 24dp in a fast gesture (≥800dp/s); below that it is treated
   as a tap, so that a trembling finger doesn't change modes.
-- **Where it does NOT apply**: the drag is only recognized inside the tab bar.
-  The gestures inside the modes stay the same and don't change modes (`← →`
-  skip on the player's cover, swipe `←` removes in mode `3`'s queue, swipe `→`
-  goes up a level in the library), the swipe `↑` on the command/echo line still
-  opens the `:` input, and Android's edge back gesture still
-  belongs to the system (it leads to mode `1`, see above) — the bar doesn't
-  ask for system gesture exclusion.
+- **Where ← → means something else**: on the player's cover it skips the track (§6.2),
+  on the progress it seeks, and whatever scrolls sideways scrolls (the modeline's
+  navigation, §3.1). In a picker and over the open `:` line it changes nothing behind
+  them, and in the full-screen visualizer it skips the track. The edges of the screen
+  belong to Android's back gesture: a drag that starts inside the system's gesture
+  insets is never a swipe, and the app doesn't ask for system gesture exclusion.
+- **↕** scrolls, except in the player, where it is the volume (§6.2). The
+  swipe `↑` on the echo line opens the `:` input.
+- **Holding first** is for a row's own gestures: in mode `3`'s queue, hold and drag
+  `↕` to reorder or `←` to remove (the action row below does both too).
 
 ## 5. Panes
 
@@ -381,7 +406,9 @@ lists/choices; all four exist as reusable `@Composable`s in
   them, a caption in `faint` with the equivalent command (e.g.
   `= :add-to road-trip`). It closes with the system's back, a tap outside the pane,
   or the `esc` chip; the filter field only opens the keyboard when the picker has
-  a text field. Uses: a playlist's `⋯` menu, `+ nova playlist…`,
+  a text field. The rows scroll, with the `ScrollIndicator` when they don't fit, and the
+  list opens with the current one in view; every list filters as you type. With little
+  height (landscape with the keyboard open) the footer gives its place to the rows. Uses: a playlist's `⋯` menu, `+ nova playlist…`,
   `+ adicionar a…` (section 6.3).
 - **`Stepper`** (`[−] value [+]`, targets ≥44dp even with the box drawn
   smaller; `ui/components/Stepper.kt`): tap = one step, hold = repeats with
@@ -463,9 +490,12 @@ feed the screen's theme). Everything centered and floating over the
 
 - **Cover** in a 2dp frame in `accent`, up to 80% of the width, with dark
   lines on top like an old TV, `● now playing` interrupting the top
-  border and the position in the queue (`1 / 14`) the bottom one. Dragging sideways
+  border and the position in the queue (`1 / 14`) the bottom one. Playing, the `●` is in
+  `ok` with a light glow, fading to 35% and back every 2.4 s (always lit with "remove
+  animations" on); paused, it stands still in `faint`. Dragging sideways
   changes the track, and the echo also shows the gesture, with the command in `ok`
-  (`: next ← swipe na capa`); up or down, it changes the volume.
+  (`: next ← swipe na capa`). Dragging up or down, on the cover or anywhere else on
+  the player, changes the volume.
 - **Title** in bold `accent`, `artist · album · year` and
   `mp3 320k 44.1k · plays 9`, centered on a `panel` background.
 - **Progress** in `■`, with the times at the ends; tapping or dragging seeks.
@@ -570,13 +600,37 @@ of the old `▶`. `ScrollIndicator` (section 5.1) in the album and
 track columns when they exceed the visible area. Bottom `preview` pane with cover,
 duration/codec, play count and date, identity status (`mbid ✓`) and
 `[+ adicionar a…]` (opens the "adicionar a…" `RofiPicker` described below,
-for the track in the preview). Footer: `swipe → up a level · tap: open ·
+for the track in the preview). Footer: `back: up a level · tap: open ·
 hold: queue`.
 
 The columns have the height of their own rows, up to the limit of the screen, and the
 `preview` only appears with a track selected. In landscape it is the third
 column, and the root lists the artists in two columns, read from left to
 right.
+
+**Going up.** A tap on the upper level, be it its column on the left or the path at the
+top, goes up one level, and so does Android's back, until the root; there, back leads to
+mode `1` as everywhere (§4). The upper column opens where it was.
+
+**Scan.** The library keeps itself up to date: it looks for changes when the app
+opens or comes back to the front and, while it is open, when MediaStore says its
+audio changed (notices are gathered for 2 s). It shows as `⟳ scan N%` in the
+modeline; if nothing changed, nothing shows. `:scan` (or `:rescan`) looks at
+everything now, and tells its progress in the echo too.
+
+It is incremental. Listing the files (address, size, modification time) is cheap
+and comes first; a source that looks as it did in its last scan is left alone. In one
+that changed, only the new or changed files are opened. MediaStore already has the
+tags in its columns; only the files of an added folder are opened for them. A folder
+that can't be listed (its card is out) keeps what it had.
+
+**Roots.** Root 1 is always there: the device's music as MediaStore lists it,
+`Music/` and the rest. `:library add` opens Android's folder picker and adds one more,
+on the device or on a card; the app keeps a permission to read that folder only.
+`:library ls` lists them, numbered, and `:library rm <n>` takes one out of the library
+and gives its permission back: the files stay, and its tracks stay in the playlists as
+unavailable until they are found again. `:add-folder` and `:sources` still work, as
+`:library add` and `:library ls`.
 
 **`+ adicionar a…`** (see [`03c-add-to.png`](design/03c-add-to.png)),
 reachable from the queue (mode `3`, action row) and from the library's preview
@@ -622,7 +676,7 @@ stacked on the left, the lyrics in the rest):
 - **Mini now playing**: cover, title in `accent`, `artist · 1:12 / 5:20`
   and `2 ↗`. Tapping anywhere opens mode `2` (echo `: 2`).
 - **Lyrics pane** (2dp `accent` border, like the main pane of
-  mode `C`): label `lyrics · synced`, `lyrics · plain` or just `lyrics` on the
+  mode `C`): label `lyrics · synced`, `lyrics · sem sincronia` or just `lyrics` on the
   left; on the right, the origin and the granularity — `lrc · linha`,
   `lrc · palavra`, `tag · linha`, `tag · palavra` or `plain`.
   - **Synced**: the line's time on the left (`faint`, the current one's in
@@ -634,8 +688,9 @@ stacked on the left, the lyrics in the rest):
     time written on the line; the seek itself lands exactly where the line
     becomes current with the offset applied). A line without text (instrumental
     pause) appears as `·`.
-  - **Plain** (no times): static scrollable text in `fg`, label
-    `lyrics · plain`; the offset buttons are disabled (`faint`).
+  - **Plain** (no times): static scrollable text in `fg`, with
+    `sem sincronia` in `faint` in the label, so that it doesn't look like a
+    synced one that got stuck; a `.lrc` next to the audio takes its place. The offset buttons are disabled (`faint`).
   - **No lyrics**: in `faint`, centered,
     `sem letra · coloque <nome-do-arquivo>.lrc ao lado do áudio` (with the
     file's real name); with no track, `sem letra · nada tocando`.
@@ -653,7 +708,7 @@ stacked on the left, the lyrics in the rest):
    persisted grant; for a MediaStore track, the file's path
    is mapped to the SAF folder that covers it, if there is one. `READ_MEDIA_AUDIO`
    (API 33+) gives no access to text files, so a library made only
-   of MediaStore needs the folder added once with `:add-folder`
+   of MediaStore needs the folder added once with `:library add`
    to see `.lrc`; on API ≤ 32 reading the file directly also
    works. Files above 512 KiB are ignored. All the
    recording's locations are tried, the preferred one first. Opening
@@ -1005,6 +1060,7 @@ an `accent` border (`ScrollIndicator` if it scrolls). Each row is `key = value`:
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
 | `[look]` | `wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, in every mode except `player` (§2) | `mountains` |
 | `[look]` | `player_wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, only in `player` (§2) | `cava` |
+| `[look]` | `player_cava` | `on` / `off`, the `cava` over the `player_wallpaper` (§2) | `off` |
 | `[look]` | `wallpaper_dim` | 0–90% (step 10), how much `system` and `image` darken (§2) | 40% |
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (step 1), base text size in sp | 13 |
@@ -1130,6 +1186,18 @@ is migrated. The key `[playlist] intervalo`, the name used before
 `autosave_interval`, is migrated on opening: the value is read, the file is
 rewritten at once with `autosave_interval` and the old key goes away (if both
 exist, `autosave_interval` is the valid one).
+
+**Export and import**: `:export` saves one file where the system's picker says
+(`ishell-<date>.zip`), with no password. Inside: `library.sqlite3`, a copy of the core's
+database (playlists with all their commits, the queue, the listening history and the index they
+refer to), `config.toml` and `ishell-export.txt`, with `format = 1`, the database's schema and the
+app's version. No audio, no `wallpaper` image and no lyrics offsets. `:import` only says
+`use :import! para confirmar` in `warn`, since it replaces all of it; `:import!` opens the picker.
+The file is read and checked whole first (a newer format or schema, an incomplete one or one
+that doesn't open is refused in the echo, with nothing changed), then the app opens again
+with it in place: the core keeps its database open while the app runs, so the swap is made at
+the start. The next scan reads everything again; on another device, the tracks link to the
+files there by their tags (§6.3), and added folders have to be added again.
 
 ## 7. Visualizer
 

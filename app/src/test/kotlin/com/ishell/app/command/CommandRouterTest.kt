@@ -249,33 +249,52 @@ class CommandRouterTest {
     }
 
     @Test
-    fun `rescan and add-folder run their callback and echo a fixed message`() {
-        var rescanned = false
+    fun `scan and add-folder run their callback and echo a fixed message`() {
+        var scanned = false
         var folderRequested = false
         val libRouter = CommandRouter(
             actions = actions,
             switchMode = { it in existingModes },
             onQuit = {},
-            onRescan = { rescanned = true },
-            onAddFolderRequested = { folderRequested = true },
+            onScan = { scanned = true },
+            onAddRoot = { folderRequested = true },
         )
 
-        val rescanEcho = libRouter.dispatch(":rescan")
-        assertTrue(rescanned)
-        assertEquals(": rescan", rescanEcho.commandText)
+        val scanEcho = libRouter.dispatch(":scan")
+        assertTrue(scanned)
+        assertEquals(": scan", scanEcho.commandText)
 
         val addFolderEcho = libRouter.dispatch(":add-folder")
         assertTrue(folderRequested)
-        assertEquals(": add-folder", addFolderEcho.commandText)
+        assertEquals(": library add", addFolderEcho.commandText)
     }
 
     @Test
-    fun `sources echoes the provided summary, or a fallback when blank`() {
-        val withSources = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onSources = { "2 mediastore, saf_tree" })
-        assertEquals(": sources 2 mediastore, saf_tree", withSources.dispatch(":sources").commandText)
-
-        val withNoSources = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onSources = { "" })
-        assertEquals(": sources nenhuma fonte", withNoSources.dispatch(":sources").commandText)
+    fun `library handles its roots, and bare goes to the mode`() {
+        val modes = mutableListOf<Int>()
+        var listed = 0
+        val libRouter = CommandRouter(
+            actions = actions,
+            switchMode = { modes += it; true },
+            onQuit = {},
+            onListRoots = { listed++ },
+            onRemoveRoot = { number ->
+                when (number) {
+                    1 -> RemoveRootResult.Default
+                    2 -> RemoveRootResult.Removed("Music/vinis")
+                    else -> RemoveRootResult.Unknown
+                }
+            },
+        )
+        libRouter.dispatch(":library")
+        assertEquals(listOf(4), modes)
+        assertEquals(": library ls", libRouter.dispatch(":library ls").commandText)
+        assertEquals(1, listed)
+        assertEquals(": library rm 2 · Music/vinis", libRouter.dispatch(":library rm 2").commandText)
+        assertTrue(libRouter.dispatch(":library rm 1").isWarn)
+        assertEquals("E474: Invalid argument: library rm 9", libRouter.dispatch(":library rm 9").commandText)
+        assertEquals("E474: Invalid argument: library rm x", libRouter.dispatch(":library rm x").commandText)
+        assertEquals("E471: Argument required: library rm", libRouter.dispatch(":library rm").commandText)
     }
 
     @Test
@@ -541,5 +560,17 @@ class CommandRouterTest {
         assertFalse(lock.locked.value)
         lock.onScreenOff(enabled = true)
         assertTrue(lock.locked.value)
+    }
+
+    @Test
+    fun `import only opens the picker once confirmed`() {
+        val opened = ArrayList<String>()
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onExport = { opened += "export" }, onImport = { opened += "import" })
+        assertTrue(router.dispatch(":import").isWarn)
+        assertEquals(emptyList<String>(), opened)
+        assertEquals(": import!", router.dispatch(":import!").commandText)
+        assertEquals(": export", router.dispatch(":export").commandText)
+        assertTrue(router.dispatch(":import x").isError)
+        assertEquals(listOf("import", "export"), opened)
     }
 }

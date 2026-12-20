@@ -6,9 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,7 +41,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -72,6 +71,7 @@ import com.ishell.app.ui.components.FirstThatFits
 import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.PaneActionGlyph
 import com.ishell.app.ui.components.PaneActionGlyphIcon
+import com.ishell.app.ui.components.NowPlayingDot
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.components.charsWidth
 import com.ishell.app.ui.components.textSizeDp
@@ -79,16 +79,12 @@ import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.volumeIndexToPercent
-import kotlin.math.abs
-
-/** Below this drag distance, a cover gesture hasn't committed to an axis yet (docs/design.md §6.2). */
-private val AXIS_LOCK_THRESHOLD = 12.dp
 
 /** Total horizontal drag needed on the cover to count as a prev/next swipe, not a stray touch. */
 private val SWIPE_THRESHOLD = 56.dp
 
 /**
- * Vertical drag distance on the cover worth one real `STREAM_MUSIC` step
+ * Vertical drag distance worth one real `STREAM_MUSIC` step
  * (docs/design.md §6.2) — a fixed distance per *step*, not per percent
  * point, since a step's percent size varies with the device's own
  * `getStreamMaxVolume` (15, 25, …).
@@ -135,7 +131,7 @@ fun PlayerMode(
     onToggleShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cover: @Composable (Modifier) -> Unit = { CoverFrame(uiState, onSwipePrevious, onSwipeNext, onVolumeChange, it) }
+    val cover: @Composable (Modifier) -> Unit = { CoverFrame(uiState, onSwipePrevious, onSwipeNext, it) }
     val controls: @Composable (wide: Boolean) -> Unit = { wide ->
         ProgressPane(uiState.positionMs, uiState.durationMs, onSeek)
         TransportRow(uiState, onPrevious, onTogglePlayPause, onNext, if (wide) BUTTON_HEIGHT_WIDE else BUTTON_HEIGHT)
@@ -143,7 +139,7 @@ fun PlayerMode(
     }
     // The frame's labels reach half a line past it.
     val labelRoom = maxOf(10.dp, frameLabelStraddle() + 2.dp)
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize().volumeDrag(uiState, onVolumeChange)) {
         if (maxWidth > maxHeight) {
             val height = maxHeight
             // At most half the width, for a window that is barely wider than tall.
@@ -155,8 +151,10 @@ fun PlayerMode(
             ) {
                 cover(Modifier.widthIn(max = coverMost).padding(vertical = labelRoom).aspectRatio(1f))
                 // With a large font the technical line goes first; past that this scrolls instead of cutting anything.
+                val scroll = rememberScrollState()
                 Box(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).heightIn(min = height),
+                    // With nothing to scroll, ↕ is the volume here too.
+                    Modifier.weight(1f).verticalScroll(scroll, enabled = scroll.maxValue > 0).heightIn(min = height),
                     contentAlignment = Alignment.Center,
                 ) {
                     FirstThatFits(
@@ -202,31 +200,19 @@ fun PlayerMode(
 /**
  * The cover in its 2dp `accent` frame, `● now playing` and the place in the
  * queue breaking the border, with dark lines over it like an old TV's. It's
- * also the gesture surface (docs/design.md §6.2): a horizontal swipe skips
- * prev/next, a vertical drag adjusts the device's volume — both echoed as
- * the same commands a typed `:next`/`:vol` would be (§3). The axis is locked
- * on whichever direction the drag committed to first, so a diagonal touch
- * doesn't fire both at once.
+ * also where a horizontal swipe skips prev/next (docs/design.md §6.2),
+ * echoed as the same commands a typed `:next`/`:prev` would be (§3).
  */
 @Composable
 private fun CoverFrame(
     uiState: PlayerUiState,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onVolumeChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = IshellTheme.tokens
-    val localDensity = LocalDensity.current
-    val latestVolumeIndex = rememberUpdatedState(uiState.volumeIndex)
-    val latestVolumeMaxIndex = rememberUpdatedState(uiState.volumeMaxIndex)
-    val latestVolumeFixed = rememberUpdatedState(uiState.volumeFixed)
-    val latestOnVolumeChange = rememberUpdatedState(onVolumeChange)
-    val latestOnPrevious = rememberUpdatedState(onPrevious)
-    val latestOnNext = rememberUpdatedState(onNext)
-    val swipeThresholdPx = with(localDensity) { SWIPE_THRESHOLD.toPx() }
-    val axisLockThresholdPx = with(localDensity) { AXIS_LOCK_THRESHOLD.toPx() }
-    val volumeDragPxPerIndex = with(localDensity) { VOLUME_DRAG_PX_PER_INDEX.toPx() }
+    val latestOnPrevious by rememberUpdatedState(onPrevious)
+    val latestOnNext by rememberUpdatedState(onNext)
     val straddle = frameLabelStraddle()
     Box(modifier) {
         Box(
@@ -246,31 +232,26 @@ private fun CoverFrame(
                     }
                 }
                 .semantics { contentDescription = "capa do álbum, arraste para os lados para trocar de faixa, para cima ou para baixo para o volume" }
-                .pointerInputAxisDrag(
-                    axisLockThresholdPx = axisLockThresholdPx,
-                    onHorizontalDragEnd = { totalDx ->
-                        when {
-                            totalDx <= -swipeThresholdPx -> latestOnNext.value()
-                            totalDx >= swipeThresholdPx -> latestOnPrevious.value()
-                        }
-                    },
-                    onVerticalDrag = { totalDy, baseIndex, lastApplied ->
-                        val maxIndex = latestVolumeMaxIndex.value
-                        if (latestVolumeFixed.value) {
-                            lastApplied
-                        } else {
-                            val index = (baseIndex - (totalDy / volumeDragPxPerIndex).toInt()).coerceIn(0, maxIndex)
-                            if (index != lastApplied) latestOnVolumeChange.value(volumeIndexToPercent(index, maxIndex))
-                            index
-                        }
-                    },
-                    currentVolume = { latestVolumeIndex.value },
-                ),
+                .pointerInput(Unit) {
+                    var totalDx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDx = 0f },
+                        onDragEnd = {
+                            when {
+                                totalDx <= -SWIPE_THRESHOLD.toPx() -> latestOnNext()
+                                totalDx >= SWIPE_THRESHOLD.toPx() -> latestOnPrevious()
+                            }
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        totalDx += dragAmount
+                    }
+                },
         ) {
             TrackCover(coverArt = uiState.coverArt, seed = uiState.currentTitle?.hashCode() ?: 0, modifier = Modifier.fillMaxSize())
         }
         if (uiState.currentTitle != null) {
-            FrameLabel("● now playing", Modifier.align(Alignment.TopStart).offset(x = 12.dp, y = -straddle))
+            FrameLabel("now playing", Modifier.align(Alignment.TopStart).offset(x = 12.dp, y = -straddle)) { NowPlayingDot(uiState.isPlaying, FRAME_LABEL_SIZE) }
             if (uiState.queueSize > 0) {
                 FrameLabel("${uiState.currentIndex + 1} / ${uiState.queueSize}", Modifier.align(Alignment.BottomEnd).offset(x = -12.dp, y = straddle))
             }
@@ -278,20 +259,24 @@ private fun CoverFrame(
     }
 }
 
+/** The labels' text, against the app's `font`. */
+private const val FRAME_LABEL_SIZE = -3
+
 /** Half a label's line, so each one sits astride the border. */
 @Composable
-private fun frameLabelStraddle(): Dp = textSizeDp(-3) * 0.66f
+private fun frameLabelStraddle(): Dp = textSizeDp(FRAME_LABEL_SIZE) * 0.66f
 
 @Composable
-private fun FrameLabel(text: String, modifier: Modifier) {
+private fun FrameLabel(text: String, modifier: Modifier, mark: (@Composable () -> Unit)? = null) {
     val tokens = IshellTheme.tokens
-    BasicText(
-        text,
+    Row(
         modifier.background(tokens.panelOpaque).padding(horizontal = 4.dp),
-        maxLines = 1,
-        softWrap = false,
-        style = text(tokens.faint, sizeDelta = -3),
-    )
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        mark?.invoke()
+        BasicText(text, maxLines = 1, softWrap = false, style = text(tokens.faint, sizeDelta = FRAME_LABEL_SIZE))
+    }
 }
 
 /** Title, `artist · album · year`, `codec · plays`, centered on a `panel` patch as wide as they are. */
@@ -344,50 +329,35 @@ internal fun technicalLine(codec: String?, bitrateKbps: Int?, sampleRateHz: Int?
     ).joinToString(" · ").ifEmpty { null }
 
 /**
- * One [Modifier.pointerInput] gesture detector shared by [CoverFrame]: tracks
- * cumulative drag distance from the gesture's start, locks onto whichever
- * axis exceeds [axisLockThresholdPx] first, then either reports the total
- * horizontal distance once the gesture ends ([onHorizontalDragEnd]) or
- * recomputes the target volume continuously as the vertical drag continues
- * ([onVerticalDrag], called again only when the rounded percent actually
- * changes).
+ * A vertical drag anywhere on the player changes the device's volume, one
+ * step every [VOLUME_DRAG_PX_PER_INDEX], echoed as `:vol` (docs/design.md
+ * §6.2). Only when the step changes does it set anything.
  */
-private fun Modifier.pointerInputAxisDrag(
-    axisLockThresholdPx: Float,
-    onHorizontalDragEnd: (totalDx: Float) -> Unit,
-    onVerticalDrag: (totalDy: Float, baseVolume: Int, lastApplied: Int) -> Int,
-    currentVolume: () -> Int,
-): Modifier = this.then(
-    Modifier.pointerInput(Unit) {
-        var axis: DragAxis? = null
-        var totalDx = 0f
+@Composable
+private fun Modifier.volumeDrag(uiState: PlayerUiState, onVolumeChange: (Int) -> Unit): Modifier {
+    val latest by rememberUpdatedState(uiState)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
+    return pointerInput(Unit) {
         var totalDy = 0f
-        var baseVolume = 0
-        var lastApplied = 0
-        detectDragGestures(
+        var base = 0
+        var applied = 0
+        detectVerticalDragGestures(
             onDragStart = {
-                axis = null
-                totalDx = 0f
                 totalDy = 0f
-                baseVolume = currentVolume()
-                lastApplied = baseVolume
+                base = latest.volumeIndex
+                applied = base
             },
-            onDragEnd = { if (axis == DragAxis.Horizontal) onHorizontalDragEnd(totalDx) },
         ) { change, dragAmount ->
             change.consume()
-            totalDx += dragAmount.x
-            totalDy += dragAmount.y
-            if (axis == null && (abs(totalDx) > axisLockThresholdPx || abs(totalDy) > axisLockThresholdPx)) {
-                axis = if (abs(totalDx) > abs(totalDy)) DragAxis.Horizontal else DragAxis.Vertical
-            }
-            if (axis == DragAxis.Vertical) {
-                lastApplied = onVerticalDrag(totalDy, baseVolume, lastApplied)
+            totalDy += dragAmount
+            val index = (base - (totalDy / VOLUME_DRAG_PX_PER_INDEX.toPx()).toInt()).coerceIn(0, latest.volumeMaxIndex)
+            if (index != applied && !latest.volumeFixed) {
+                applied = index
+                latestOnVolumeChange(volumeIndexToPercent(index, latest.volumeMaxIndex))
             }
         }
-    },
-)
-
-private enum class DragAxis { Horizontal, Vertical }
+    }
+}
 
 /** Elapsed, `■■■`, total. A tap or a drag anywhere on the blocks seeks. */
 @Composable
@@ -416,7 +386,7 @@ private fun ProgressPane(positionMs: Long, durationMs: Long, onSeek: (Long) -> U
                 .weight(1f)
                 .height(PROGRESS_HEIGHT)
                 .onSizeChanged { widthPx = it.width.toFloat() }
-                .pointerInput(Unit) { detectTapGestures(onPress = { seekAtX(it.x) }) }
+                .pointerInput(Unit) { detectTapGestures(onTap = { seekAtX(it.x) }) }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { seekAtX(it.x) },

@@ -5,7 +5,7 @@ package com.ishell.app.ui.modes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -279,7 +279,7 @@ fun PlaylistMode(
             }
 
             BasicText(
-                text = "drag: reorder · swipe ←: remove · tap: select · hold: checkout",
+                text = "hold+drag: ↕ reorder, ← remove · tap: select · hold: checkout",
                 // Solid, as the bars: this line sits on the wallpaper, not in a pane.
                 modifier = Modifier.padding(top = 6.dp).background(tokens.bar).padding(horizontal = 4.dp, vertical = 2.dp),
                 style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
@@ -678,13 +678,13 @@ private fun GhostQueueRow(item: IshellCore.ItemRow) {
 }
 
 /**
- * One queue row. A single 2D drag gesture covers both spec gestures, picked
- * by whichever axis moved more at release (no two separate detectors
- * fighting over the same touch stream): mostly-horizontal + leftward beyond
- * the swipe threshold removes the item (mirrors [LibraryMode]'s
- * swipe-right-to-go-up); mostly-vertical beyond one row's height reorders it
- * past that many neighbors. No floating ghost row / reorder animation — the
- * repo has no existing drag-reorder component to build on, and a
+ * One queue row. ← → alone change modes and ↕ scrolls, as everywhere
+ * (docs/design.md §4), so the row's own gestures start by holding it. A
+ * single 2D drag covers both, picked by whichever axis moved more at
+ * release: mostly-horizontal + leftward beyond the swipe threshold removes
+ * the item; mostly-vertical beyond one row's height reorders it past that
+ * many neighbors. No floating ghost row / reorder animation — the repo has
+ * no existing drag-reorder component to build on, and a
  * lazygit-style dense list doesn't need one.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -725,7 +725,7 @@ private fun QueueRow(
             .onSizeChanged { rowHeightPx = it.height.coerceAtLeast(1) }
             .background(background)
             .pointerInput(item.itemId, index, itemIds) {
-                detectDragGestures(
+                detectDragGesturesAfterLongPress(
                     onDragStart = { dragX = 0f; dragY = 0f },
                     onDrag = { change, dragAmount ->
                         dragX += dragAmount.x

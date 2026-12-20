@@ -140,9 +140,10 @@ class CommandParserTest {
 
     @Test
     fun `library commands parse with no arguments`() {
-        assertEquals(ParseResult.Ok(Command.Rescan), CommandParser.parse(":rescan"))
-        assertEquals(ParseResult.Ok(Command.AddFolder), CommandParser.parse(":add-folder"))
-        assertEquals(ParseResult.Ok(Command.Sources), CommandParser.parse(":sources"))
+        assertEquals(ParseResult.Ok(Command.Scan), CommandParser.parse(":scan"))
+        assertEquals(ParseResult.Ok(Command.Scan), CommandParser.parse(":rescan"))
+        assertEquals(ParseResult.Ok(Command.AddRoot), CommandParser.parse(":add-folder"))
+        assertEquals(ParseResult.Ok(Command.ListRoots), CommandParser.parse(":sources"))
     }
 
     @Test
@@ -246,5 +247,29 @@ class CommandParserTest {
         assertTrue(CommandParser.parse(":lyrics offset") is ParseResult.Unknown)
         assertTrue(CommandParser.parse(":lyrics offset +abc") is ParseResult.Unknown)
         assertTrue(CommandParser.parse(":lyrics karaoke") is ParseResult.Unknown)
+    }
+
+    @Test
+    fun `every mode opens by its name and its short name`() {
+        val names = mapOf(
+            1 to listOf("home"),
+            2 to listOf("player"),
+            3 to listOf("playlist", "list"),
+            4 to listOf("library", "lib"),
+            6 to listOf("lyrics", "lyr"),
+            ModeRegistry.CONFIG to listOf("config", "cfg"),
+        )
+        names.forEach { (mode, words) -> words.forEach { assertEquals(it, ParseResult.Ok(Command.SwitchMode(mode)), CommandParser.parse(":$it")) } }
+        listOf("monitor", "mon").forEach { assertEquals(ParseResult.Ok(Command.Monitor), CommandParser.parse(it)) }
+        listOf("stats", "stat").forEach { assertEquals(ParseResult.Ok(Command.Stats()), CommandParser.parse(it)) }
+    }
+
+    @Test
+    fun `the short names take the same arguments, and play still plays`() {
+        assertEquals(ParseResult.Ok(Command.AddRoot), CommandParser.parse(":lib add"))
+        assertEquals(CommandParser.parse(":stats month"), CommandParser.parse(":stat month"))
+        assertEquals(CommandParser.parse(":lyrics offset +100"), CommandParser.parse(":lyr offset +100"))
+        assertEquals(ParseResult.Ok(Command.Play), CommandParser.parse(":play"))
+        assertEquals(ParseResult.Ok(Command.BadArgument("E474: Invalid argument", "home x")), CommandParser.parse(":home x"))
     }
 }

@@ -17,18 +17,24 @@ package com.ishell.app.modes
 object ModeRegistry {
     /**
      * [token] is what the tab bar and `:` use for the mode — the number itself, or a letter for a scratchpad.
-     * [chip] is its name in the modeline.
+     * [chip] is its name in the modeline, [short] the one in the modeline's navigation.
      */
-    data class ModeInfo(val number: Int, val label: String, val token: String = number.toString(), val chip: String = label.uppercase())
+    data class ModeInfo(
+        val number: Int,
+        val label: String,
+        val short: String,
+        val token: String = number.toString(),
+        val chip: String = label.uppercase(),
+    )
 
     val implemented: List<ModeInfo> = listOf(
-        ModeInfo(number = HOME, label = "ishell", chip = "HOME"),
-        ModeInfo(number = PLAYER, label = "player"),
-        ModeInfo(number = PLAYLIST, label = "playlist"),
-        ModeInfo(number = LIBRARY, label = "library"),
-        ModeInfo(number = LYRICS, label = "lyrics"),
-        ModeInfo(number = MONITOR, label = "monitor"),
-        ModeInfo(number = STATS, label = "stats"),
+        ModeInfo(number = HOME, label = "ishell", short = "home", chip = "HOME"),
+        ModeInfo(number = PLAYER, label = "player", short = "play"),
+        ModeInfo(number = PLAYLIST, label = "playlist", short = "list"),
+        ModeInfo(number = LIBRARY, label = "library", short = "lib"),
+        ModeInfo(number = LYRICS, label = "lyrics", short = "lyr"),
+        ModeInfo(number = MONITOR, label = "monitor", short = "mon"),
+        ModeInfo(number = STATS, label = "stats", short = "stat"),
     )
 
     const val PLAYER = 2
@@ -55,7 +61,7 @@ object ModeRegistry {
     const val CONFIG = 100
 
     /** Modes reached only by their letter, listed after [implemented] on the tab bar. */
-    val scratchpads: List<ModeInfo> = listOf(ModeInfo(number = CONFIG, label = "config", token = "c"))
+    val scratchpads: List<ModeInfo> = listOf(ModeInfo(number = CONFIG, label = "config", short = "cfg", token = "c"))
 
     /** Everything the tab bar shows, in order. */
     val statusLine: List<ModeInfo> get() = implemented + scratchpads

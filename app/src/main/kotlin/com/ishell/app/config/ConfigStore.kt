@@ -83,6 +83,9 @@ class ConfigStore private constructor(
         return _config.value
     }
 
+    /** What the file holds, or will as soon as it's written: for `:export`. */
+    fun text(): String = TomlWriter.write(ConfigCodec.encode(_config.value, base))
+
     /** `:set all&`: every known key back to its default. Unknown keys in the file are left alone. */
     fun reset(): IshellConfig = update { IshellConfig() }
 

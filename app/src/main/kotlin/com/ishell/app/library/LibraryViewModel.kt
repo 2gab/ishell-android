@@ -5,17 +5,25 @@ package com.ishell.app.library
 import android.Manifest
 import android.app.Application
 import android.content.Context
-import android.content.SharedPreferences
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import com.ishell.app.IshellApplication
 import com.ishell.app.command.Echo
+import com.ishell.app.command.RemoveRootResult
 import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobRegistry
 import com.ishell.app.messages.MessageLog
@@ -37,10 +45,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val PREFS_NAME = "ishell_library"
-private const val KEY_LAST_SCAN_COMPLETED_AT_MS = "last_scan_completed_at_ms"
-private val AUTO_RESCAN_INTERVAL_MS = java.util.concurrent.TimeUnit.HOURS.toMillis(6)
-
 /**
  * Mode `4` — `library` (docs/design.md §6.4): owns scanning (MediaStore +
  * SAF-tree sources, ADR 0006 level 1) and the artists -> albums -> tracks
@@ -50,8 +54,7 @@ private val AUTO_RESCAN_INTERVAL_MS = java.util.concurrent.TimeUnit.HOURS.toMill
  */
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val prefs: SharedPreferences
-        get() = getApplication<Application>().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val signatures = ScanSignatures(application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
 
     private val _uiState = MutableStateFlow(LibraryUiState(permissionGranted = hasAudioPermission()))
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -64,15 +67,32 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** The running scan's row in mode 7's job list. */
     private var scanRow: JobRegistry.Handle? = null
 
+    /** The running scan was asked for, so it tells its progress in the echo too, not only in the modeline. */
+    private var scanWasAsked = false
+
+    private val autoScan = AutoScan(viewModelScope) { scanChanges() }
+
+    private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = autoScan.mediaChanged()
+    }
+
+    /** In the background nothing is watched: coming back looks at everything again. */
+    private val whileOpen = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            getApplication<Application>().contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
+            _uiState.value = _uiState.value.copy(permissionGranted = hasAudioPermission())
+            autoScan.appOpened()
+        }
+
+        override fun onStop(owner: LifecycleOwner) = getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
+    }
+
     init {
         viewModelScope.launch {
             loadArtists()
             loadSources()
-            if (hasAudioPermission()) {
-                val lastScan = prefs.getLong(KEY_LAST_SCAN_COMPLETED_AT_MS, 0L)
-                if (System.currentTimeMillis() - lastScan > AUTO_RESCAN_INTERVAL_MS) rescanAll()
-            }
         }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(whileOpen)
         // The preview's `plays N · last 2d`: re-read when the previewed track changes and whenever
         // a play is recorded or the history cleared, so it updates without reopening the screen.
         viewModelScope.launch {
@@ -87,6 +107,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    override fun onCleared() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(whileOpen)
+        getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
+    }
+
     fun hasAudioPermission(): Boolean {
         val context = getApplication<Application>()
         val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -97,46 +122,84 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** Call after a permission request returns, or on resume — Compose has no other way to learn this changed. */
+    /** Call after a permission request returns: Compose has no other way to learn this changed. */
     fun refreshPermission() {
-        val granted = hasAudioPermission()
-        _uiState.value = _uiState.value.copy(permissionGranted = granted)
-        if (granted && _uiState.value.artists.isEmpty()) {
-            viewModelScope.launch {
-                loadArtists()
-                rescanAll()
-            }
-        }
+        _uiState.value = _uiState.value.copy(permissionGranted = hasAudioPermission())
+        autoScan.appOpened()
     }
 
-    /** `:rescan` — every known source (MediaStore, plus every `saf_tree` source already in the index). */
-    fun rescanAll() {
+    /** `:scan`: every source (MediaStore and the added folders), changed or not. */
+    fun scan() {
         if (!hasAudioPermission()) return
         launchScan {
-            val library = library()
-            var summary = LibraryScanner.scanMediaStore(getApplication(), library, ::reportProgress)
-            for (source in library.sources()) {
-                if (source.kind != IshellCore.SourceKind.SafTree) continue
-                scanRow?.progress(0, 0) // Each source counts from zero; the previous one's 100% isn't this one's.
-                val safSummary = LibraryScanner.scanSafTree(getApplication(), library, source.root.toUri(), ::reportUnreadable, ::reportProgress)
-                summary = IshellCore.ScanSummary(
-                    added = summary.added + safSummary.added,
-                    updated = summary.updated + safSummary.updated,
-                    removed = summary.removed + safSummary.removed,
-                )
-            }
-            summary
+            messageLog.scanStarted()
+            scanEach(scanner().pending(force = true))
         }
     }
 
-    /** `:add-folder` — the user just granted a new SAF tree via `ACTION_OPEN_DOCUMENT_TREE`. */
+    /** The same, but only what changed since the last scan; nothing shows if nothing did. */
+    private suspend fun scanChanges() {
+        if (!hasAudioPermission()) return
+        scanJob?.join()
+        val pending = try {
+            withContext(Dispatchers.IO) { scanner().pending(force = false) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.value = _uiState.value.copy(scanState = ScanState.Failed(e.message ?: "scan failed"))
+            return
+        }
+        // `:scan`, typed meanwhile, already takes care of them.
+        if (pending.isEmpty() || scanJob?.isActive == true) return
+        launchScan(asked = false) { scanEach(pending) }
+        scanJob?.join()
+    }
+
+    private suspend fun scanner() = LibraryScanner(getApplication(), library(), signatures, onUnreadable = ::reportUnreadable)
+
+    private suspend fun scanEach(pending: List<PendingScan>) = pending.fold(IshellCore.ScanSummary(0, 0, 0)) { total, source ->
+        scanRow?.progress(0, 0) // Each source counts from zero; the previous one's 100% isn't this one's.
+        val summary = source.scan(::reportProgress)
+        IshellCore.ScanSummary(total.added + summary.added, total.updated + summary.updated, total.removed + summary.removed)
+    }
+
+    /** `:library ls`. */
+    fun rootRows(): List<Pair<String, String>> = rootRows(_uiState.value.addedRoots.map { pathOf(it) })
+
+    private fun pathOf(root: IshellCore.SourceRow): String =
+        rootPath(runCatching { DocumentsContract.getTreeDocumentId(root.root.toUri()) }.getOrDefault(root.root))
+
+    /** `:library rm <n>`: out of the index, and its permission given back. The files stay, and so do the playlists (§6.3). */
+    fun removeRoot(number: Int): RemoveRootResult {
+        if (number == FIRST_ADDED_ROOT - 1) return RemoveRootResult.Default
+        val root = _uiState.value.addedRoots.getOrNull(number - FIRST_ADDED_ROOT) ?: return RemoveRootResult.Unknown
+        _uiState.value = _uiState.value.copy(sources = _uiState.value.sources - root)
+        viewModelScope.launch {
+            scanJob?.cancelAndJoin() // It may be writing to this very source.
+            library().removeSource(root.id)
+            signatures.forget(root.id)
+            try {
+                getApplication<Application>().contentResolver
+                    .releasePersistableUriPermission(root.root.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Already revoked in the system's settings.
+            }
+            loadArtists()
+            loadSources()
+            refreshCurrentLevel()
+            autoScan.appOpened() // What the cancelled scan had left to do.
+        }
+        return RemoveRootResult.Removed(pathOf(root))
+    }
+
+    /** `:library add` — the user just granted a new SAF tree via `ACTION_OPEN_DOCUMENT_TREE`. */
     fun addFolder(treeUri: Uri) {
         val context = getApplication<Application>()
         context.contentResolver.takePersistableUriPermission(
             treeUri,
-            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
         )
-        launchScan { LibraryScanner.scanSafTree(context, library(), treeUri, ::reportUnreadable, ::reportProgress) }
+        launchScan { scanEach(listOfNotNull(scanner().newFolder(treeUri))) }
     }
 
     private fun reportUnreadable(name: String) = messageLog.report(UnreadableFile(name, UnreadableFile.Source.Scan))
@@ -145,7 +208,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun reportProgress(scanned: Int, total: Int) = withContext(Dispatchers.Main.immediate) {
         _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned, total))
         scanRow?.progress(scanned, total)
-        _scanEcho.emit(Echo(commandText = ": scan $scanned/$total", announcement = "escaneando, $scanned de $total", isWarn = true))
+        if (scanWasAsked) _scanEcho.emit(Echo(commandText = ": scan $scanned/$total", announcement = "escaneando, $scanned de $total", isWarn = true))
     }
 
     /**
@@ -158,7 +221,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * library keeps what was already there plus the batches written so far,
      * and the next scan starts from the beginning.
      */
-    internal fun launchScan(block: suspend () -> IshellCore.ScanSummary) {
+    internal fun launchScan(asked: Boolean = true, block: suspend () -> IshellCore.ScanSummary) {
         val previous = scanJob
         scanJob = viewModelScope.launch {
             previous?.cancelAndJoin()
@@ -166,16 +229,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val self = coroutineContext[Job]
             val row = jobs.start(JobKind.LibraryScan, onKill = { self?.cancel() })
             scanRow = row
-            messageLog.scanStarted()
+            scanWasAsked = asked
             var completed = false
             try {
                 // Reading each file's tags blocks: on Main it froze the screen for seconds at a
                 // time, long presses (mode 7's `hold: :kill`) included.
                 val summary = withContext(Dispatchers.IO) { block() }
                 completed = true
-                prefs.edit { putLong(KEY_LAST_SCAN_COMPLETED_AT_MS, System.currentTimeMillis()) }
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Done(summary))
-                _scanEcho.emit(
+                if (asked || summary != IshellCore.ScanSummary(0, 0, 0)) _scanEcho.emit(
                     Echo(
                         commandText = ": scan +${summary.added} ~${summary.updated} -${summary.removed}",
                         announcement = "scan concluído: ${summary.added} novas, ${summary.updated} atualizadas, ${summary.removed} removidas",
@@ -285,20 +347,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _uiState.value = _uiState.value.copy(selectedIndex = index)
     }
 
-    /** Swipe → (docs/design.md §6.4 footer): up one level. No-op already at the root. */
+    /**
+     * Up one level (docs/design.md §6.4); nothing at the root. The upper column is already loaded, so this
+     * takes effect at once: two quick steps back go up two levels.
+     */
     fun up() {
-        when (val level = _uiState.value.level) {
-            LibraryLevel.Artists -> Unit
-            is LibraryLevel.Albums -> {
-                val index = _uiState.value.artists.indexOfFirst { it.name == level.artist }.coerceAtLeast(0)
-                _uiState.value = _uiState.value.copy(level = LibraryLevel.Artists, selectedIndex = index)
-            }
-            is LibraryLevel.Tracks -> viewModelScope.launch {
-                val albums = runCatching { library().albums(level.artist) }.getOrDefault(emptyList())
-                val index = albums.indexOfFirst { it.title == level.album }.coerceAtLeast(0)
-                _uiState.value = _uiState.value.copy(level = LibraryLevel.Albums(level.artist), albums = albums, selectedIndex = index)
-            }
+        val state = _uiState.value
+        _uiState.value = when (val level = state.level) {
+            LibraryLevel.Artists -> return
+            is LibraryLevel.Albums ->
+                state.copy(level = LibraryLevel.Artists, selectedIndex = state.artists.indexOfFirst { it.name == level.artist }.coerceAtLeast(0))
+            is LibraryLevel.Tracks ->
+                state.copy(level = LibraryLevel.Albums(level.artist), selectedIndex = state.albums.indexOfFirst { it.title == level.album }.coerceAtLeast(0))
         }
+        refreshCurrentLevel()
     }
 
     /**
@@ -330,12 +392,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             LibraryLevel.Artists -> Unit
             is LibraryLevel.Albums -> viewModelScope.launch {
                 val albums = runCatching { library().albums(level.artist) }.getOrDefault(emptyList())
-                _uiState.value = _uiState.value.copy(albums = albums)
+                if (_uiState.value.level == level) _uiState.value = _uiState.value.copy(albums = albums)
             }
             is LibraryLevel.Tracks -> viewModelScope.launch {
                 val tracks = runCatching { library().tracks(level.artist, level.album) }.getOrDefault(emptyList())
-                _uiState.value = _uiState.value.copy(tracks = tracks)
+                val state = _uiState.value
+                if (state.level != level) return@launch
+                // A file that came or went moves the rows: the selection stays on its track.
+                val selected = state.previewTrack?.id
+                val index = tracks.indexOfFirst { it.id == selected }.takeIf { it >= 0 } ?: state.selectedIndex.coerceIn(0, maxOf(0, tracks.lastIndex))
+                _uiState.value = state.copy(tracks = tracks, selectedIndex = index)
             }
         }
+    }
+
+    companion object {
+        /** Where [ScanSignatures] are kept. */
+        const val PREFS_NAME = "ishell_library"
     }
 }

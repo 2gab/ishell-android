@@ -22,14 +22,17 @@ sealed interface Command {
     /** `:q` — docs/design.md §4: always returns to mode `1`. */
     data object Quit : Command
 
-    /** `:rescan` — docs/design.md §6.4: re-scan every known library source. */
-    data object Rescan : Command
+    /** `:scan`, or `:rescan` — docs/design.md §6.4: scans every library source now, changed or not. */
+    data object Scan : Command
 
-    /** `:add-folder` — opens the SAF tree picker for a new source. */
-    data object AddFolder : Command
+    /** `:library add`, or `:add-folder` — opens Android's folder picker for one more root (docs/design.md §6.4). */
+    data object AddRoot : Command
 
-    /** `:sources` — lists registered library sources in the echo. */
-    data object Sources : Command
+    /** `:library ls`, or `:sources` — lists the library's roots. */
+    data object ListRoots : Command
+
+    /** `:library rm <n>` — takes root [number] of that list out of the library; its files stay. */
+    data class RemoveRoot(val number: Int) : Command
 
     /** `:queue add` — adds whatever's currently selected in library mode to the end of the queue. */
     data object QueueAddSelection : Command
@@ -56,6 +59,11 @@ sealed interface Command {
     data class RenamePlaylist(val newName: String) : Command
 
     /** `:delete[!] <nome>` — deletes a playlist; `!` is the required confirmation. */
+    /** `:export` — playlists, history and config to a file (docs/design.md §6.9). */
+    data object Export : Command
+
+    /** `:import` — the other way; [force] (`:import!`) is the confirmation. */
+    data class Import(val force: Boolean) : Command
     data class DeletePlaylist(val name: String, val force: Boolean) : Command
 
     /** `:mv up`/`:mv down` — moves the selected queue item one slot (touch equivalent: the `↑`/`↓` actions, docs/design.md §5.1/§6.3). */
@@ -184,16 +192,23 @@ object CommandParser {
             "next" -> Command.Next
             "prev" -> Command.Previous
             "q" -> Command.Quit
-            "c", "config" -> Command.SwitchMode(ModeRegistry.CONFIG)
-            "lyrics" -> parseLyrics(rest)
+            "c" -> Command.SwitchMode(ModeRegistry.CONFIG)
+            // Each mode by its name and by its name in the modeline's navigation (docs/design.md §4).
+            // `:play` isn't one of them: it was already what plays.
+            "home" -> parseMode(ModeRegistry.HOME, word, rest)
+            "player" -> parseMode(ModeRegistry.PLAYER, word, rest)
+            "playlist", "list" -> parseMode(ModeRegistry.PLAYLIST, word, rest)
+            "config", "cfg" -> parseMode(ModeRegistry.CONFIG, word, rest)
+            "lyrics", "lyr" -> parseLyrics(rest)
             "repeat" -> Command.CycleRepeat
             "shuffle" -> Command.ToggleShuffle
             "seek" -> parseSeek(rest)
             "vol" -> parseVolume(rest)
             "set" -> parseSet(rest)
-            "rescan" -> Command.Rescan
-            "add-folder" -> Command.AddFolder
-            "sources" -> Command.Sources
+            "scan", "rescan" -> Command.Scan
+            "library", "lib" -> parseLibrary(rest)
+            "add-folder" -> Command.AddRoot
+            "sources" -> Command.ListRoots
             "queue" -> parseQueue(rest)
             "w", "commit" -> Command.Write(rest.ifBlank { null })
             "branch" -> rest.ifBlank { null }?.let { Command.CreateBranch(it) }
@@ -207,10 +222,12 @@ object CommandParser {
             "add-to" -> rest.ifBlank { null }?.let { Command.AddTo(it) }
             "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
             "history" -> if (rest == "clear") Command.ClearHistory else null
-            "stats" -> parseStats(rest)
-            "monitor" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
+            "stats", "stat" -> parseStats(rest)
+            "monitor", "mon" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
             "about" -> if (rest.isEmpty()) Command.About else Command.BadArgument(INVALID_ARGUMENT, "about $rest")
             "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
+            "export" -> if (rest.isEmpty()) Command.Export else Command.BadArgument(INVALID_ARGUMENT, "export $rest")
+            "import" -> if (rest.isEmpty()) Command.Import(force) else Command.BadArgument(INVALID_ARGUMENT, "import $rest")
             "wallpaper" -> when (rest) {
                 "pick" -> Command.PickWallpaper
                 "" -> Command.BadArgument(ARGUMENT_REQUIRED, "wallpaper")
@@ -232,10 +249,27 @@ object CommandParser {
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)
     }
 
+    private fun parseMode(mode: Int, word: String, rest: String): Command =
+        if (rest.isEmpty()) Command.SwitchMode(mode) else Command.BadArgument(INVALID_ARGUMENT, "$word $rest")
+
     private fun parseSeek(rest: String): Command? {
         val match = SEEK_PATTERN.matchEntire(rest) ?: return null
         val (minutes, seconds) = match.destructured
         return Command.Seek((minutes.toLong() * 60 + seconds.toLong()) * 1000)
+    }
+
+    /** `:library` opens mode 4; `add`, `ls` and `rm <n>` handle its roots (docs/design.md §6.4). */
+    private fun parseLibrary(rest: String): Command {
+        val words = rest.split(' ', '\t').filter { it.isNotEmpty() }
+        val number = words.getOrNull(1)?.takeIf { text -> text.all { it in '0'..'9' } }?.toIntOrNull()
+        return when {
+            words.isEmpty() -> Command.SwitchMode(ModeRegistry.LIBRARY)
+            words == listOf("add") -> Command.AddRoot
+            words == listOf("ls") -> Command.ListRoots
+            words == listOf("rm") -> Command.BadArgument(ARGUMENT_REQUIRED, "library rm")
+            words.size == 2 && words.first() == "rm" && number != null -> Command.RemoveRoot(number)
+            else -> Command.BadArgument(INVALID_ARGUMENT, "library ${words.joinToString(" ")}")
+        }
     }
 
     /** `:lyrics` opens mode 6 (like `:6`); `:lyrics offset ±N`/`N` sets the offset (docs/design.md §6.6). */

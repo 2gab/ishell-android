@@ -18,6 +18,7 @@ class ConfigCodecTest {
         cover = IshellConfig.Cover.Full,
         wallpaper = IshellConfig.Wallpaper.None,
         playerWallpaper = IshellConfig.Wallpaper.System,
+        playerCava = true,
         wallpaperDimPercent = 70,
         fontSp = 16,
         panesPercent = 95,
@@ -51,6 +52,7 @@ class ConfigCodecTest {
             cover = "pixel"
             wallpaper = "mountains"
             player_wallpaper = "cava"
+            player_cava = false
             wallpaper_dim = 40
             lyrics_style = "cursor"
             font = 13
