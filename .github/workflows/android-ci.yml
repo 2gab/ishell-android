@@ -32,12 +32,10 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # The project's own JVM toolchain (17, used to actually compile/test)
-      # is auto-provisioned by the foojay-resolver-convention plugin already
-      # declared in settings.gradle.kts; this step's JDK 21 is only what
-      # runs the Gradle daemon itself. Gradle 9.9.3 supports JVM 17-27 for
-      # running Gradle itself (docs.gradle.org/9.9.3/userguide/compatibility.html),
-      # so 21 stays valid here.
+      # This JDK runs Gradle, the compilers and the unit tests, and generates
+      # Java 17 bytecode (source/targetCompatibility in each module). No Java
+      # toolchain is declared, so nothing else is downloaded. Gradle 9.9.3
+      # supports JVM 17-27 (docs.gradle.org/9.9.3/userguide/compatibility.html).
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
