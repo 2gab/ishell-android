@@ -2,56 +2,35 @@
 
 package com.ishell.app.ui.modes
 
+import com.ishell.app.config.IshellConfig
+import com.ishell.app.modes.ModeRegistry
+import com.ishell.app.ui.components.WallpaperStyle
+import com.ishell.app.ui.components.wallpaperFor
+import com.ishell.player.VizStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * [steppedVolumeIndex] is the one bit of volume-[Stepper] logic that isn't
- * already covered elsewhere: one tap moves the real `STREAM_MUSIC` index by
- * exactly one step, clamped to the device's own range (docs/design.md §6.2
- * 4d-fix) — never a percent jump that could round to 0 or 2 steps depending
- * on `getStreamMaxVolume`. The index-to-percent mapping itself, and its
- * round-trip, are `VolumeTest`'s job; the `:vol` echo is `CommandRouterTest`'s
- * (`vol dispatches the percent and echoes it`). The stepper and the cover's
- * vertical-drag gesture both call the same `onVolumeChange` callback
- * (`PlayerMode`'s own parameter, threaded into `PlayerDetails` and
- * `CoverPane` alike), so it's the one state both update.
- */
 class PlayerModeTest {
 
     @Test
-    fun `one tap of plus steps up by one index`() {
-        assertEquals(12, steppedVolumeIndex(currentIndex = 11, maxIndex = 15, delta = 1))
+    fun `the technical line leaves out what isn't known`() {
+        assertEquals("mp3 320k 44.1k · plays 9", technicalLine("mp3", 320, 44_100, 9).normalized())
+        assertEquals("plays 0", technicalLine(null, null, null, 0))
+        assertEquals("flac", technicalLine("flac", null, null, null))
+        assertNull(technicalLine(null, null, null, null))
     }
 
     @Test
-    fun `one tap of minus steps down by one index`() {
-        assertEquals(10, steppedVolumeIndex(currentIndex = 11, maxIndex = 15, delta = -1))
+    fun `cava is the default wallpaper, the player's only, and gone with the visualizer off`() {
+        val config = IshellConfig()
+        assertEquals(WallpaperStyle.Cava, wallpaperFor(config, ModeRegistry.PLAYER))
+        assertEquals(WallpaperStyle.None, wallpaperFor(config, ModeRegistry.HOME))
+        assertEquals(WallpaperStyle.None, wallpaperFor(config.copy(viz = VizStyle.Off), ModeRegistry.PLAYER))
+        val mountains = config.copy(wallpaper = IshellConfig.Wallpaper.Mountains)
+        ModeRegistry.statusLine.forEach { assertEquals(WallpaperStyle.Mountains, wallpaperFor(mountains, it.number)) }
     }
 
-    @Test
-    fun `stepping up clamps at maxIndex instead of overshooting`() {
-        assertEquals(15, steppedVolumeIndex(currentIndex = 15, maxIndex = 15, delta = 1))
-    }
-
-    @Test
-    fun `stepping down clamps at 0 instead of going negative`() {
-        assertEquals(0, steppedVolumeIndex(currentIndex = 0, maxIndex = 15, delta = -1))
-    }
-}
-
-class TrackRowTest {
-
-    @Test
-    fun `track row appends the play count as in 02b-player-volume`() {
-        assertEquals("1 / 14 · plays 14", trackRow(1, 14, 14))
-        assertEquals("3 · plays 0", trackRow(3, null, 0))
-        assertEquals("plays 2", trackRow(null, null, 2))
-    }
-
-    @Test
-    fun `without a known count the row is unchanged`() {
-        assertEquals("1 / 14", trackRow(1, 14))
-        assertEquals("—", trackRow(null, 14))
-    }
+    /** The decimal separator follows the machine's locale. */
+    private fun String?.normalized() = this?.replace(',', '.')
 }

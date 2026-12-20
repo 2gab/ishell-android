@@ -88,7 +88,7 @@ import com.ishell.app.ui.components.TabBar
 import com.ishell.app.ui.components.rememberSystemStatus
 import com.ishell.app.ui.components.VisualizerFullScreen
 import com.ishell.app.ui.components.Wallpaper
-import com.ishell.app.ui.components.WallpaperStyle
+import com.ishell.app.ui.components.wallpaperFor
 import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.rememberTriadState
 import com.ishell.app.ui.modes.AboutInfo
@@ -451,14 +451,8 @@ fun IshellApp(
                 // Wallpaper is confined to the mode content area only -- it must
                 // stay between the bars, not bleed behind them or the gesture bar.
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    // docs/design.md §11, ADR 0005: `none` is the default wallpaper, not `mountains`.
-                    Wallpaper(
-                        style = when (config.wallpaper) {
-                            IshellConfig.Wallpaper.None -> WallpaperStyle.None
-                            IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    // The full-screen visualizer already is the cava: drawing it twice would only cost battery.
+                    if (!vizFullscreen) Wallpaper(wallpaperFor(config, mode), vizStyle, Modifier.fillMaxSize())
 
                     if (vizFullscreen) {
                         VisualizerFullScreen(
@@ -481,8 +475,6 @@ fun IshellApp(
                                 onVolumeChange = { percent -> triadState.applyEcho(router.setVolume(percent)) },
                                 onCycleRepeat = { triadState.applyEcho(router.cycleRepeat()) },
                                 onToggleShuffle = { triadState.applyEcho(router.toggleShuffle()) },
-                                onZoomViz = { vizFullscreen = true },
-                                vizStyle = vizStyle,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             3 -> PlaylistMode(

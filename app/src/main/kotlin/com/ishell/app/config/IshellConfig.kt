@@ -20,7 +20,7 @@ data class IshellConfig(
     /** Visualizer style for every `cava` pane and the full-screen zoom; [VizStyle.Off] also stops the capture. */
     val viz: VizStyle = VizStyle.Bars,
     val cover: Cover = Cover.Pixel,
-    val wallpaper: Wallpaper = Wallpaper.None,
+    val wallpaper: Wallpaper = Wallpaper.Cava,
     /** How the current lyrics line is drawn in mode 6 and the home's `lyrics` pane (docs/design.md §6.6). */
     val lyricsStyle: LyricsStyle = LyricsStyle.Cursor,
     /** Base text size in sp; every other text size scales proportionally from it. */
@@ -59,7 +59,7 @@ data class IshellConfig(
 
     enum class Cover(val token: String) { Pixel("pixel"), Full("full") }
 
-    enum class Wallpaper(val token: String) { None("none"), Mountains("mountains") }
+    enum class Wallpaper(val token: String) { Cava("cava"), None("none"), Mountains("mountains") }
 
     /**
      * An inclusive integer range walked in fixed steps, the model behind

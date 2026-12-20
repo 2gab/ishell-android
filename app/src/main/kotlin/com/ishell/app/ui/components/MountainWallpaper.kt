@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -20,24 +21,44 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.ishell.app.config.IshellConfig
+import com.ishell.app.modes.ModeRegistry
+import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.player.VizStyle
 import kotlin.math.roundToInt
 
 /**
  * Wallpaper options (docs/design.md §2, §6.9's `look` → `wallpaper` picker).
  * [None] is a solid `bg`, "estilo terminal"; [Mountains] is the stepped
- * skyline of the boards.
+ * skyline of the boards; [Cava] is the visualizer itself, behind the player.
  */
-enum class WallpaperStyle { None, Mountains }
+enum class WallpaperStyle { None, Mountains, Cava }
+
+/** How strong the `cava` wallpaper is: enough to be seen, not to compete with the text over it. */
+private const val CAVA_ALPHA = 0.45f
+
+/**
+ * What's behind [mode]'s screen. `cava` is the player's only: elsewhere, and
+ * with the visualizer off, it's the plain `bg` there was before it.
+ */
+internal fun wallpaperFor(config: IshellConfig, mode: Int): WallpaperStyle = when (config.wallpaper) {
+    IshellConfig.Wallpaper.None -> WallpaperStyle.None
+    IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
+    IshellConfig.Wallpaper.Cava ->
+        if (mode == ModeRegistry.PLAYER && config.viz != VizStyle.Off) WallpaperStyle.Cava else WallpaperStyle.None
+}
 
 /** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). */
 @Composable
-fun Wallpaper(style: WallpaperStyle, modifier: Modifier = Modifier) {
+fun Wallpaper(style: WallpaperStyle, vizStyle: VizStyle, modifier: Modifier = Modifier) {
     when (style) {
         WallpaperStyle.None -> {}
         WallpaperStyle.Mountains -> MountainWallpaper(modifier)
+        WallpaperStyle.Cava -> VisualizerCanvas(vizStyle, modifier.alpha(CAVA_ALPHA).clearAndSetSemantics {})
     }
 }
 

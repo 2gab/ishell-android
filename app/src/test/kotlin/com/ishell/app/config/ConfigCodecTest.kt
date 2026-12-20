@@ -47,7 +47,7 @@ class ConfigCodecTest {
             density = "comfortable"
             viz = "bars"
             cover = "pixel"
-            wallpaper = "none"
+            wallpaper = "cava"
             lyrics_style = "cursor"
             font = 13
             panes = 80
