@@ -19,6 +19,10 @@ ou, em `res/` (onde o AAPT não aceita outro tipo de arquivo), o
   `08-stats.png`, `09-config.png`: mockups de referência de cada modo,
   gerados num canvas de design — fonte da verdade visual para
   [`../design.md`](../design.md).
+- `01c-ishell-bars.png`, `02c-player-bars.png`: a home e o player com a barra de
+  abas e a modeline (etapa P1b). Valem mais que `01-ishell.png` e `02-player.png`
+  onde diferem; no player, o volume ficou só na barra de abas
+  ([`../design.md`](../design.md), seções 3.1, 4 e 6.2).
 - `06a-lyrics-cursor.png`, `06b-lyrics-typewriter.png`: os dois estilos
   da linha atual do modo `6` (`cursor`, o padrão, e `typewriter`). Fonte
   substituta e linha de status antiga; valem layout e cores

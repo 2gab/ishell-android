@@ -57,10 +57,11 @@ import com.ishell.app.ui.theme.IshellTheme
 /**
  * How the tab bar fits a narrow screen (docs/design.md §4), pure so it's
  * unit-testable: the text goes down a size at a time, and if the smallest
- * still doesn't fit, the battery goes away. Nothing is ever cut.
+ * still doesn't fit, the battery goes away, then the volume's number (its
+ * icon stays, it's a button), then the clock. Nothing is ever cut.
  */
 internal object TabBarFit {
-    data class Fit(val textDelta: Int, val showBattery: Boolean)
+    data class Fit(val textDelta: Int, val showBattery: Boolean, val showVolumeText: Boolean = true, val showClock: Boolean = true)
 
     const val LARGEST = -1
     const val SMALLEST = -4
@@ -77,14 +78,16 @@ internal object TabBarFit {
 
     /** [textDpAt] is the text size in dp at a given delta. */
     fun fit(widthDp: Float, tabs: Int, volumeChars: Int, batteryChars: Int?, clockChars: Int?, textDpAt: (Int) -> Float): Fit {
-        fun needed(delta: Int, battery: Boolean): Float {
-            val right = ICON_CHARS + SEPARATOR_CHARS + ICON_CHARS + volumeChars +
-                (if (battery && batteryChars != null) SEPARATOR_CHARS + ICON_CHARS + batteryChars else 0f) +
-                (if (clockChars != null) SEPARATOR_CHARS + clockChars else 0f)
-            return textDpAt(delta) * CHAR_EM * (tabs + right) + tabs * TAB_PADDING_DP * 2
+        fun fits(fit: Fit): Boolean {
+            val right = ICON_CHARS + SEPARATOR_CHARS + ICON_CHARS + (if (fit.showVolumeText) volumeChars else 0) +
+                (if (fit.showBattery && batteryChars != null) SEPARATOR_CHARS + ICON_CHARS + batteryChars else 0f) +
+                (if (fit.showClock && clockChars != null) SEPARATOR_CHARS + clockChars else 0f)
+            return textDpAt(fit.textDelta) * CHAR_EM * (tabs + right) + tabs * TAB_PADDING_DP * 2 <= widthDp
         }
-        for (delta in LARGEST downTo SMALLEST) if (needed(delta, battery = true) <= widthDp) return Fit(delta, true)
-        return Fit(SMALLEST, showBattery = false)
+        val smallest = Fit(SMALLEST, showBattery = false)
+        val last = smallest.copy(showVolumeText = false, showClock = false)
+        val inOrder = (LARGEST downTo SMALLEST).map { Fit(it, showBattery = true) } + smallest + smallest.copy(showVolumeText = false)
+        return inOrder.firstOrNull(::fits) ?: last
     }
 }
 
@@ -180,7 +183,7 @@ fun TabBar(
                     Padlock(icon, locked, lockHold, onLock)
                     Separator(textSize)
                     Indicator(
-                        BarGlyph.Speaker, icon, volume, textSize,
+                        BarGlyph.Speaker, icon, volume.takeIf { fit.showVolumeText }, textSize,
                         Modifier
                             .clickable(onClick = onOpenVolume)
                             .clearAndSetSemantics {
@@ -193,7 +196,7 @@ fun TabBar(
                         Separator(textSize)
                         Indicator(BarGlyph.Battery, icon, battery, textSize, Modifier.clearAndSetSemantics { contentDescription = "bateria $battery" })
                     }
-                    if (system != null) {
+                    if (system != null && fit.showClock) {
                         Separator(textSize)
                         BasicText(system.clock, maxLines = 1, softWrap = false, style = barText(tokens.fg, textSize))
                     }
@@ -237,11 +240,11 @@ private fun Padlock(iconSize: Dp, locked: Boolean, hold: LockHoldState, onLock: 
 }
 
 @Composable
-private fun Indicator(glyph: BarGlyph, iconSize: Dp, text: String, textSize: TextUnit, modifier: Modifier) {
+private fun Indicator(glyph: BarGlyph, iconSize: Dp, text: String?, textSize: TextUnit, modifier: Modifier) {
     val tokens = IshellTheme.tokens
     Row(modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         BarGlyphIcon(glyph, tokens.dim, Modifier.size(iconSize))
-        BasicText(text, Modifier.padding(start = 3.dp), maxLines = 1, softWrap = false, style = barText(tokens.dim, textSize))
+        if (text != null) BasicText(text, Modifier.padding(start = 3.dp), maxLines = 1, softWrap = false, style = barText(tokens.dim, textSize))
     }
 }
 

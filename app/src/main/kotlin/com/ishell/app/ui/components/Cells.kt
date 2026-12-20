@@ -170,6 +170,7 @@ fun BlockMeterBar(value: Int, max: Int, color: Color, modifier: Modifier = Modif
     val off = IshellTheme.tokens.surface
     Canvas(modifier.height(BLOCK_SIZE)) {
         val block = BLOCK_SIZE.toPx()
+        if (size.width < block) return@Canvas
         val cells = ((size.width - block) / BLOCK_PITCH.toPx()).toInt() + 1
         // Whatever is left over widens the gaps, so the meter ends exactly at its edge.
         val pitch = if (cells > 1) (size.width - block) / (cells - 1) else 0f

@@ -19,6 +19,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,16 +34,21 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellTheme
+import com.ishell.app.ui.theme.IshellTokens
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.takeWhile
@@ -119,10 +127,35 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
             applyEcho(router.dispatch(text))
         }
     }
+
+    companion object {
+        /** The echo only: what was being typed isn't kept. */
+        val Saver: Saver<TriadState, Any> = listSaver(
+            save = { state -> with(state.echo) { listOf(commandText, announcement, isError, isWarn, isOk, gesture) } },
+            restore = { (text, announcement, isError, isWarn, isOk, gesture) ->
+                TriadState(Echo(text as String, announcement as String, isError as Boolean, isWarn as Boolean, isOk as Boolean, gesture as String?))
+            },
+        )
+
+        private operator fun <T> List<T>.component6(): T = get(5)
+    }
 }
 
+/** Survives a rotation, so what the last command answered stays on screen. */
 @Composable
-fun rememberTriadState(): TriadState = remember { TriadState() }
+fun rememberTriadState(): TriadState = rememberSaveable(saver = TriadState.Saver) { TriadState() }
+
+/** The echo as it's drawn: one color, or, for a [Echo.gesture], the board's `: next ← swipe na capa` with the command alone in `ok`. */
+internal fun echoText(echo: Echo, tokens: IshellTokens): AnnotatedString = buildAnnotatedString {
+    val gesture = echo.gesture
+    if (gesture == null) {
+        append(echo.commandText)
+    } else {
+        append(": ")
+        withStyle(SpanStyle(color = tokens.ok)) { append(echo.commandText.removePrefix(": ")) }
+        append(" $gesture")
+    }
+}
 
 /**
  * The last line of the screen (docs/design.md §3): the resting eco, or the
@@ -175,12 +208,12 @@ fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier =
         } else if (locked) {
             val style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.textSp())
             BasicText("-- LOCKED -- segure ", style = style)
-            BarGlyphIcon(BarGlyph.Lock, tokens.warn, Modifier.size((density.bodyTextSp + 1).dp))
+            BarGlyphIcon(BarGlyph.Lock, tokens.warn, Modifier.size(textSizeDp(1)))
             BasicText(" 1s", style = style)
         } else {
             val echo = triadState.echo
             BasicText(
-                text = echo.commandText,
+                text = echoText(echo, tokens),
                 modifier = Modifier
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .clearAndSetSemantics { contentDescription = echo.announcement },

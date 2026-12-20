@@ -2,10 +2,12 @@
 
 package com.ishell.app.ui.components
 
+import androidx.compose.runtime.saveable.SaverScope
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.command.PlayerActions
 import com.ishell.app.command.RepeatMode
+import com.ishell.app.ui.theme.IshellTokens
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -119,6 +121,35 @@ class TriadStateTest {
         jobs.value = Echo(": jobs · 0 run · 3 done", "d")
         assertEquals(": kill 3", state.echo.commandText)
         assertTrue(following.isCompleted)
+    }
+
+    @Test
+    fun `the echo on screen survives a rotation, what was being typed does not`() {
+        val state = TriadState()
+        state.applyEcho(router.nextBySwipe())
+        state.beginEditing()
+        state.inputText = "set th"
+
+        val saved = with(TriadState.Saver) { SaverScope { true }.save(state) }
+        val restored = TriadState.Saver.restore(saved!!)!!
+
+        assertEquals(state.echo, restored.echo)
+        assertFalse(restored.isEditing)
+        assertEquals("", restored.inputText)
+    }
+
+    @Test
+    fun `a swipe on the cover shows the gesture after the command, as on the board`() {
+        val tokens = IshellTokens.Ishell
+        val next = echoText(router.nextBySwipe(), tokens)
+        assertEquals(": next ← swipe na capa", next.text)
+        val command = next.spanStyles.single()
+        assertEquals("next", next.text.substring(command.start, command.end))
+        assertEquals(tokens.ok, command.item.color)
+        assertEquals(": prev → swipe na capa", echoText(router.previousBySwipe(), tokens).text)
+        // The buttons and the typed command show the command alone.
+        assertEquals(": next", echoText(router.next(), tokens).text)
+        assertEquals("próxima faixa", router.nextBySwipe().announcement)
     }
 
     @Test

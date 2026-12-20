@@ -37,7 +37,7 @@ import kotlin.math.abs
 private val SWIPE_THRESHOLD = 56.dp
 
 /**
- * The `⤢` zoom destination for any `cava` pane (docs/design.md §5, §6.2 —
+ * The `⤢` zoom destination for any `cava` pane, and `:viz full` in any mode (docs/design.md §5, §6.2 —
  * 02b-viz.png): header with title/artist/position, the visualizer itself
  * with its state/frequency-range labels, a style selector, and a footer
  * hint. `↙` (or back) closes the zoom back to whichever mode opened it —
@@ -135,7 +135,7 @@ private fun VizHeader(uiState: PlayerUiState, onDismiss: () -> Unit) {
             modifier = Modifier
                 .size(48.dp)
                 .clickable(onClick = onDismiss)
-                .semantics { contentDescription = "fechar visualizador em tela cheia, voltar ao player" },
+                .semantics { contentDescription = "fechar visualizador em tela cheia" },
             contentAlignment = Alignment.Center,
         ) {
             PaneActionGlyphIcon(glyph = PaneActionGlyph.Collapse, color = tokens.dim, modifier = Modifier.size(14.dp))

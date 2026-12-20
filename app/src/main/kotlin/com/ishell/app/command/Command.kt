@@ -103,6 +103,12 @@ sealed interface Command {
     /** `:messages` — lists the files that couldn't be read (docs/design.md §3.1). */
     data object Messages : Command
 
+    /** `:wallpaper pick` — chooses the picture behind `wallpaper = image` (docs/design.md §2). */
+    data object PickWallpaper : Command
+
+    /** `:viz full` — the full-screen visualizer, over whichever mode is open (docs/design.md §5). */
+    data object VizFullScreen : Command
+
     /** `:lock` — the app stops answering to touch (docs/design.md §3.2). */
     data object Lock : Command
 
@@ -205,12 +211,22 @@ object CommandParser {
             "monitor" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
             "about" -> if (rest.isEmpty()) Command.About else Command.BadArgument(INVALID_ARGUMENT, "about $rest")
             "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
+            "wallpaper" -> when (rest) {
+                "pick" -> Command.PickWallpaper
+                "" -> Command.BadArgument(ARGUMENT_REQUIRED, "wallpaper")
+                else -> Command.BadArgument(INVALID_ARGUMENT, "wallpaper $rest")
+            }
             "help" -> if (rest.isEmpty()) Command.Help else Command.BadArgument(INVALID_ARGUMENT, "help $rest")
             "lock" -> if (rest.isEmpty()) Command.Lock else Command.BadArgument(INVALID_ARGUMENT, "lock $rest")
             "unlock" -> if (rest.isEmpty()) Command.Unlock else Command.BadArgument(INVALID_ARGUMENT, "unlock $rest")
             "kill" -> parseKill(rest)
             // `:theme <nome>`/`:viz <estilo>`: shortcuts for `:set theme=<nome>`; bare, they open the picker.
-            "theme", "viz" -> if (rest.isBlank()) Command.OpenOptionPicker(word) else Command.SetOption(word, rest)
+            // `:viz full` is no style: it opens the full-screen visualizer.
+            "theme", "viz" -> when {
+                rest.isBlank() -> Command.OpenOptionPicker(word)
+                word == "viz" && rest == "full" -> Command.VizFullScreen
+                else -> Command.SetOption(word, rest)
+            }
             else -> null
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)

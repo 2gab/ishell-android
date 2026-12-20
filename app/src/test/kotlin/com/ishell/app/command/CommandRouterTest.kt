@@ -496,6 +496,28 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `wallpaper pick opens the picker, anything else doesn't`() {
+        var picked = 0
+        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onPickWallpaper = { picked++ })
+        assertEquals(": wallpaper pick", router.dispatch(":wallpaper pick").commandText)
+        assertEquals(1, picked)
+        assertEquals("E471: Argument required: wallpaper", router.dispatch(":wallpaper").commandText)
+        assertEquals("E474: Invalid argument: wallpaper mine", router.dispatch(":wallpaper mine").commandText)
+        assertEquals(1, picked)
+    }
+
+    @Test
+    fun `viz full opens the visualizer without changing mode`() {
+        var opened = 0
+        var switched = 0
+        val router = CommandRouter(actions, switchMode = { switched++; true }, onQuit = {}, onVizFullScreen = { opened++ })
+        assertEquals(": viz full", router.dispatch(":viz full").commandText)
+        assertEquals(": viz full", router.vizFullScreen().commandText)
+        assertEquals(2, opened)
+        assertEquals(0, switched)
+    }
+
+    @Test
     fun `lock and unlock drive the touch lock`() {
         val lock = TouchLock()
         val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onLock = { if (it) lock.lock() else lock.unlock() })

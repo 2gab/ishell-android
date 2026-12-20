@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -31,22 +33,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.ishell.app.library.LibraryLevel
 import com.ishell.app.library.LibraryUiState
 import com.ishell.app.library.PreviewPlays
 import com.ishell.app.library.ScanState
+import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
+import com.ishell.app.ui.components.backedOverPicture
+import com.ishell.app.ui.components.charsWidth
+import com.ishell.app.ui.components.lineHeightDp
+import com.ishell.app.ui.components.textSizeDp
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.formatPlaysLine
+import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.coreffi.IshellCore
@@ -170,10 +182,12 @@ private fun BrowseLayout(
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
             val isWide = maxWidth > maxHeight
+            // Too narrow for two columns: only the current one, since the path above already names the parent.
+            val showParent = isWide || (maxWidth - 8.dp) / 2 - ROW_SIDES >= charsWidth(COLUMN_MIN_CHARS)
             // Panes are as tall as their rows, up to all the height there is; below a short list, the wallpaper.
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = true)
+                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = true, showParent = true)
                     // Only a track has a preview: at the root and in an artist, the lists take its place.
                     uiState.previewTrack?.let {
                         PreviewColumn(it, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.weight(1f))
@@ -185,7 +199,7 @@ private fun BrowseLayout(
                         modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = false)
+                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = false, showParent = showParent)
                     }
                     uiState.previewTrack?.let {
                         PreviewPaneHorizontal(it, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -194,8 +208,8 @@ private fun BrowseLayout(
             }
         }
 
-        BasicText(
-            text = "swipe → up a level · tap: open · hold: queue",
+        FitText(
+            listOf("swipe → up a level · tap: open · hold: queue", "tap: open · hold: queue").map(::AnnotatedString),
             // Solid, as the bars: this line sits on the wallpaper, not in a pane.
             modifier = Modifier.padding(top = 6.dp).background(tokens.bar).padding(horizontal = 4.dp, vertical = 2.dp),
             style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
@@ -213,6 +227,7 @@ private fun RowScope.BrowseColumns(
     onPlayTrack: (Int) -> Unit,
     onQueueAddTrack: (Int) -> Unit,
     isWide: Boolean,
+    showParent: Boolean,
 ) {
     when (val level = uiState.level) {
         LibraryLevel.Artists -> {
@@ -228,7 +243,7 @@ private fun RowScope.BrowseColumns(
         }
         is LibraryLevel.Albums -> {
             val parentIndex = uiState.artists.indexOfFirst { it.name == level.artist }.takeIf { it >= 0 }
-            ArtistColumn(
+            if (showParent) ArtistColumn(
                 uiState.artists,
                 selectedIndex = parentIndex,
                 playingArtist = uiState.playingArtist,
@@ -245,7 +260,7 @@ private fun RowScope.BrowseColumns(
         }
         is LibraryLevel.Tracks -> {
             val parentIndex = uiState.albums.indexOfFirst { it.title == level.album }.takeIf { it >= 0 }
-            AlbumColumn(
+            if (showParent) AlbumColumn(
                 uiState.albums,
                 selectedIndex = parentIndex,
                 playingAlbum = uiState.playingAlbum,
@@ -265,6 +280,18 @@ private fun RowScope.BrowseColumns(
     }
 }
 
+/** A pane's padding and a row's, both sides, plus the mark before the name. */
+private val ROW_SIDES = 34.dp
+
+/** The least a column needs to show a name and what comes after it. */
+private const val COLUMN_MIN_CHARS = 14
+
+/** Mark, gap and `12 · 2024`. */
+private const val ALBUM_TRAILING_CHARS = 11
+
+/** The year goes away when the album's title would have less room than this. */
+private const val ALBUM_TITLE_MIN_CHARS = 6
+
 @Composable
 private fun Breadcrumb(level: LibraryLevel) {
     val tokens = IshellTheme.tokens
@@ -274,10 +301,10 @@ private fun Breadcrumb(level: LibraryLevel) {
         is LibraryLevel.Albums -> "~/music/" to level.artist
         is LibraryLevel.Tracks -> "~/music/" to "${level.artist}/${level.album ?: "unknown album"}"
     }
-    Row(modifier = Modifier.semantics { contentDescription = "caminho $prefix$rest" }) {
+    Row(modifier = Modifier.backedOverPicture().semantics { contentDescription = "caminho $prefix$rest" }) {
         BasicText(prefix, style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         if (rest.isNotEmpty()) {
-            BasicText(rest, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
+            BasicText(rest, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         }
     }
 }
@@ -333,13 +360,14 @@ private fun AlbumColumn(
 ) {
     Pane(label = "albums", modifier = modifier, contentDescription = "álbuns") {
         val listState = rememberLazyListState()
-        Box {
+        BoxWithConstraints {
+            val showYear = maxWidth - ROW_SIDES + 16.dp >= charsWidth(ALBUM_TITLE_MIN_CHARS + ALBUM_TRAILING_CHARS)
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 items(albums.size, key = { "${albums[it].title}-$it" }) { index ->
                     val album = albums[index]
                     val trailing = buildString {
                         append(album.trackCount)
-                        album.year?.let { append(" · "); append(it) }
+                        if (showYear) album.year?.let { append(" · "); append(it) }
                     }
                     BrowseRow(
                         text = album.title ?: "unknown album",
@@ -421,7 +449,7 @@ private fun BrowseRow(
             when {
                 isCurrent -> {
                     val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
-                    PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp))
+                    PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 8.dp, height = textSizeDp(-3)))
                     BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
                 }
                 hasPlayingDescendant -> {
@@ -451,6 +479,10 @@ private fun BrowseRow(
     }
 }
 
+/** Between the cover, the lines and the chip of [PreviewColumn]. */
+private val PREVIEW_GAPS = 24.dp
+private val PREVIEW_COVER_MIN = 40.dp
+
 /** The landscape third column: same content as [PreviewPaneHorizontal], laid out vertically with a bigger cover. */
 @Composable
 private fun PreviewColumn(track: IshellCore.TrackRow?, plays: PreviewPlays?, onOpenAddTo: () -> Unit, loadCover: suspend (String) -> ByteArray?, modifier: Modifier = Modifier) {
@@ -469,16 +501,22 @@ private fun PreviewColumn(track: IshellCore.TrackRow?, plays: PreviewPlays?, onO
             )
         } else {
             val cover by produceState<ByteArray?>(initialValue = null, track.uri) { value = loadCover(track.uri) }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                TrackCover(coverArt = cover, seed = track.id.hashCode(), modifier = Modifier.fillMaxWidth().height(160.dp))
-                BasicText(
-                    text = track.title,
-                    modifier = Modifier.padding(top = 12.dp),
-                    style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
-                )
-                PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
-                PreviewPlaysLine(track, plays)
-                AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 8.dp))
+            val titleStyle = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp())
+            val measurer = rememberTextMeasurer()
+            val lines = lineHeightDp(-1) * 2 + PREVIEW_GAPS + IshellDensity.MIN_TOUCH_DP.dp
+            BoxWithConstraints {
+                // The cover gives way to the text under it, and goes when there's only a strip left for it.
+                val title = with(LocalDensity.current) { measurer.measure(track.title, titleStyle, constraints = Constraints(maxWidth = constraints.maxWidth)).size.height.toDp() }
+                val coverHeight = (maxHeight - title - lines).coerceAtMost(160.dp)
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (coverHeight >= PREVIEW_COVER_MIN) {
+                        TrackCover(coverArt = cover, seed = track.id.hashCode(), modifier = Modifier.padding(bottom = 12.dp).fillMaxWidth().height(coverHeight))
+                    }
+                    BasicText(text = track.title, style = titleStyle)
+                    PreviewDetailLine(track, modifier = Modifier.padding(top = 2.dp))
+                    PreviewPlaysLine(track, plays)
+                    AddToChip(onOpenAddTo, modifier = Modifier.padding(top = 8.dp))
+                }
             }
         }
     }
@@ -534,29 +572,31 @@ private fun AddToChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun PreviewPlaysLine(track: IshellCore.TrackRow, plays: PreviewPlays?, modifier: Modifier = Modifier) {
     if (plays == null || plays.recordingId != track.id) return
-    val tokens = IshellTheme.tokens
-    val density = IshellTheme.density
-    BasicText(
+    PreviewLine(
         text = formatPlaysLine(plays.playCount, plays.lastPlayedAtUnixMs, System.currentTimeMillis()),
         modifier = modifier,
-        style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
+    )
+}
+
+/** `2:29 · mp3 · 2024`, without its last parts when they don't fit. */
+@Composable
+private fun PreviewLine(text: String, modifier: Modifier) {
+    val parts = text.split(" · ")
+    FitText(
+        parts.indices.reversed().map { AnnotatedString(parts.take(it + 1).joinToString(" · ")) },
+        TextStyle(color = IshellTheme.tokens.dim, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp(-1)),
+        modifier,
     )
 }
 
 @Composable
 private fun PreviewDetailLine(track: IshellCore.TrackRow, modifier: Modifier = Modifier) {
-    val tokens = IshellTheme.tokens
-    val density = IshellTheme.density
     val timeAndCodec = buildString {
         track.durationMs?.let { append(formatMs(it)) }
         track.codec?.let { if (isNotEmpty()) append(" · "); append(it) }
         track.year?.let { if (isNotEmpty()) append(" · "); append(it) }
     }
     if (timeAndCodec.isNotEmpty()) {
-        BasicText(
-            text = timeAndCodec,
-            modifier = modifier,
-            style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp(-1)),
-        )
+        PreviewLine(timeAndCodec, modifier)
     }
 }

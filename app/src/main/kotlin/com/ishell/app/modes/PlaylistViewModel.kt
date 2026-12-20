@@ -9,11 +9,12 @@ import com.ishell.app.IshellApplication
 import com.ishell.app.command.Echo
 import com.ishell.app.queue.toEcho
 import com.ishell.coreffi.IshellCore
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /** What's selected in mode 3's panels (docs/design.md §6.3) — drives [ContextPanel]. */
@@ -72,9 +73,9 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(PlaylistUiState())
     val uiState: StateFlow<PlaylistUiState> = _uiState.asStateFlow()
 
-    /** `replay = 1` — see `QueueController._playbackEcho`'s KDoc for why. */
-    private val _playlistEcho = MutableSharedFlow<Echo>(replay = 1, extraBufferCapacity = 8)
-    val playlistEcho: SharedFlow<Echo> = _playlistEcho
+    /** Each echo is delivered once, and waits for the screen while a rotation recreates it: a replayed one would come back over newer echoes. */
+    private val _playlistEcho = Channel<Echo>(Channel.BUFFERED)
+    val playlistEcho: Flow<Echo> = _playlistEcho.receiveAsFlow()
 
     private var latestWorktree = IshellCore.Worktree(checkedOut = null, items = emptyList(), dirty = false)
 
@@ -134,7 +135,7 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
     fun refreshLog() {
         viewModelScope.launch {
             refreshCommits()
-            _playlistEcho.emit(Echo(": log", "${_uiState.value.commits.size} commits"))
+            _playlistEcho.send(Echo(": log", "${_uiState.value.commits.size} commits"))
         }
     }
 
@@ -143,20 +144,23 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val target = _uiState.value.playlists.firstOrNull { it.name == name }
             if (target == null) {
-                _playlistEcho.emit(IshellCore.PlaylistError.UnknownPlaylist.toEcho())
+                _playlistEcho.send(IshellCore.PlaylistError.UnknownPlaylist.toEcho())
                 return@launch
             }
             selectPlaylist(target.id)
             val diff = loadDiffForPlaylistSelection(target.id)
             val added = diff?.lines?.count { it.kind == IshellCore.DiffLineKind.Added } ?: 0
             val removed = diff?.lines?.count { it.kind == IshellCore.DiffLineKind.Removed } ?: 0
-            _playlistEcho.emit(Echo(": diff $name", "diff com $name: +$added -$removed"))
+            _playlistEcho.send(Echo(": diff $name", "diff com $name: +$added -$removed"))
         }
     }
 
+    /** The queue row selected in mode 3, if any. `:play` works without one, so it asks here and nothing is an error. */
+    fun selectedQueueItemId(): String? = (_uiState.value.selection as? PlaylistSelection.TrackSel)?.itemId
+
     /** `:rm` operates on whatever's currently selected in the queue pane; emits an error via [playlistEcho] if nothing is. */
     fun requireSelectedQueueItemId(): String? {
-        val itemId = (_uiState.value.selection as? PlaylistSelection.TrackSel)?.itemId
+        val itemId = selectedQueueItemId()
         if (itemId == null) emitError("nenhum item selecionado", "nenhum item selecionado na fila")
         return itemId
     }
@@ -197,7 +201,7 @@ class PlaylistViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun emitError(commandText: String, announcement: String) {
-        viewModelScope.launch { _playlistEcho.emit(Echo(commandText, announcement, isError = true)) }
+        viewModelScope.launch { _playlistEcho.send(Echo(commandText, announcement, isError = true)) }
     }
 
     /** Call after any mutation dispatched through `QueueController`/`PlayerViewModel` (docs/design.md §6.3). */

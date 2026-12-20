@@ -6,13 +6,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,13 +24,17 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,15 +63,16 @@ import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerEntry
 import com.ishell.app.ui.components.RofiPickerEntryList
 import com.ishell.app.ui.components.RofiPickerTextField
-import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
+import com.ishell.app.ui.components.backedOverPicture
+import com.ishell.app.ui.components.matchesRofiFilter
+import com.ishell.app.ui.components.textSizeDp
 import com.ishell.app.ui.formatMs
 import com.ishell.app.ui.formatRelativeTime
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.coreffi.IshellCore
-import androidx.compose.runtime.produceState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -509,7 +512,7 @@ private fun Header(worktree: IshellCore.Worktree, readOnlyCommitLabel: String?) 
         worktree.dirty -> tokens.warn
         else -> tokens.accent
     }
-    Row(modifier = Modifier.semantics { contentDescription = "playlist atual: $label" }) {
+    Row(modifier = Modifier.backedOverPicture().semantics { contentDescription = "playlist atual: $label" }) {
         BasicText("[1] ", style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
@@ -621,10 +624,10 @@ private fun QueueActionsRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // One row, or more when a large font leaves no room for that.
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         ActionChip("▶ tocar", hasSelection, onPlay)
         Row {
@@ -649,7 +652,7 @@ private fun ActionChip(label: String, enabled: Boolean, onClick: () -> Unit, con
             .semantics { this.contentDescription = contentDescription },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(label, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
+        BasicText(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = TextStyle(color = color, fontFamily = IshellFontFamily, fontSize = density.textSp()))
     }
 }
 
@@ -750,7 +753,7 @@ private fun QueueRow(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             if (isCurrent) {
                 val playbackState = if (isPlaying) PlayingState.Playing else PlayingState.Paused
-                PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 10.dp, height = (density.bodyTextSp - 2).dp))
+                PlayingIndicator(state = playbackState, modifier = Modifier.size(width = 10.dp, height = textSizeDp(-2)))
                 BasicText(" ", style = TextStyle(fontFamily = IshellFontFamily, fontSize = density.textSp()))
             } else {
                 val marker = if (added) "+" else " "

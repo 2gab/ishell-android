@@ -2,6 +2,8 @@
 
 App Android nativo do [ishell](https://github.com/2gab/ishell), player de música e podcast pensado para rodar bem no celular.
 
+The name "ishell" and the logo are not covered by the GPL: see [TRADEMARKS.md](TRADEMARKS.md).
+
 ## Core Rust (`:core-ffi`)
 
 O núcleo em Rust ([ishell-core](https://github.com/2gab/ishell-core)) entra como

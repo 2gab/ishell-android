@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.history.RecentPlay
@@ -37,6 +38,9 @@ import com.ishell.app.ui.components.DenseRows
 import com.ishell.app.ui.components.Pane
 import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
+import com.ishell.app.ui.components.lineHeightDp
+import com.ishell.app.ui.components.paneVerticalChrome
+import com.ishell.app.ui.components.textSizeDp
 import com.ishell.app.ui.formatPlayedAgo
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
@@ -44,6 +48,10 @@ import kotlinx.coroutines.delay
 
 /** Between each dashed line and the current track. */
 private val CURRENT_GAP = 4.dp
+
+/** The least the pane can be and still show what's playing. */
+@Composable
+internal fun homeQueueMinHeight(): Dp = paneVerticalChrome() + lineHeightDp() + CURRENT_GAP * 4 + 2.dp
 
 private const val PLAYED_AGO_TICK_MS = 20_000L
 
@@ -109,7 +117,7 @@ fun HomeQueuePane(
                         ) {
                             PlayingIndicator(
                                 state = if (uiState.isPlaying) PlayingState.Playing else PlayingState.Paused,
-                                modifier = Modifier.size(width = 8.dp, height = (density.bodyTextSp - 3).dp),
+                                modifier = Modifier.size(width = 8.dp, height = textSizeDp(-3)),
                             )
                             BasicText(
                                 " ${uiState.queueTitles.getOrElse(index) { "" }}",

@@ -3,9 +3,19 @@
 package com.ishell.app.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -15,14 +25,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.text.BasicText
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,16 +52,16 @@ import com.ishell.app.BuildConfig
 import com.ishell.app.IshellApplication
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
-import com.ishell.app.command.HelpText
-import com.ishell.app.history.RecentPlay
-import com.ishell.app.history.RecentPlays
 import com.ishell.app.command.Echo
+import com.ishell.app.command.HelpText
 import com.ishell.app.command.MoveDirection
 import com.ishell.app.config.ConfigCommands
 import com.ishell.app.config.ConfigOption
 import com.ishell.app.config.ConfigOptions
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.config.IshellConfig
+import com.ishell.app.history.RecentPlay
+import com.ishell.app.history.RecentPlays
 import com.ishell.app.library.LibraryCoverCache
 import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.lyrics.LyricsStyle
@@ -71,30 +79,35 @@ import com.ishell.app.queue.AddToResolver
 import com.ishell.app.stats.LibraryTarget
 import com.ishell.app.stats.StatsClock
 import com.ishell.app.stats.StatsViewModel
+import com.ishell.app.ui.components.EchoLine
+import com.ishell.app.ui.components.FullscreenEffect
+import com.ishell.app.ui.components.ListPicker
+import com.ishell.app.ui.components.LocalPictureWallpaper
+import com.ishell.app.ui.components.LockHoldState
+import com.ishell.app.ui.components.Modeline
+import com.ishell.app.ui.components.ModelineState
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerContext
 import com.ishell.app.ui.components.RofiPickerEntry
 import com.ishell.app.ui.components.RofiPickerEntryList
 import com.ishell.app.ui.components.RofiPickerTextField
-import com.ishell.app.ui.components.EchoLine
-import com.ishell.app.ui.components.FullscreenEffect
-import com.ishell.app.ui.components.ListPicker
-import com.ishell.app.ui.components.LockHoldState
-import com.ishell.app.ui.components.TouchLockOverlay
-import com.ishell.app.ui.components.Modeline
-import com.ishell.app.ui.components.ModelineState
 import com.ishell.app.ui.components.TabBar
-import com.ishell.app.ui.components.rememberSystemStatus
+import com.ishell.app.ui.components.ThemePaletteRow
+import com.ishell.app.ui.components.TouchLockOverlay
 import com.ishell.app.ui.components.VisualizerFullScreen
 import com.ishell.app.ui.components.Wallpaper
-import com.ishell.app.ui.components.wallpaperFor
+import com.ishell.app.ui.components.WallpaperStyle
+import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.components.matchesRofiFilter
+import com.ishell.app.ui.components.rememberSystemStatus
 import com.ishell.app.ui.components.rememberTriadState
+import com.ishell.app.ui.components.showsSystemWallpaper
+import com.ishell.app.ui.components.wallpaperFor
 import com.ishell.app.ui.modes.AboutInfo
 import com.ishell.app.ui.modes.ConfigChoicePicker
-import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigHistoryClearPicker
+import com.ishell.app.ui.modes.ConfigMode
 import com.ishell.app.ui.modes.ConfigResetPicker
 import com.ishell.app.ui.modes.HomeGitPane
 import com.ishell.app.ui.modes.HomeMonitorPane
@@ -108,16 +121,17 @@ import com.ishell.app.ui.modes.PlayerMode
 import com.ishell.app.ui.modes.PlaylistMode
 import com.ishell.app.ui.modes.StatsMode
 import com.ishell.app.ui.theme.IshellFontFamily
-import com.ishell.app.ui.components.ThemePaletteRow
-import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.app.wallpaper.UserImage
 import com.ishell.player.VizStyle
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import kotlinx.coroutines.withContext
 
 /** Display info for the `+ adicionar a…` [RofiPicker] (docs/design.md §5.1) — opened from mode 3's queue action row or mode 4's preview pane. */
 private data class AddToContext(val title: String, val detail: String?, val coverUri: String?, val coverSeed: Int)
@@ -150,7 +164,7 @@ fun IshellApp(
         if (themePreview == config.theme) themePreview = null
     }
     IshellTheme(config, themePreview) {
-        SystemBarsFollowTheme()
+        SystemBarsFollowTheme(showsWallpaper = config.showsSystemWallpaper)
         FullscreenEffect(config.fullscreen)
         val mode by modeViewModel.currentMode.collectAsState()
         val saveState by configStore.saveState.collectAsState()
@@ -196,6 +210,48 @@ fun IshellApp(
             ActivityResultContracts.OpenDocumentTree(),
         ) { uri -> uri?.let { libraryViewModel.addFolder(it) } }
 
+        // `wallpaper = image` (docs/design.md §2).
+        val userImage by app.userWallpaper.image.collectAsState()
+        val wantsImage = IshellConfig.Wallpaper.Image in listOf(config.wallpaper, config.playerWallpaper)
+        LaunchedEffect(wantsImage) { if (wantsImage) app.userWallpaper.load() }
+        // Which key gets the picture once one is picked.
+        var pickingFor by rememberSaveable { mutableStateOf(ConfigOptions.wallpaper.key) }
+        fun onImagePicked(uri: Uri?) {
+            if (uri == null) return
+            val key = pickingFor
+            // Not the composition's scope: a rotation must not stop the copy halfway.
+            app.applicationScope.launch {
+                val copied = app.userWallpaper.replace { context.applicationContext.contentResolver.openInputStream(uri) }
+                if (copied) {
+                    app.messageLog.wallpaperReplaced()
+                    configStore.update { ConfigOptions.byKey(key)?.parse(it, IshellConfig.Wallpaper.Image.token) ?: it }
+                }
+                withContext(Dispatchers.Main) {
+                    triadState.postEcho(
+                        if (copied) {
+                            Echo(": set $key=image", "imagem definida como fundo", isOk = true)
+                        } else {
+                            Echo(": wallpaper pick · não foi possível ler a imagem", "não foi possível ler a imagem", isError = true)
+                        },
+                    )
+                }
+            }
+        }
+        val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::onImagePicked)
+        val openImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::onImagePicked)
+        fun pickWallpaper(key: String) {
+            pickingFor = key
+            try {
+                if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+                    pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                } else {
+                    openImage.launch(arrayOf("image/*"))
+                }
+            } catch (_: ActivityNotFoundException) {
+                triadState.postEcho(Echo(": wallpaper pick · nenhum seletor de imagens", "este aparelho não tem seletor de imagens", isError = true))
+            }
+        }
+
         // A corrupt config.toml (or bad values in it) is reported once per launch, not on
         // every rotation -- defaults are already in effect either way (ConfigStore.open).
         var configWarningShown by rememberSaveable { mutableStateOf(false) }
@@ -236,7 +292,9 @@ fun IshellApp(
             val onMonitor = mode == ModeRegistry.MONITOR
             val announce = onMonitor && !monitorAnnounced
             monitorAnnounced = onMonitor
-            if (announce) triadState.followEcho(monitorViewModel.jobs.map(MonitorFormat::jobsEcho))
+            // Still showing after a rotation, the count goes on being kept.
+            val resume = onMonitor && MonitorFormat.isJobsEcho(triadState.echo)
+            if (announce || resume) triadState.followEcho(monitorViewModel.jobs.map(MonitorFormat::jobsEcho))
         }
         LaunchedEffect(uiState.currentRecordingId) {
             libraryViewModel.setPlayingTrack(uiState.currentRecordingId)
@@ -305,8 +363,9 @@ fun IshellApp(
         val router = remember(playerViewModel, modeViewModel, libraryViewModel, playlistViewModel, lyricsViewModel, statsViewModel, context) {
             CommandRouter(
                 actions = playerViewModel,
-                switchMode = modeViewModel::switchTo,
-                onQuit = modeViewModel::goHome,
+                // Going to a mode shows it: the full-screen visualizer would stay on top of it.
+                switchMode = { number -> modeViewModel.switchTo(number).also { if (it) vizFullscreen = false } },
+                onQuit = { vizFullscreen = false; modeViewModel.goHome() },
                 onRescan = libraryViewModel::rescanAll,
                 onAddFolderRequested = { addFolder.launch(null) },
                 onSources = { libraryViewModel.uiState.value.sourcesSummary },
@@ -336,7 +395,7 @@ fun IshellApp(
                     playlistViewModel.resolveDeleteTarget(name)?.let { playlist -> playerViewModel.deletePlaylist(playlist.id, playlist.name) }
                 },
                 onPlaySelectedQueueItem = {
-                    playlistViewModel.requireSelectedQueueItemId()?.let { itemId ->
+                    playlistViewModel.selectedQueueItemId()?.let { itemId ->
                         val title = worktree.items.firstOrNull { it.itemId == itemId }?.title
                         playerViewModel.playSelectedQueueItem(itemId)
                         title?.let { Echo(": play $it", "tocando $it") }
@@ -360,7 +419,16 @@ fun IshellApp(
                         scope.launch { playerViewModel.duplicatePlaylist(checkedOut.id, checkedOut.name, newName) }
                     }
                 },
-                onSetOption = configCommands::set,
+                onSetOption = { key, value ->
+                    val isWallpaper = key == ConfigOptions.wallpaper.key || key == ConfigOptions.playerWallpaper.key
+                    if (isWallpaper && value.trim().lowercase() == IshellConfig.Wallpaper.Image.token && !app.userWallpaper.exists) {
+                        // There's no picture yet: choose one first, the key changes once there is.
+                        pickWallpaper(key)
+                        Echo(": wallpaper pick", "escolha uma imagem")
+                    } else {
+                        configCommands.set(key, value)
+                    }
+                },
                 onQueryOption = configCommands::query,
                 onRequestReset = { configResetOpen = true },
                 onOpenOptionPicker = { key -> configChoiceKey = key },
@@ -382,6 +450,8 @@ fun IshellApp(
                         app.messageLog.markSeen()
                     }
                 },
+                onPickWallpaper = { pickWallpaper(ConfigOptions.wallpaper.key) },
+                onVizFullScreen = { vizFullscreen = true },
                 onHelp = { helpOpen = true },
                 onLock = { lock -> if (lock) app.touchLock.lock() else app.touchLock.unlock() },
             )
@@ -424,7 +494,10 @@ fun IshellApp(
 
         // Solid `bg` across the *entire* screen first, including under the system
         // bars -- edge-to-edge means this app draws there too, and it must never
-        // show the wallpaper (or anything else) bleeding through that area.
+        // show the wallpaper (or anything else) bleeding through that area. The phone's
+        // wallpaper (`wallpaper = system`) shows only through the hole Wallpaper cuts below.
+        val wallpaperStyle = wallpaperFor(config, mode, userImage)
+        val overPicture = wallpaperStyle == WallpaperStyle.System || wallpaperStyle == WallpaperStyle.Image
         Box(Modifier.fillMaxSize().background(IshellTheme.tokens.bg)) {
             Column(
                 modifier = Modifier
@@ -450,11 +523,19 @@ fun IshellApp(
 
                 // Wallpaper is confined to the mode content area only -- it must
                 // stay between the bars, not bleed behind them or the gesture bar.
+                CompositionLocalProvider(LocalPictureWallpaper provides overPicture) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     // The full-screen visualizer already is the cava: drawing it twice would only cost battery.
                     if (!vizFullscreen) {
                         // The home has its own `cava` pane, and the bars are as many as fit in it.
-                        Wallpaper(wallpaperFor(config, mode), vizStyle, Modifier.fillMaxSize(), setsBarCount = mode != ModeRegistry.HOME)
+                        Wallpaper(
+                            wallpaperStyle,
+                            vizStyle,
+                            Modifier.fillMaxSize(),
+                            setsBarCount = mode != ModeRegistry.HOME,
+                            image = (userImage as? UserImage.Ready)?.image,
+                            dimPercent = config.wallpaperDimPercent,
+                        )
                     }
 
                     if (vizFullscreen) {
@@ -474,6 +555,8 @@ fun IshellApp(
                                 onPrevious = { triadState.applyEcho(router.previous()) },
                                 onTogglePlayPause = { triadState.applyEcho(router.togglePlayPause()) },
                                 onNext = { triadState.applyEcho(router.next()) },
+                                onSwipePrevious = { triadState.applyEcho(router.previousBySwipe()) },
+                                onSwipeNext = { triadState.applyEcho(router.nextBySwipe()) },
                                 onSeek = { ms -> triadState.applyEcho(router.seek(ms)) },
                                 onVolumeChange = { percent -> triadState.applyEcho(router.setVolume(percent)) },
                                 onCycleRepeat = { triadState.applyEcho(router.cycleRepeat()) },
@@ -643,7 +726,7 @@ fun IshellApp(
                                     )
                                 },
                                 vizStyle = vizStyle,
-                                onZoomViz = { vizFullscreen = true },
+                                onZoomViz = { triadState.applyEcho(router.vizFullScreen()) },
                                 lyrics = lyricsState,
                                 lyricsStyle = config.lyricsStyle,
                                 onOpenLyrics = { triadState.applyEcho(router.switchToMode(ModeRegistry.LYRICS)) },
@@ -858,6 +941,7 @@ fun IshellApp(
                         }
                     }
                 }
+                }
 
                 val scanState = libraryUiState.scanState
                 Modeline(
@@ -887,18 +971,28 @@ fun IshellApp(
  * preview live): the app already draws edge to edge with `bg` under both
  * bars; this also paints the bars themselves where the system still shows
  * a color (3-button navigation, older APIs). Every theme is dark, so the
- * bar icons stay light.
+ * bar icons stay light. With [showsWallpaper] the window itself is
+ * see-through and the system draws the phone's wallpaper behind it: no
+ * permission, the app never reads the picture, and a new wallpaper shows at once.
  */
 @Composable
-private fun SystemBarsFollowTheme() {
+private fun SystemBarsFollowTheme(showsWallpaper: Boolean) {
     val context = LocalContext.current
     val bg = IshellTheme.tokens.bg.toArgb()
-    LaunchedEffect(bg) {
+    LaunchedEffect(bg, showsWallpaper) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
         activity.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(bg),
             navigationBarStyle = SystemBarStyle.dark(bg),
         )
-        activity.window.decorView.setBackgroundColor(bg)
+        val window = activity.window
+        if (showsWallpaper) {
+            window.setFormat(PixelFormat.TRANSLUCENT)
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setFormat(PixelFormat.OPAQUE)
+        }
+        window.setBackgroundDrawable(ColorDrawable(if (showsWallpaper) Color.TRANSPARENT else bg))
     }
 }

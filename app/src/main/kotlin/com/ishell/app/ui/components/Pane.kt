@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +45,8 @@ fun Pane(
     zoomDescription: String = "zoom no painel $label",
     /** Extra content on the label's own line, e.g. `[3] playlists`'s `[+ nova]` button (docs/design.md §6.3 review item 6) — placed before the open/zoom glyphs, never on its own row. */
     cornerContent: (@Composable () -> Unit)? = null,
+    /** [cornerContent] is only informative: it gets the room the whole label leaves, and has to fit there ([FirstThatFits]). */
+    cornerYields: Boolean = false,
     /** The focused pane's 2dp `accent` border (as mode C's list, or `08-stats.png`'s heatmap) instead of the 1px `border`. */
     accentBorder: Boolean = false,
     /** Makes the label itself a button (mode 8's `top artists` → `top albums`); [labelClickDescription] is what TalkBack reads. */
@@ -106,39 +107,39 @@ fun Pane(
                 }
                 .padding(end = 12.dp)
         } ?: Modifier
-        BasicText(
-            text = labelText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .absoluteOffset(x = 6.dp, y = 1.dp)
-                .then(labelClick)
-                .padding(horizontal = 4.dp),
-            style = TextStyle(
-                color = if (quietLabel) tokens.faint else tokens.dim,
-                fontFamily = IshellFontFamily,
-                fontSize = density.textSp(if (quietLabel) -3 else -2),
-            ),
+        PaneTopLine(
+            yields = cornerYields,
+            modifier = Modifier.matchParentSize(),
+            inset = 6.dp,
+            gap = 8.dp,
+            label = {
+                BasicText(
+                    text = labelText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = labelClick.padding(horizontal = 4.dp),
+                    style = TextStyle(
+                        color = if (quietLabel) tokens.faint else tokens.dim,
+                        fontFamily = IshellFontFamily,
+                        fontSize = density.textSp(if (quietLabel) -3 else -2),
+                    ),
+                )
+            },
+            corner = {
+                if (cornerContent != null || onOpenMode != null || onZoom != null) {
+                    val glyphTop = ((paneLabelLineHeight() - CORNER_GLYPH_SIZE) / 2).coerceAtLeast(0.dp)
+                    Row(verticalAlignment = Alignment.Top) {
+                        cornerContent?.invoke()
+                        onOpenMode?.let {
+                            PaneCornerAction(glyph = PaneActionGlyph.OpenMode, contentDescription = openModeDescription, glyphTop = glyphTop, onClick = it)
+                        }
+                        onZoom?.let {
+                            PaneCornerAction(glyph = PaneActionGlyph.Zoom, contentDescription = zoomDescription, glyphTop = glyphTop, onClick = it)
+                        }
+                    }
+                }
+            },
         )
-
-        if (cornerContent != null || onOpenMode != null || onZoom != null) {
-            val glyphTop = ((paneLabelLineHeight() - CORNER_GLYPH_SIZE) / 2).coerceAtLeast(0.dp)
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .absoluteOffset(y = 1.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                cornerContent?.invoke()
-                onOpenMode?.let {
-                    PaneCornerAction(glyph = PaneActionGlyph.OpenMode, contentDescription = openModeDescription, glyphTop = glyphTop, onClick = it)
-                }
-                onZoom?.let {
-                    PaneCornerAction(glyph = PaneActionGlyph.Zoom, contentDescription = zoomDescription, glyphTop = glyphTop, onClick = it)
-                }
-            }
-        }
     }
 }
 

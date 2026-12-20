@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -23,7 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ishell.app.config.ConfigOption
 import com.ishell.app.config.ConfigOptions
@@ -64,10 +68,11 @@ import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerEntry
 import com.ishell.app.ui.components.RofiPickerEntryList
 import com.ishell.app.ui.components.RofiPickerTextField
-import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.Stepper
 import com.ishell.app.ui.components.ThemePaletteRow
+import com.ishell.app.ui.components.charsWidth
+import com.ishell.app.ui.components.matchesRofiFilter
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellTheme
@@ -130,43 +135,49 @@ fun ConfigMode(
                 .border(2.dp, tokens.accent)
                 .padding(start = 2.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
         ) {
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxSize()) {
-                item { SectionHeader("look") }
-                item {
-                    OptionChoiceRow(ConfigOptions.theme, config, onOpenChoice) {
-                        ThemePaletteRow(tokens = tokens, modifier = Modifier.width(56.dp).padding(end = 8.dp))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxSize()) {
+                val stacked = maxWidth - 16.dp < charsWidth(KEY_COLUMNS + 2) + rowValueWidth()
+                CompositionLocalProvider(LocalStackedRows provides stacked) {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        item { SectionHeader("look") }
+                        item {
+                            OptionChoiceRow(ConfigOptions.theme, config, onOpenChoice) {
+                                ThemePaletteRow(tokens = tokens, modifier = Modifier.width(56.dp).padding(end = 8.dp))
+                            }
+                        }
+                        item { OptionChoiceRow(ConfigOptions.density, config, onOpenChoice) }
+                        item { OptionChoiceRow(ConfigOptions.viz, config, onOpenChoice) }
+                        item { OptionChoiceRow(ConfigOptions.cover, config, onOpenChoice) }
+                        item { OptionChoiceRow(ConfigOptions.wallpaper, config, onOpenChoice) }
+                        item { OptionChoiceRow(ConfigOptions.playerWallpaper, config, onOpenChoice) }
+                        item { StepperRow(ConfigOptions.wallpaperDim, config, onStep) }
+                        item { OptionChoiceRow(ConfigOptions.lyricsStyle, config, onOpenChoice) }
+                        item { StepperRow(ConfigOptions.font, config, onStep) }
+                        item { StepperRow(ConfigOptions.panes, config, onStep) }
+                        item { ToggleRow(ConfigOptions.fullscreen, config, onToggle) }
+
+                        item { SectionHeader("playlist") }
+                        item { ToggleRow(ConfigOptions.autosave, config, onToggle) }
+                        item { StepperRow(ConfigOptions.autosaveInterval, config, onStep) }
+
+                        // Listening history (docs/design.md §6.8): `off` stops recording, deletes nothing.
+                        item { SectionHeader("history") }
+                        item { ToggleRow(ConfigOptions.history, config, onToggle) }
+                        item { DangerRow("✕ apagar histórico", onClickLabel = "apagar histórico", onClick = onRequestClearHistory) }
+
+                        item { SectionHeader("lock") }
+                        item { ToggleRow(ConfigOptions.lockOnScreenOff, config, onToggle) }
+
+                        // One item, label included, so `:about` can scroll to it ([ABOUT_FROM_END]).
+                        item {
+                            Column {
+                                SectionHeader("sobre", hint = ":about")
+                                AboutPanel(about, Modifier.padding(start = 8.dp, top = density.space(4.dp), end = 8.dp, bottom = density.space(12.dp)))
+                            }
+                        }
+                        item { DangerRow("✕ restaurar padrões", onClickLabel = "restaurar padrões", onClick = onRequestReset) }
                     }
                 }
-                item { OptionChoiceRow(ConfigOptions.density, config, onOpenChoice) }
-                item { OptionChoiceRow(ConfigOptions.viz, config, onOpenChoice) }
-                item { OptionChoiceRow(ConfigOptions.cover, config, onOpenChoice) }
-                item { OptionChoiceRow(ConfigOptions.wallpaper, config, onOpenChoice) }
-                item { OptionChoiceRow(ConfigOptions.playerWallpaper, config, onOpenChoice) }
-                item { OptionChoiceRow(ConfigOptions.lyricsStyle, config, onOpenChoice) }
-                item { StepperRow(ConfigOptions.font, config, onStep) }
-                item { StepperRow(ConfigOptions.panes, config, onStep) }
-                item { ToggleRow(ConfigOptions.fullscreen, config, onToggle) }
-
-                item { SectionHeader("playlist") }
-                item { ToggleRow(ConfigOptions.autosave, config, onToggle) }
-                item { StepperRow(ConfigOptions.autosaveInterval, config, onStep) }
-
-                // Listening history (docs/design.md §6.8): `off` stops recording, deletes nothing.
-                item { SectionHeader("history") }
-                item { ToggleRow(ConfigOptions.history, config, onToggle) }
-                item { DangerRow("✕ apagar histórico", onClickLabel = "apagar histórico", onClick = onRequestClearHistory) }
-
-                item { SectionHeader("lock") }
-                item { ToggleRow(ConfigOptions.lockOnScreenOff, config, onToggle) }
-
-                // One item, label included, so `:about` can scroll to it ([ABOUT_FROM_END]).
-                item {
-                    Column {
-                        SectionHeader("sobre", hint = ":about")
-                        AboutPanel(about, Modifier.padding(start = 8.dp, top = density.space(4.dp), end = 8.dp, bottom = density.space(12.dp)))
-                    }
-                }
-                item { DangerRow("✕ restaurar padrões", onClickLabel = "restaurar padrões", onClick = onRequestReset) }
             }
             ScrollIndicator(listState = listState)
         }
@@ -245,13 +256,36 @@ private fun SectionHeader(name: String, hint: String? = null) {
     )
 }
 
+/** Set when a key and its value don't fit on one line (a large system font): the value then goes under its key. */
+private val LocalStackedRows = compositionLocalOf { false }
+
+/** The least a row's right half needs: a [Stepper] with four characters. */
+@Composable
+private fun rowValueWidth(): Dp = IshellDensity.MIN_TOUCH_DP.dp * 2 + 16.dp + charsWidth(4)
+
+/** One setting: its key, then [value]. */
+@Composable
+private fun ConfigRow(modifier: Modifier, key: String, value: @Composable RowScope.() -> Unit) {
+    if (LocalStackedRows.current) {
+        Column(modifier) {
+            Row(Modifier.padding(top = 6.dp)) { KeyEquals(key) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = value)
+        }
+    } else {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            KeyEquals(key)
+            value()
+        }
+    }
+}
+
 /** `key       = ` — the left half every row shares. */
 @Composable
 private fun RowScope.KeyEquals(key: String) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     BasicText(
-        text = key.padEnd(KEY_COLUMNS),
+        text = if (LocalStackedRows.current) "$key " else key.padEnd(KEY_COLUMNS),
         maxLines = 1,
         style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()),
     )
@@ -273,7 +307,7 @@ private fun OptionChoiceRow(
 private fun ChoiceRow(key: String, value: String, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
-    Row(
+    ConfigRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = density.minLineHeightDp.dp)
@@ -284,9 +318,8 @@ private fun ChoiceRow(key: String, value: String, onClick: () -> Unit, trailing:
                 onClick { onClick(); true }
             }
             .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        key = key,
     ) {
-        KeyEquals(key)
         BasicText(
             text = value,
             maxLines = 1,
@@ -303,14 +336,13 @@ private fun ChoiceRow(key: String, value: String, onClick: () -> Unit, trailing:
 @Composable
 private fun StepperRow(option: ConfigOption.Ranged, config: IshellConfig, onStep: (ConfigOption.Ranged, Boolean) -> Unit) {
     val density = IshellTheme.density
-    Row(
+    ConfigRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = density.minLineHeightDp.dp)
             .padding(start = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        key = option.key,
     ) {
-        KeyEquals(option.key)
         Spacer(Modifier.weight(1f))
         Stepper(
             // Padded so the buttons don't shift between `95%` and `100%`.
@@ -330,14 +362,13 @@ private fun StepperRow(option: ConfigOption.Ranged, config: IshellConfig, onStep
 private fun ToggleRow(option: ConfigOption.Toggle, config: IshellConfig, onToggle: (ConfigOption.Toggle, Boolean) -> Unit) {
     val density = IshellTheme.density
     val isOn = option.get(config)
-    Row(
+    ConfigRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = density.minLineHeightDp.dp)
             .padding(start = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        key = option.key,
     ) {
-        KeyEquals(option.key)
         Spacer(Modifier.weight(1f))
         ToggleSide("on", option.key, selected = isOn) { onToggle(option, true) }
         ToggleSide("off", option.key, selected = !isOn) { onToggle(option, false) }

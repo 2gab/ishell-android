@@ -24,6 +24,16 @@ class MessageLogTest {
     }
 
     @Test
+    fun `choosing another picture forgets only the unreadable one`() {
+        log.report(UnreadableFile("wallpaper", Source.Wallpaper))
+        log.report(UnreadableFile("b.mp3", Source.Playback))
+        log.scanStarted()
+        assertEquals(2, state.files.size)
+        log.wallpaperReplaced()
+        assertEquals(listOf("b.mp3"), state.files.map { it.name })
+    }
+
+    @Test
     fun `a new scan forgets the last one's failures, not the player's`() {
         log.report(UnreadableFile("a.mp3", Source.Scan))
         log.report(UnreadableFile("b.mp3", Source.Playback))

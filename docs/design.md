@@ -70,8 +70,23 @@ do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
   seis estrelas de 2dp. Os polígonos são os do board, em 390×844dp
   (`MountainShape`): x escala com a largura, as camadas ficam presas ao pé da
   tela. As duas de trás são `bg` com 18% e 35% de `deepDark`; a da frente,
-  `deepDark` a 55%; as estrelas, `deep` a 50%.
+  `deepDark` a 55%; as estrelas, `deep` a 50%. No `gruvbox`, em que `deepDark`
+  é verde, as camadas são os marrons do tema: bg1 (`#3c3836`) a 50% sobre `bg`,
+  bg1 e bg2 (`#504945`).
+- **`system`**: o wallpaper do celular, atrás da janela
+  (`FLAG_SHOW_WALLPAPER`). O app não pede permissão nem lê a imagem, e uma
+  troca de wallpaper aparece na hora. As barras continuam sólidas.
+- **`image`**: a imagem escolhida em `:wallpaper pick`, recortada para
+  preencher. É uma cópia, na pasta do app; o seletor de fotos do sistema (ou,
+  sem ele, o de documentos) também não pede permissão. Sem imagem escolhida,
+  `image` abre o seletor. Se a cópia sumir ou não puder ser lida, vale o
+  padrão da chave, e a imagem aparece em `:messages`.
 - **`none`**: `bg` sólido.
+
+`wallpaper_dim` (padrão 40%) escurece `system` e `image` com `bg`: assim `fg`
+passa de 4.5:1 dentro dos painéis em todos os temas, mesmo sobre branco. Texto
+fora de painel (o caminho da library, o `[1]` da playlist) ganha, só sobre
+esses dois, o fundo sólido das dicas.
 
 **Verificação de cor**: os 8 tokens cromáticos centrais (`panel`, `border`,
 `dim`, `fg`, `accent`, `accent2`, `deep`, `selection`) foram conferidos
@@ -188,7 +203,7 @@ Uma linha no estilo powerline, com setas entre os segmentos:
 de faixa, tempo, fila nem volume nela. Segmento sem nada a dizer some.
 
 - **user**: o `nick` (`:set nick=2gab`), `fg` sobre `deepDark`. Vazio, some.
-  Tocar abre o `[sobre]` enquanto não existe o modo `profile` (1.5).
+  Tocar abre o `[sobre]` enquanto não existe o modo `profile` (1.2).
 - **MODO**: `HOME`, `PLAYER`, `PLAYLIST`, `LIBRARY`, `LYRICS`, `MONITOR`,
   `STATS`, `CONFIG`, em negrito, `bg` sobre `accent`. Digitando um comando,
   `CMD`; com a tela travada (§3.2), `LOCKED` sobre `warn`.
@@ -235,14 +250,15 @@ seção 6](android.md#modos-unidade-de-organização-da-ui)):
 | `2` | player | 1.0 |
 | `3` | playlist | 1.0 |
 | `4` | library | 1.0 |
-| `5` | podcast | 1.0 |
+| `5` | podcast | 1.1 |
 | `6` | lyrics | 1.0 |
 | `7` | monitor | 1.0 |
 | `8` | stats | 1.0 |
 | `C` | config (scratchpad) | 1.0 |
-| `0` | profile | 1.5 |
-| `9` | circle | 2.0 |
-| `J` | jam | 2.5 (efêmero) |
+| `9` | radio | 1.1 |
+| `0` | profile | 1.2 |
+| a definir | circle | 2.0 |
+| `J` | jam | 2.x (efêmero) |
 
 A barra de abas só mostra os modos que existem na versão instalada — por
 isso [`07-monitor.png`](design/07-monitor.png) e
@@ -318,7 +334,9 @@ Cada painel tem **um só destino**:
 - **⤢** — dá zoom no próprio painel em tela cheia, sem trocar de modo.
   Visto no canto do painel `cava` em [`02-player.png`](design/02-player.png)
   (abre [`02b-viz.png`](design/02b-viz.png)) e, de volta, como `↙` no canto
-  do visualizador em tela cheia.
+  do visualizador em tela cheia. `:viz full` abre o mesmo zoom em qualquer modo,
+  inclusive no `player`, que não tem botão para isso; o `⤢` ecoa `: viz full`.
+  `↙` e voltar fecham e mostram o modo de antes; ir para outro modo também fecha.
 
 **Um painel só cresce se tiver mais conteúdo para mostrar.** Uma lista com
 mais itens do que cabe vai até o rodapé; uma curta para no último item, e
@@ -370,7 +388,8 @@ do app; todos os quatro existem como `@Composable` reutilizáveis em
 
 ### 6.1 `ishell` (home)
 
-Mockup: [`01-ishell.png`](design/01-ishell.png). Painel "agora": só o que
+Mockups: [`01-ishell.png`](design/01-ishell.png) e, com as barras,
+[`01c-ishell-bars.png`](design/01c-ishell-bars.png). Painel "agora": só o que
 está acontecendo no momento, para não poluir a home com os outros modos. De
 cima para baixo, cada painel com a altura do próprio conteúdo:
 
@@ -422,14 +441,15 @@ antes de cortar, para o `:commit` caber inteiro.
 quatro. Cabe sem rolar em 360dp de altura; para isso `now playing` perde a
 faixa de swatches.
 
-O cabeçalho de identidade (avatar, backup, `0:profile ↗`) é da 1.5, junto
+O cabeçalho de identidade (avatar, backup, `0:profile ↗`) é da 1.2, junto
 com o modo `profile` ([`docs/roadmap.md`](roadmap.md)).
 
 ### 6.2 `player`
 
-Mockups: [`02-player.png`](design/02-player.png) e [`02b-viz.png`](design/02b-viz.png).
+Mockups: [`02c-player-bars.png`](design/02c-player-bars.png) e [`02b-viz.png`](design/02b-viz.png).
 
-O `02-player.png` é o desenho antigo; vale o descrito aqui.
+O [`02-player.png`](design/02-player.png) é o desenho antigo. No novo, só a linha
+`next` difere do app: o volume saiu dela.
 
 **Sem paleta de cores extraída da capa** (a capa pixelada é decorativa, não
 alimenta o tema da tela). Tudo centralizado e flutuando sobre o
@@ -438,7 +458,8 @@ alimenta o tema da tela). Tudo centralizado e flutuando sobre o
 - **Capa** em moldura de 2dp em `accent`, com até 80% da largura, linhas
   escuras por cima como numa TV antiga, `● now playing` interrompendo a borda
   de cima e a posição na fila (`1 / 14`) a de baixo. Arrastar para os lados
-  troca de faixa; para cima ou para baixo, muda o volume.
+  troca de faixa, e o eco mostra também o gesto, com o comando em `ok`
+  (`: next ← swipe na capa`); para cima ou para baixo, muda o volume.
 - **Título** em `accent` negrito, `artista · álbum · ano` e
   `mp3 320k 44.1k · plays 9`, centralizados num fundo `panel`.
 - **Progresso** em `■`, com os tempos nas pontas; tocar ou arrastar busca.
@@ -452,7 +473,7 @@ todo o resto para a direita; cabe em 360dp de altura com o `font` padrão e,
 com um maior, a coluna da direita rola em vez de cortar.
 
 [`02b-viz.png`](design/02b-viz.png) é o visualizador em tela cheia (pelo
-`⤢` do painel `cava` da home): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
+`⤢` do painel `cava` da home, ou `:viz full` em qualquer modo): cabeçalho com título/artista/tempo e alvo `↙` de volta; dentro do
 painel, rótulo de estado (`viz · mirror · auto gain`) e faixa de frequência
 (`30 Hz – 16 kHz · log`); seletor de estilo (`bars`, `blocks` — ícone
 ▁▃▅▇, barras desenhadas com caracteres de bloco Unicode (▁▂▃▄▅▆▇█), como o
@@ -848,10 +869,16 @@ De cima para baixo, como no mockup:
   e `×14` em `warn`. Tocar abre na library, como o `top`. Sem nenhuma,
   `nada pulado` em `faint`.
 
-**Que gráfico usar** (vale para o app todo): braille para sinais que
-mudam com o tempo (áudio, cpu, trend); barras sólidas para distribuições
-paradas com eixo (by hour); medidores ■ para quantidades (levels, buffer,
-top, git); música (capa, cava, listas) com a linguagem do ishell.
+**Which graph to use** (across the whole app):
+
+| Language | Used for | Examples |
+|---|---|---|
+| Braille | signals that change over time | audio, cpu, trend |
+| Solid bars | static distributions with an axis | by hour |
+| ■ meters | quantities | levels, buffer, top, git, progress, volume |
+| ishell language | music | cava, pixel cover, lists |
+
+btop elements belong to metric modes; music modes stay with the ishell language.
 
 **Paisagem**: duas colunas que cabem sem rolar em 360dp de altura: os
 períodos, o mapa de 52 semanas e `totals` | `top` e `by hour` lado a lado,
@@ -959,8 +986,9 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
 | `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
-| `[look]` | `wallpaper` | `cava` / `mountains` / `none`, em todos os modos menos o `player` (§2) | `mountains` |
-| `[look]` | `player_wallpaper` | `cava` / `mountains` / `none`, só no `player` (§2) | `cava` |
+| `[look]` | `wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, em todos os modos menos o `player` (§2) | `mountains` |
+| `[look]` | `player_wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, só no `player` (§2) | `cava` |
+| `[look]` | `wallpaper_dim` | 0–90% (passo 10), quanto `system` e `image` escurecem (§2) | 40% |
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
@@ -1042,10 +1070,12 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | `:about` | abre o modo `C` já no `[sobre]` |
 | `:theme`, `:viz` | abrem o picker da chave |
 | `:theme nome`, `:viz nome` | atalhos de `:set theme=nome` / `:set viz=nome` |
+| `:viz full` | abre o visualizador em tela cheia, sem trocar de modo (§5) |
 | `:set chave=valor` | muda e grava; `panes`/`autosave_interval` aceitam `80%`/`60s`, `autosave` aceita `on`/`off`/`true`/`false` |
 | `:set nick=2gab` | o nome na modeline; `:set nick=` apaga |
 | `:lock`, `:unlock` | trava e destrava o toque (§3.2) |
 | `:messages` | lista os arquivos que não puderam ser lidos (§3) |
+| `:wallpaper pick` | escolhe a imagem de `wallpaper = image` (§2) |
 | `:help` | lista os comandos |
 | `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
 | `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |
@@ -1086,8 +1116,8 @@ existirem, vale `autosave_interval`).
 
 ## 7. Visualizador
 
-Painel reutilizável (aparece no modo `1`, no modo `2` e em tela cheia via
-`⤢` a partir de qualquer um dos dois — não tem estado próprio por modo).
+Painel reutilizável (aparece no modo `1` e em tela cheia, pelo `⤢` dele ou por
+`:viz full` em qualquer modo — não tem estado próprio por modo).
 Estilo `cava`:
 
 - Bandas logarítmicas, faixa de frequência `30 Hz – 16 kHz` (rótulo visto
@@ -1137,7 +1167,13 @@ Estilo `cava`:
   (pontuação de separador, como os pontinhos tênues vistos entre linhas
   nos mockups), nunca em texto de corpo ou rótulo lido como informação.
 - **Fonte do sistema**: tamanhos em `sp`, nunca `dp`, para respeitar a
-  escala de fonte do usuário.
+  escala de fonte do usuário (conferido em 1.0, 1.3 e 2.0, a partir de
+  360×640dp). Nada é cortado sem `…`: o que não cabe some inteiro, do menos
+  importante para o mais importante (`FirstThatFits`). Na modeline somem, nessa
+  ordem, o usuário, o contexto, o ícone de reprodução e a playlist; na barra de
+  abas, a bateria, o número do volume e o relógio. Painéis lado a lado (`track`
+  e `output`, `playlists · git` e `mais puladas`) passam a ficar um sob o outro,
+  e a library em retrato mostra só a coluna atual.
 - **TalkBack**: todo painel e controle leva `contentDescription`
   (rótulo do painel + resumo do conteúdo, ex. "now playing, One More Time,
   Daft Punk, 1:12 de 5:20"); o eco de gesto na área de comando também é
@@ -1171,12 +1207,12 @@ do app.
 Sem design aprovado no estilo final — só o escopo e a versão, de
 [`docs/vision.md`](vision.md) e [`docs/roadmap.md`](roadmap.md):
 
-- **`0` profile** (1.5): modo de identidade/conta — chave Ed25519 mestre e
+- **`0` profile** (1.2): modo de identidade/conta — chave Ed25519 mestre e
   por dispositivo, backup por frase de recuperação, sync/streaming
   celular↔desktop.
-- **`9` circle** (2.0): círculo social temporário por proximidade —
+- **circle** (2.0; precisa de outra tecla, porque o `9` é o radio): círculo social temporário por proximidade —
   fastdream, scrobbling descentralizado.
-- **`J` jam** (2.5, efêmero): sincronização de controle (não áudio) entre
+- **`J` jam** (2.x, efêmero): sincronização de controle (não áudio) entre
   participantes — ver [ADR 0004](adr/0004-audio-sharing.md). "Efêmero":
   diferente dos outros modos numerados, `jam` só existe enquanto há uma
   sessão ativa, sem ocupar um número fixo permanente na barra de abas
@@ -1190,7 +1226,7 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    segue esta regra (seção 2).
 2. **Sem identidade na 1.0**: não há cabeçalho de
    identidade nem link `0:profile ↗` (o `01-ishell.png` atual já é assim), e a barra de abas mostra só `1`–`8`
-   (+`C` enquanto aberto); o cabeçalho entra na 1.5 junto com o modo
+   (+`C` enquanto aberto); o cabeçalho entra na 1.2 junto com o modo
    `profile` (seção 6.1).
 3. **Quarta opção do visualizador é `blocks`**: barras em caracteres de
    bloco Unicode (▁▂▃▄▅▆▇█), como o `cava` em terminal (seções 6.2, 6.9,
