@@ -294,7 +294,7 @@ class QueueControllerTest {
         fun queued() = store.worktreeValue.items.map { it.recordingId }
 
         playOther()
-        assertEquals("E37: fila não salva — :branch <nome> salva, ! descarta", controller.lastEcho())
+        assertEquals("E37: fila não salva · :branch <nome> ou !", controller.lastEcho())
         assertEquals(listOf("mine"), queued())
 
         // Too late (> 5s since the first blocked attempt): still blocked, and resets its own new deadline.

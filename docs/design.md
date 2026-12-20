@@ -552,7 +552,7 @@ Mockup: [`03-playlist.png`](design/03-playlist.png). Estilo `lazygit`, com os pa
   tocar de novo uma já ouvida (§6.1) não contam.
   - **Sem edição**: tocar outra coisa da library ou `:co <playlist>` troca a
     fila direto.
-  - **Editada**: `E37: fila não salva — :branch <nome> salva, ! descarta`.
+  - **Editada**: `E37: fila não salva · :branch <nome> ou !`.
     Tocar de novo em até 5 s, ou `:co!`, descarta.
 - `:checkout` é o mesmo que `:co`, como `:commit` é de `:w`.
 

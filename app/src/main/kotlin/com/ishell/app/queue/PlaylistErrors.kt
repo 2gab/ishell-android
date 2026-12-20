@@ -18,7 +18,7 @@ import com.ishell.coreffi.IshellCore
 fun IshellCore.PlaylistError.toEcho(isWriteCommand: Boolean = false, detachedEdited: Boolean = false): Echo = when (this) {
     is IshellCore.PlaylistError.DirtyWorktree -> if (detachedEdited) {
         Echo(
-            commandText = "E37: fila não salva — :branch <nome> salva, ! descarta",
+            commandText = "E37: fila não salva · :branch <nome> ou !",
             announcement = "fila editada e não salva, use branch para salvar",
             isError = true,
         )
