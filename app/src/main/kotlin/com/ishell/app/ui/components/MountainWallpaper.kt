@@ -2,9 +2,12 @@
 
 package com.ishell.app.ui.components
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -12,12 +15,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -28,15 +36,17 @@ import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.ui.VisualizerCanvas
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
+import com.ishell.app.wallpaper.UserImage
 import com.ishell.player.VizStyle
 import kotlin.math.roundToInt
 
 /**
  * Wallpaper options (docs/design.md §2, §6.9's `look` → `wallpaper` picker).
  * [None] is a solid `bg`, "estilo terminal"; [Mountains] is the stepped
- * skyline of the boards; [Cava] is the visualizer itself.
+ * skyline of the boards; [Cava] is the visualizer itself; [System] is the
+ * phone's wallpaper, behind the window; [Image] is the user's picture.
  */
-enum class WallpaperStyle { None, Mountains, Cava }
+enum class WallpaperStyle { None, Mountains, Cava, System, Image }
 
 /** How strong the `cava` wallpaper is: enough to be seen, not to compete with the text over it. */
 private const val CAVA_ALPHA = 0.45f
@@ -44,21 +54,61 @@ private const val CAVA_ALPHA = 0.45f
 /**
  * What's behind [mode]'s screen: the player has a key of its own, every
  * other mode shares `wallpaper`. With the visualizer off there is no `cava`
- * to draw, so it gives way to the mountains.
+ * to draw, so it gives way to the mountains. A picture that can't be read
+ * gives way to the key's default; until it is read, there is only `bg`.
  */
-internal fun wallpaperFor(config: IshellConfig, mode: Int): WallpaperStyle =
-    when (if (mode == ModeRegistry.PLAYER) config.playerWallpaper else config.wallpaper) {
+internal fun wallpaperFor(config: IshellConfig, mode: Int, image: UserImage<*> = UserImage.Pending): WallpaperStyle {
+    fun chosen(from: IshellConfig) = if (mode == ModeRegistry.PLAYER) from.playerWallpaper else from.wallpaper
+    val wanted = chosen(config).let { if (it == IshellConfig.Wallpaper.Image && image is UserImage.Unreadable) chosen(IshellConfig()) else it }
+    return when (wanted) {
         IshellConfig.Wallpaper.Cava -> if (config.viz == VizStyle.Off) WallpaperStyle.Mountains else WallpaperStyle.Cava
         IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
+        IshellConfig.Wallpaper.System -> WallpaperStyle.System
+        IshellConfig.Wallpaper.Image -> if (image is UserImage.Ready) WallpaperStyle.Image else WallpaperStyle.None
         IshellConfig.Wallpaper.None -> WallpaperStyle.None
     }
+}
+
+/** Whether either key wants the phone's wallpaper, so the window has to let it through. */
+internal val IshellConfig.showsSystemWallpaper: Boolean
+    get() = wallpaper == IshellConfig.Wallpaper.System || playerWallpaper == IshellConfig.Wallpaper.System
+
+/** Whether a picture ([WallpaperStyle.System] or [WallpaperStyle.Image]) is behind the panes. It can have any color. */
+val LocalPictureWallpaper = compositionLocalOf { false }
+
+/** For text outside any pane: over a picture, the same solid backing the hints have, since no amount of dimming guarantees its contrast. */
+@Composable
+fun Modifier.backedOverPicture(): Modifier {
+    if (!LocalPictureWallpaper.current) return this
+    val color = IshellTheme.tokens.panelOpaque
+    return drawBehind {
+        val outset = 4.dp.toPx()
+        drawRect(color, topLeft = Offset(-outset, 0f), size = Size(size.width + outset * 2, size.height))
+    }
+}
 
 /** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). [setsBarCount] is `cava`'s, see [VisualizerCanvas]. */
 @Composable
-fun Wallpaper(style: WallpaperStyle, vizStyle: VizStyle, modifier: Modifier = Modifier, setsBarCount: Boolean = true) {
+fun Wallpaper(
+    style: WallpaperStyle,
+    vizStyle: VizStyle,
+    modifier: Modifier = Modifier,
+    setsBarCount: Boolean = true,
+    image: ImageBitmap? = null,
+    dimPercent: Int = 0,
+) {
+    val dim = IshellTheme.tokens.bg.copy(alpha = dimPercent / 100f)
     when (style) {
         WallpaperStyle.None -> {}
         WallpaperStyle.Mountains -> MountainWallpaper(modifier)
+        // A hole in everything drawn so far: what's behind the window shows through it.
+        WallpaperStyle.System -> Canvas(modifier) {
+            drawRect(Color.Transparent, blendMode = BlendMode.Clear)
+            drawRect(dim)
+        }
+        WallpaperStyle.Image -> if (image != null) {
+            Image(image, contentDescription = null, modifier = modifier.drawWithContent { drawContent(); drawRect(dim) }, contentScale = ContentScale.Crop)
+        }
         WallpaperStyle.Cava -> VisualizerCanvas(vizStyle, modifier.alpha(CAVA_ALPHA).clearAndSetSemantics {}, setsBarCount)
     }
 }

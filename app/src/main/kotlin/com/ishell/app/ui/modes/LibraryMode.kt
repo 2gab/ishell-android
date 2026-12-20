@@ -52,6 +52,7 @@ import com.ishell.app.ui.components.PlayingIndicator
 import com.ishell.app.ui.components.PlayingState
 import com.ishell.app.ui.components.ScrollIndicator
 import com.ishell.app.ui.components.TrackCover
+import com.ishell.app.ui.components.backedOverPicture
 import com.ishell.app.ui.components.charsWidth
 import com.ishell.app.ui.components.lineHeightDp
 import com.ishell.app.ui.components.textSizeDp
@@ -300,7 +301,7 @@ private fun Breadcrumb(level: LibraryLevel) {
         is LibraryLevel.Albums -> "~/music/" to level.artist
         is LibraryLevel.Tracks -> "~/music/" to "${level.artist}/${level.album ?: "unknown album"}"
     }
-    Row(modifier = Modifier.semantics { contentDescription = "caminho $prefix$rest" }) {
+    Row(modifier = Modifier.backedOverPicture().semantics { contentDescription = "caminho $prefix$rest" }) {
         BasicText(prefix, style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         if (rest.isNotEmpty()) {
             BasicText(rest, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))

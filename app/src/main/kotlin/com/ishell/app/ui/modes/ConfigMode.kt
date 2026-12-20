@@ -150,6 +150,7 @@ fun ConfigMode(
                         item { OptionChoiceRow(ConfigOptions.cover, config, onOpenChoice) }
                         item { OptionChoiceRow(ConfigOptions.wallpaper, config, onOpenChoice) }
                         item { OptionChoiceRow(ConfigOptions.playerWallpaper, config, onOpenChoice) }
+                        item { StepperRow(ConfigOptions.wallpaperDim, config, onStep) }
                         item { OptionChoiceRow(ConfigOptions.lyricsStyle, config, onOpenChoice) }
                         item { StepperRow(ConfigOptions.font, config, onStep) }
                         item { StepperRow(ConfigOptions.panes, config, onStep) }

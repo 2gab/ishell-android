@@ -133,6 +133,8 @@ class CommandRouter(
     private val onKill: (job: Int) -> KillResult = { KillResult.Unknown },
     /** `:messages`: shows the list, if there is anything in it, and returns how many files it has. */
     private val onMessages: () -> Int = { 0 },
+    /** `:wallpaper pick`: opens the photo picker. */
+    private val onPickWallpaper: () -> Unit = {},
     /** `:help`: shows [HelpText]. */
     private val onHelp: () -> Unit = {},
     /** `:lock`/`:unlock` (docs/design.md §3.2). */
@@ -383,6 +385,7 @@ class CommandRouter(
             1 -> Echo(": messages", "1 arquivo não lido")
             else -> Echo(": messages", "$count arquivos não lidos")
         }
+        Command.PickWallpaper -> { onPickWallpaper(); Echo(": wallpaper pick", "escolha uma imagem") }
         Command.Lock -> { onLock(true); Echo(": lock", "tela travada") }
         Command.Unlock -> { onLock(false); Echo(": unlock", "tela destravada") }
         Command.Help -> { onHelp(); Echo(": help", "lista de comandos") }

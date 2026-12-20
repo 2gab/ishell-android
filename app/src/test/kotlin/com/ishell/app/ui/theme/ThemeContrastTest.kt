@@ -3,13 +3,14 @@
 package com.ishell.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import com.ishell.app.config.IshellConfig
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * WCAG 2.x contrast for every theme mode `C` offers (docs/design.md §2,
@@ -51,6 +52,19 @@ class ThemeContrastTest {
                 val ratio = contrastRatio(pair.fg(tokens), pair.bg(tokens))
                 if (ratio >= pair.min) null else "${theme.token} ${pair.name} = ${"%.2f".format(ratio)}:1 < ${pair.min}:1"
             }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** The worst picture a user can choose is plain white. */
+    @Test
+    fun `body text in a pane passes over a white wallpaper at the default dim`() {
+        val failures = IshellConfig.Theme.entries.mapNotNull { theme ->
+            val defaults = IshellConfig()
+            val tokens = IshellTokens.forTheme(theme).withPaneOpacity(defaults.panesPercent)
+            val wallpaper = tokens.bg.copy(alpha = defaults.wallpaperDimPercent / 100f).compositeOver(Color.White)
+            val ratio = contrastRatio(tokens.fg, tokens.panel.compositeOver(wallpaper))
+            if (ratio >= 4.5) null else "${theme.token} fg = ${"%.2f".format(ratio)}:1"
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }

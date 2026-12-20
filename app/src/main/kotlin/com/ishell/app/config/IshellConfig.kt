@@ -23,6 +23,8 @@ data class IshellConfig(
     /** Behind every mode but the player, which has its own: [playerWallpaper]. */
     val wallpaper: Wallpaper = Wallpaper.Mountains,
     val playerWallpaper: Wallpaper = Wallpaper.Cava,
+    /** How much a [Wallpaper.System] or [Wallpaper.Image] wallpaper is darkened, in percent. */
+    val wallpaperDimPercent: Int = WALLPAPER_DIM.default,
     /** How the current lyrics line is drawn in mode 6 and the home's `lyrics` pane (docs/design.md §6.6). */
     val lyricsStyle: LyricsStyle = LyricsStyle.Cursor,
     /** Base text size in sp; every other text size scales proportionally from it. */
@@ -61,7 +63,17 @@ data class IshellConfig(
 
     enum class Cover(val token: String) { Pixel("pixel"), Full("full") }
 
-    enum class Wallpaper(val token: String) { Cava("cava"), Mountains("mountains"), None("none") }
+    enum class Wallpaper(val token: String) {
+        Cava("cava"),
+        Mountains("mountains"),
+
+        /** The phone's own, seen through the window. */
+        System("system"),
+
+        /** The picture chosen with `:wallpaper pick`. */
+        Image("image"),
+        None("none"),
+    }
 
     /**
      * An inclusive integer range walked in fixed steps, the model behind
@@ -101,6 +113,9 @@ data class IshellConfig(
 
         /** `font`: 11–17sp. The default (13) is the size every screen had before this setting existed. */
         val FONT = StepRange(min = 11, max = 17, step = 1, default = 13)
+
+        /** `wallpaper_dim`: 0–90%, in steps of 10. */
+        val WALLPAPER_DIM = StepRange(min = 0, max = 90, step = 10, default = 40)
 
         /** `panes`: 60–100%, in steps of 5. */
         val PANES = StepRange(min = 60, max = 100, step = 5, default = 80)

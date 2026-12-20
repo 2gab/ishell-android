@@ -71,7 +71,20 @@ do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
   (`MountainShape`): x escala com a largura, as camadas ficam presas ao pé da
   tela. As duas de trás são `bg` com 18% e 35% de `deepDark`; a da frente,
   `deepDark` a 55%; as estrelas, `deep` a 50%.
+- **`system`**: o wallpaper do celular, atrás da janela
+  (`FLAG_SHOW_WALLPAPER`). O app não pede permissão nem lê a imagem, e uma
+  troca de wallpaper aparece na hora. As barras continuam sólidas.
+- **`image`**: a imagem escolhida em `:wallpaper pick`, recortada para
+  preencher. É uma cópia, na pasta do app; o seletor de fotos do sistema (ou,
+  sem ele, o de documentos) também não pede permissão. Sem imagem escolhida,
+  `image` abre o seletor. Se a cópia sumir ou não puder ser lida, vale o
+  padrão da chave, e a imagem aparece em `:messages`.
 - **`none`**: `bg` sólido.
+
+`wallpaper_dim` (padrão 40%) escurece `system` e `image` com `bg`: assim `fg`
+passa de 4.5:1 dentro dos painéis em todos os temas, mesmo sobre branco. Texto
+fora de painel (o caminho da library, o `[1]` da playlist) ganha, só sobre
+esses dois, o fundo sólido das dicas.
 
 **Verificação de cor**: os 8 tokens cromáticos centrais (`panel`, `border`,
 `dim`, `fg`, `accent`, `accent2`, `deep`, `selection`) foram conferidos
@@ -969,8 +982,9 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
 | `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
-| `[look]` | `wallpaper` | `cava` / `mountains` / `none`, em todos os modos menos o `player` (§2) | `mountains` |
-| `[look]` | `player_wallpaper` | `cava` / `mountains` / `none`, só no `player` (§2) | `cava` |
+| `[look]` | `wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, em todos os modos menos o `player` (§2) | `mountains` |
+| `[look]` | `player_wallpaper` | `cava` / `mountains` / `system` / `image` / `none`, só no `player` (§2) | `cava` |
+| `[look]` | `wallpaper_dim` | 0–90% (passo 10), quanto `system` e `image` escurecem (§2) | 40% |
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
@@ -1056,6 +1070,7 @@ equivalente: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | `:set nick=2gab` | o nome na modeline; `:set nick=` apaga |
 | `:lock`, `:unlock` | trava e destrava o toque (§3.2) |
 | `:messages` | lista os arquivos que não puderam ser lidos (§3) |
+| `:wallpaper pick` | escolhe a imagem de `wallpaper = image` (§2) |
 | `:help` | lista os comandos |
 | `:set chave?` (ou `:set chave`) | mostra `: chave=valor` na área de eco, sem mudar nada |
 | `:set all&` | pede a mesma confirmação do botão e então restaura os padrões |

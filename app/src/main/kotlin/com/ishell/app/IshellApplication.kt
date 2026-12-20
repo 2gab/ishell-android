@@ -7,19 +7,24 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.history.PlayHistoryRecorder
 import com.ishell.app.jobs.JobRegistry
 import com.ishell.app.lock.TouchLock
 import com.ishell.app.messages.MessageLog
+import com.ishell.app.messages.UnreadableFile
 import com.ishell.app.queue.PlaylistSettings
+import com.ishell.app.wallpaper.UserWallpaper
+import com.ishell.app.wallpaper.decodeWallpaper
 import com.ishell.coreffi.IshellCore
 import com.ishell.player.PlayContextProvider
 import com.ishell.player.VisualizerDisplay
 import com.ishell.player.VizStyle
 import com.ishell.player.history.PlayCheckpointFile
 import com.ishell.player.history.PlayHistorySink
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +33,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * Opens the single on-device [IshellCore.Library] instance for the whole app
@@ -73,6 +77,16 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
             file = File(filesDir, ConfigStore.FILE_NAME),
             scope = applicationScope,
             firstRun = { defaults -> PlaylistSettings.migrateLegacy(this, defaults) },
+        )
+    }
+
+    /** The picture of `wallpaper = image` (docs/design.md §2), kept at about the size of the screen. */
+    val userWallpaper: UserWallpaper<ImageBitmap> by lazy {
+        val longestSidePx = resources.displayMetrics.run { maxOf(widthPixels, heightPixels) }
+        UserWallpaper(
+            file = File(filesDir, UserWallpaper.FILE_NAME),
+            decode = { file -> decodeWallpaper(file, maxSidePx = longestSidePx) },
+            report = { name -> messageLog.report(UnreadableFile(name, UnreadableFile.Source.Wallpaper)) },
         )
     }
 

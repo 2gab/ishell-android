@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.update
 
 /** A file the app couldn't read. */
 data class UnreadableFile(val name: String, val source: Source) {
-    enum class Source(val label: String) { Scan("scan"), Playback("play") }
+    enum class Source(val label: String) { Scan("scan"), Playback("play"), Wallpaper("wallpaper") }
 }
 
 /** What `:messages` lists. [unseen] is the modeline's `⚠ N`: files that failed since the list was last opened. */
@@ -25,8 +25,13 @@ class MessageLog {
     val messages: StateFlow<Messages> = _messages.asStateFlow()
 
     /** A new scan reads every file again, so what the last one couldn't read no longer counts. */
-    fun scanStarted() = _messages.update { current ->
-        val kept = current.files.filter { it.source != UnreadableFile.Source.Scan }
+    fun scanStarted() = forget(UnreadableFile.Source.Scan)
+
+    /** Another picture was chosen, so the one that couldn't be read no longer matters. */
+    fun wallpaperReplaced() = forget(UnreadableFile.Source.Wallpaper)
+
+    private fun forget(source: UnreadableFile.Source) = _messages.update { current ->
+        val kept = current.files.filter { it.source != source }
         Messages(kept, current.unseen.coerceAtMost(kept.size))
     }
 
