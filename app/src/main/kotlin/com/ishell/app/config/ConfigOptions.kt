@@ -89,13 +89,30 @@ sealed class ConfigOption(val key: String, val section: String) {
         override fun fromToml(config: IshellConfig, value: TomlValue): IshellConfig? =
             (value as? TomlValue.Bool)?.let { set(config, it.value) }
     }
+
+    /** Free text, checked (and trimmed) by [normalize]; set only by `:set`, mode `C` has no row for it. */
+    class Text(
+        key: String,
+        section: String,
+        val normalize: (String) -> String?,
+        val get: (IshellConfig) -> String,
+        val set: (IshellConfig, String) -> IshellConfig,
+    ) : ConfigOption(key, section) {
+        override fun token(config: IshellConfig): String = get(config)
+        override fun parse(config: IshellConfig, raw: String): IshellConfig? = normalize(raw)?.let { set(config, it) }
+        override fun toToml(config: IshellConfig): TomlValue = TomlValue.Str(get(config))
+        override fun fromToml(config: IshellConfig, value: TomlValue): IshellConfig? =
+            (value as? TomlValue.Str)?.let { parse(config, it.value) }
+    }
 }
 
-/** Every key mode `C` and `:set` know, in the order mode `C` lists them. */
+/** Every key `:set` knows, in the order mode `C` lists them ([nick] has no row there: it belongs to the future profile). */
 object ConfigOptions {
     const val LOOK = "look"
     const val PLAYLIST = "playlist"
     const val HISTORY = "history"
+    const val LOCK = "lock"
+    const val PROFILE = "profile"
 
     val theme = ConfigOption.Choice(
         "theme", LOOK, IshellConfig.Theme.entries, { it.token }, { it.theme }, { c, v -> c.copy(theme = v) },
@@ -115,12 +132,17 @@ object ConfigOptions {
     )
     val font = ConfigOption.Ranged("font", LOOK, IshellConfig.FONT, "", { it.fontSp }, { c, v -> c.copy(fontSp = v) })
     val panes = ConfigOption.Ranged("panes", LOOK, IshellConfig.PANES, "%", { it.panesPercent }, { c, v -> c.copy(panesPercent = v) })
+    val fullscreen = ConfigOption.Toggle("fullscreen", LOOK, { it.fullscreen }, { c, v -> c.copy(fullscreen = v) })
     val autosave = ConfigOption.Toggle("autosave", PLAYLIST, { it.autosave }, { c, v -> c.copy(autosave = v) })
     val autosaveInterval = ConfigOption.Ranged(
         "autosave_interval", PLAYLIST, IshellConfig.AUTOSAVE_INTERVAL, "s", { it.autosaveIntervalS }, { c, v -> c.copy(autosaveIntervalS = v) },
     )
 
     val history = ConfigOption.Toggle("history", HISTORY, { it.history }, { c, v -> c.copy(history = v) })
+    val lockOnScreenOff = ConfigOption.Toggle(
+        "lock_on_screen_off", LOCK, { it.lockOnScreenOff }, { c, v -> c.copy(lockOnScreenOff = v) },
+    )
+    val nick = ConfigOption.Text("nick", PROFILE, IshellConfig::nickOrNull, { it.nick }, { c, v -> c.copy(nick = v) })
 
     /**
      * Keys renamed since they first shipped: old name → option. [ConfigCodec]
@@ -128,7 +150,9 @@ object ConfigOptions {
      */
     val renamed: Map<Pair<String, String>, ConfigOption> = mapOf((PLAYLIST to "intervalo") to autosaveInterval)
 
-    val all: List<ConfigOption> = listOf(theme, density, viz, cover, wallpaper, lyricsStyle, font, panes, autosave, autosaveInterval, history)
+    val all: List<ConfigOption> = listOf(
+        theme, density, viz, cover, wallpaper, lyricsStyle, font, panes, fullscreen, autosave, autosaveInterval, history, lockOnScreenOff, nick,
+    )
 
     fun byKey(key: String): ConfigOption? = all.firstOrNull { it.key == key }
 }

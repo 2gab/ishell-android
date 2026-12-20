@@ -162,4 +162,18 @@ class ConfigCommandsTest {
         // `:set all&` is literally IshellConfig() (IshellConfig's KDoc).
         assertEquals(com.ishell.app.lyrics.LyricsStyle.Cursor, IshellConfig().lyricsStyle)
     }
+
+    @Test
+    fun `nick takes one short word, and an empty value clears it`() {
+        var config = IshellConfig()
+        val commands = ConfigCommands({ config }) { change -> change(config).also { config = it } }
+        assertEquals(": set nick=2gab", commands.set("nick", " 2gab ").commandText)
+        assertEquals("2gab", config.nick)
+        listOf("two words", "x".repeat(IshellConfig.NICK_MAX_CHARS + 1)).forEach { bad ->
+            assertEquals("E474: Invalid argument: nick=$bad", commands.set("nick", bad).commandText)
+        }
+        assertEquals("2gab", config.nick)
+        commands.set("nick", "")
+        assertEquals("", config.nick)
+    }
 }

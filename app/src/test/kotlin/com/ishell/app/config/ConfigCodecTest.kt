@@ -23,6 +23,9 @@ class ConfigCodecTest {
         autosaveIntervalS = 60,
         lyricsStyle = LyricsStyle.Typewriter,
         history = false,
+        fullscreen = true,
+        lockOnScreenOff = true,
+        nick = "2gab",
     )
 
     @Test
@@ -48,6 +51,7 @@ class ConfigCodecTest {
             lyrics_style = "cursor"
             font = 13
             panes = 80
+            fullscreen = false
 
             [playlist]
             autosave = true
@@ -55,6 +59,12 @@ class ConfigCodecTest {
 
             [history]
             history = true
+
+            [lock]
+            lock_on_screen_off = false
+
+            [profile]
+            nick = ""
 
             """.trimIndent(),
             TomlWriter.write(ConfigCodec.encode(IshellConfig())),

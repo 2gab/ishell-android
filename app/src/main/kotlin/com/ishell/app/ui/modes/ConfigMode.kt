@@ -144,6 +144,7 @@ fun ConfigMode(
                 item { OptionChoiceRow(ConfigOptions.lyricsStyle, config, onOpenChoice) }
                 item { StepperRow(ConfigOptions.font, config, onStep) }
                 item { StepperRow(ConfigOptions.panes, config, onStep) }
+                item { ToggleRow(ConfigOptions.fullscreen, config, onToggle) }
 
                 item { SectionHeader("playlist") }
                 item { ToggleRow(ConfigOptions.autosave, config, onToggle) }
@@ -153,6 +154,9 @@ fun ConfigMode(
                 item { SectionHeader("history") }
                 item { ToggleRow(ConfigOptions.history, config, onToggle) }
                 item { DangerRow("✕ apagar histórico", onClickLabel = "apagar histórico", onClick = onRequestClearHistory) }
+
+                item { SectionHeader("lock") }
+                item { ToggleRow(ConfigOptions.lockOnScreenOff, config, onToggle) }
 
                 // One item, label included, so `:about` can scroll to it ([ABOUT_FROM_END]).
                 item {
