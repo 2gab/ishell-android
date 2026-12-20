@@ -53,13 +53,13 @@ internal fun wallpaperFor(config: IshellConfig, mode: Int): WallpaperStyle =
         IshellConfig.Wallpaper.None -> WallpaperStyle.None
     }
 
-/** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). */
+/** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). [setsBarCount] is `cava`'s, see [VisualizerCanvas]. */
 @Composable
-fun Wallpaper(style: WallpaperStyle, vizStyle: VizStyle, modifier: Modifier = Modifier) {
+fun Wallpaper(style: WallpaperStyle, vizStyle: VizStyle, modifier: Modifier = Modifier, setsBarCount: Boolean = true) {
     when (style) {
         WallpaperStyle.None -> {}
         WallpaperStyle.Mountains -> MountainWallpaper(modifier)
-        WallpaperStyle.Cava -> VisualizerCanvas(vizStyle, modifier.alpha(CAVA_ALPHA).clearAndSetSemantics {})
+        WallpaperStyle.Cava -> VisualizerCanvas(vizStyle, modifier.alpha(CAVA_ALPHA).clearAndSetSemantics {}, setsBarCount)
     }
 }
 

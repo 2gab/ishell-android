@@ -452,7 +452,10 @@ fun IshellApp(
                 // stay between the bars, not bleed behind them or the gesture bar.
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     // The full-screen visualizer already is the cava: drawing it twice would only cost battery.
-                    if (!vizFullscreen) Wallpaper(wallpaperFor(config, mode), vizStyle, Modifier.fillMaxSize())
+                    if (!vizFullscreen) {
+                        // The home has its own `cava` pane, and the bars are as many as fit in it.
+                        Wallpaper(wallpaperFor(config, mode), vizStyle, Modifier.fillMaxSize(), setsBarCount = mode != ModeRegistry.HOME)
+                    }
 
                     if (vizFullscreen) {
                         VisualizerFullScreen(

@@ -64,7 +64,8 @@ do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
 `player_wallpaper` (padrão `cava`), só para o `player`. As duas aceitam:
 
 - **`cava`**: o visualizador no estilo escolhido em `viz`, a 45%. Com
-  `viz = off`, dá lugar às montanhas.
+  `viz = off`, dá lugar às montanhas. Na home, tem tantas barras quanto o
+  painel `cava`.
 - **`mountains`**: três camadas de montanhas em degraus e
   seis estrelas de 2dp. Os polígonos são os do board, em 390×844dp
   (`MountainShape`): x escala com a largura, as camadas ficam presas ao pé da
