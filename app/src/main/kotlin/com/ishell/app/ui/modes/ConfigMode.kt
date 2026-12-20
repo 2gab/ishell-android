@@ -141,6 +141,7 @@ fun ConfigMode(
                 item { OptionChoiceRow(ConfigOptions.viz, config, onOpenChoice) }
                 item { OptionChoiceRow(ConfigOptions.cover, config, onOpenChoice) }
                 item { OptionChoiceRow(ConfigOptions.wallpaper, config, onOpenChoice) }
+                item { OptionChoiceRow(ConfigOptions.playerWallpaper, config, onOpenChoice) }
                 item { OptionChoiceRow(ConfigOptions.lyricsStyle, config, onOpenChoice) }
                 item { StepperRow(ConfigOptions.font, config, onStep) }
                 item { StepperRow(ConfigOptions.panes, config, onStep) }
@@ -372,7 +373,7 @@ private fun ToggleSide(label: String, key: String, selected: Boolean, onClick: (
 
 /**
  * The picker for one [ConfigOption.Choice] (`theme`, `density`, `viz`,
- * `cover`, `wallpaper`), as in `c2-config-theme.png`/`c3-config-viz.png`:
+ * `cover`, `wallpaper`, `player_wallpaper`), as in `c2-config-theme.png`/`c3-config-viz.png`:
  * a `›` filter (the keyboard opens only when it's tapped), one row per
  * value with its [trailing] sample, the current value marked `●`.
  *

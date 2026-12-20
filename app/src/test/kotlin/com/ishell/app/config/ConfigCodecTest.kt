@@ -16,7 +16,8 @@ class ConfigCodecTest {
         viz = VizStyle.Off,
         density = IshellConfig.Density.Compact,
         cover = IshellConfig.Cover.Full,
-        wallpaper = IshellConfig.Wallpaper.Mountains,
+        wallpaper = IshellConfig.Wallpaper.None,
+        playerWallpaper = IshellConfig.Wallpaper.Mountains,
         fontSp = 16,
         panesPercent = 95,
         autosave = false,
@@ -47,7 +48,8 @@ class ConfigCodecTest {
             density = "comfortable"
             viz = "bars"
             cover = "pixel"
-            wallpaper = "cava"
+            wallpaper = "mountains"
+            player_wallpaper = "cava"
             lyrics_style = "cursor"
             font = 13
             panes = 80
@@ -90,6 +92,13 @@ class ConfigCodecTest {
                 assertEquals(config, ConfigCodec.decode(TomlParser.parse(TomlWriter.write(ConfigCodec.encode(config)))).config)
             }
         }
+    }
+
+    @Test
+    fun `a file from before player_wallpaper keeps its wallpaper and gets the player's default`() {
+        val decoded = ConfigCodec.decode(TomlParser.parse("[look]\nwallpaper = \"none\"\n"))
+        assertEquals(IshellConfig(wallpaper = IshellConfig.Wallpaper.None, playerWallpaper = IshellConfig.Wallpaper.Cava), decoded.config)
+        assertTrue(decoded.warnings.isEmpty())
     }
 
     @Test

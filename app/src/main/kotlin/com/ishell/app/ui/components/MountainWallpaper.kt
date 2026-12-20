@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
 /**
  * Wallpaper options (docs/design.md §2, §6.9's `look` → `wallpaper` picker).
  * [None] is a solid `bg`, "estilo terminal"; [Mountains] is the stepped
- * skyline of the boards; [Cava] is the visualizer itself, behind the player.
+ * skyline of the boards; [Cava] is the visualizer itself.
  */
 enum class WallpaperStyle { None, Mountains, Cava }
 
@@ -42,15 +42,16 @@ enum class WallpaperStyle { None, Mountains, Cava }
 private const val CAVA_ALPHA = 0.45f
 
 /**
- * What's behind [mode]'s screen. `cava` is the player's only: elsewhere, and
- * with the visualizer off, it's the plain `bg` there was before it.
+ * What's behind [mode]'s screen: the player has a key of its own, every
+ * other mode shares `wallpaper`. With the visualizer off there is no `cava`
+ * to draw, so it gives way to the mountains.
  */
-internal fun wallpaperFor(config: IshellConfig, mode: Int): WallpaperStyle = when (config.wallpaper) {
-    IshellConfig.Wallpaper.None -> WallpaperStyle.None
-    IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
-    IshellConfig.Wallpaper.Cava ->
-        if (mode == ModeRegistry.PLAYER && config.viz != VizStyle.Off) WallpaperStyle.Cava else WallpaperStyle.None
-}
+internal fun wallpaperFor(config: IshellConfig, mode: Int): WallpaperStyle =
+    when (if (mode == ModeRegistry.PLAYER) config.playerWallpaper else config.wallpaper) {
+        IshellConfig.Wallpaper.Cava -> if (config.viz == VizStyle.Off) WallpaperStyle.Mountains else WallpaperStyle.Cava
+        IshellConfig.Wallpaper.Mountains -> WallpaperStyle.Mountains
+        IshellConfig.Wallpaper.None -> WallpaperStyle.None
+    }
 
 /** Dispatches to the current [WallpaperStyle]; [WallpaperStyle.None] draws nothing (the screen's own solid `bg` already shows). */
 @Composable

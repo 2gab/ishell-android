@@ -59,17 +59,18 @@ tema) vêm todos dos tokens.
 Fonte: **JetBrains Mono** (OFL) — empacotada no APK (a OFL permite
 redistribuição), com o arquivo `OFL.txt` junto; não é dependência de fonte
 do sistema. Empacotar a fonte é trabalho da etapa 2, não deste documento.
-**Wallpaper** (chave `wallpaper`, §6.9), entre a barra de abas e a modeline:
+**Wallpaper**, entre a barra de abas e a modeline, em duas chaves (§6.9):
+`wallpaper` (padrão `mountains`) vale para todos os modos menos o `player`;
+`player_wallpaper` (padrão `cava`), só para o `player`. As duas aceitam:
 
-- **`cava`** (padrão): o visualizador no estilo escolhido em `viz`, a 45%,
-  atrás do `player` inteiro. Só ali: nos outros modos, e com `viz = off`, é o
-  `bg` sólido.
-- **`mountains`**, em todos os modos: três camadas de montanhas em degraus e
+- **`cava`**: o visualizador no estilo escolhido em `viz`, a 45%. Com
+  `viz = off`, dá lugar às montanhas.
+- **`mountains`**: três camadas de montanhas em degraus e
   seis estrelas de 2dp. Os polígonos são os do board, em 390×844dp
   (`MountainShape`): x escala com a largura, as camadas ficam presas ao pé da
   tela. As duas de trás são `bg` com 18% e 35% de `deepDark`; a da frente,
   `deepDark` a 55%; as estrelas, `deep` a 50%.
-- **`none`**: `bg` sólido, em todos os modos.
+- **`none`**: `bg` sólido.
 
 **Verificação de cor**: os 8 tokens cromáticos centrais (`panel`, `border`,
 `dim`, `fg`, `accent`, `accent2`, `deep`, `selection`) foram conferidos
@@ -430,8 +431,8 @@ Mockups: [`02-player.png`](design/02-player.png) e [`02b-viz.png`](design/02b-vi
 O `02-player.png` é o desenho antigo; vale o descrito aqui.
 
 **Sem paleta de cores extraída da capa** (a capa pixelada é decorativa, não
-alimenta o tema da tela). Tudo centralizado e flutuando sobre o wallpaper
-`cava` (§2), sem painel `cava` próprio. De cima para baixo:
+alimenta o tema da tela). Tudo centralizado e flutuando sobre o
+`player_wallpaper` (§2, por padrão o `cava`), sem painel `cava` próprio. De cima para baixo:
 
 - **Capa** em moldura de 2dp em `accent`, com até 80% da largura, linhas
   escuras por cima como numa TV antiga, `● now playing` interrompendo a borda
@@ -863,8 +864,8 @@ quando `by hour` ficaria com menos de 130dp.
 **Estados**: sem histórico, os painéis aparecem vazios no mesmo layout
 e o eco diz `: toque play — o histórico começa aqui`. Com `history = off`
 mostra o que já existe e o eco avisa, em `warn`,
-`: histórico desligado · :set history=on`. O fundo é o de qualquer modo
-(`wallpaper` do config); com `none`, liso.
+`: histórico desligado · :set history=on`. O fundo é o `wallpaper`
+do config, como em qualquer modo fora do `player`.
 
 **Dados**: as consultas do core (`summary`, `new_recordings`,
 `listening_streak`, `plays_by_day`, `plays_by_hour`, `top_*`,
@@ -957,7 +958,8 @@ borda `accent` (`ScrollIndicator` se rolar). Cada linha é `chave = valor`:
 | `[look]` | `density` | `comfortable` / `compact` | `comfortable` |
 | `[look]` | `viz` | `bars` / `blocks` / `mirror` / `wave` / `off` | `bars` |
 | `[look]` | `cover` | `pixel` / `full` | `pixel` |
-| `[look]` | `wallpaper` | `cava` / `none` / `mountains` (§2) | `cava` |
+| `[look]` | `wallpaper` | `cava` / `mountains` / `none`, em todos os modos menos o `player` (§2) | `mountains` |
+| `[look]` | `player_wallpaper` | `cava` / `mountains` / `none`, só no `player` (§2) | `cava` |
 | `[look]` | `lyrics_style` | `cursor` / `typewriter` | `cursor` |
 | `[look]` | `font` | 11–17 (passo 1), tamanho base do texto em sp | 13 |
 | `[look]` | `panes` | 60–100% (passo 5), opacidade do fundo dos painéis | 80% |
@@ -1016,7 +1018,9 @@ posicionado aqui. Depois dela vem só o botão `✕ restaurar padrões` em `err`
   preview da fila, cabeçalho do `+ adicionar a…`). `pixel` é o filtro de
   16×16; `full` é a arte sem filtro, recortada ao centro. Sem arte
   embutida, as duas mostram o mesmo placeholder.
-- `wallpaper`: atrás da área dos modos, nunca atrás das barras.
+- `wallpaper`, `player_wallpaper`: atrás da área dos modos, nunca atrás das
+  barras. Um `config.toml` anterior às duas chaves mantém o `wallpaper` que
+  tinha, e o `player` ganha o `cava`.
 - `lyrics_style`: a linha atual do modo `6` e do painel `lyrics` da home
   (§6.6), com fallback para `cursor` em letra sem tempo por palavra.
 - `panes`: alfa do token `panel`; o resto do tema não muda.
@@ -1194,10 +1198,9 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    `diff · <atual>..<selecionada>` ou `commit <hash>`, linhas `+`/`−` em
    `ok`/`err`, linha final em `faint` com contexto; a playlist atual
    mostra `no changes vs itself` (seção 6.3).
-5. **Wallpaper padrão é `cava`, não `mountains`**: os mockups mostram as
-   montanhas atrás dos painéis, mas isso é uma opção de `look` (§6.9). O
-   padrão foi `none` até o player centralizado; com `cava`, o `bg` sólido
-   continua em todos os modos menos o `player`.
+5. **Wallpaper em duas chaves**: `mountains` em todos os modos, como nos
+   mockups, menos no `player`, que tem a sua (`player_wallpaper`, `cava`). Já
+   foi uma chave só, com padrão `none` (seções 2 e 6.9).
 
 ## 12. Perguntas em aberto
 

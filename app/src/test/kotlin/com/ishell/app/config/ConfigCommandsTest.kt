@@ -28,7 +28,8 @@ class ConfigCommandsTest {
         val cases = listOf(
             Triple("density", "compact", ": set density=compact"),
             Triple("cover", "full", ": set cover=full"),
-            Triple("wallpaper", "mountains", ": set wallpaper=mountains"),
+            Triple("wallpaper", "none", ": set wallpaper=none"),
+            Triple("player_wallpaper", "mountains", ": set player_wallpaper=mountains"),
             Triple("lyrics_style", "typewriter", ": set lyrics_style=typewriter"),
             Triple("lyrics_style", "cursor", ": set lyrics_style=cursor"),
             Triple("font", "14", ": set font=14"),
@@ -46,7 +47,8 @@ class ConfigCommandsTest {
             IshellConfig(
                 density = IshellConfig.Density.Compact,
                 cover = IshellConfig.Cover.Full,
-                wallpaper = IshellConfig.Wallpaper.Mountains,
+                wallpaper = IshellConfig.Wallpaper.None,
+                playerWallpaper = IshellConfig.Wallpaper.Mountains,
                 fontSp = 14,
                 panesPercent = 95,
                 autosave = true,

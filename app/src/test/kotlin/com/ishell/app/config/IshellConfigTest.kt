@@ -21,7 +21,8 @@ class IshellConfigTest {
         assertEquals(30, defaults.autosaveIntervalS)
         assertTrue(defaults.autosave)
         assertTrue(defaults.fullscreen)
-        assertEquals(IshellConfig.Wallpaper.Cava, defaults.wallpaper)
+        assertEquals(IshellConfig.Wallpaper.Mountains, defaults.wallpaper)
+        assertEquals(IshellConfig.Wallpaper.Cava, defaults.playerWallpaper)
         assertEquals(IshellConfig.Density.Comfortable, defaults.density)
         assertEquals(IshellConfig.Cover.Pixel, defaults.cover)
     }

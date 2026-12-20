@@ -22,13 +22,23 @@ class PlayerModeTest {
     }
 
     @Test
-    fun `cava is the default wallpaper, the player's only, and gone with the visualizer off`() {
+    fun `the player has its own wallpaper and the other modes share theirs`() {
+        val others = ModeRegistry.statusLine.map { it.number } - ModeRegistry.PLAYER
         val config = IshellConfig()
         assertEquals(WallpaperStyle.Cava, wallpaperFor(config, ModeRegistry.PLAYER))
-        assertEquals(WallpaperStyle.None, wallpaperFor(config, ModeRegistry.HOME))
-        assertEquals(WallpaperStyle.None, wallpaperFor(config.copy(viz = VizStyle.Off), ModeRegistry.PLAYER))
-        val mountains = config.copy(wallpaper = IshellConfig.Wallpaper.Mountains)
-        ModeRegistry.statusLine.forEach { assertEquals(WallpaperStyle.Mountains, wallpaperFor(mountains, it.number)) }
+        others.forEach { assertEquals(WallpaperStyle.Mountains, wallpaperFor(config, it)) }
+
+        val swapped = config.copy(wallpaper = IshellConfig.Wallpaper.Cava, playerWallpaper = IshellConfig.Wallpaper.None)
+        assertEquals(WallpaperStyle.None, wallpaperFor(swapped, ModeRegistry.PLAYER))
+        others.forEach { assertEquals(WallpaperStyle.Cava, wallpaperFor(swapped, it)) }
+    }
+
+    @Test
+    fun `cava gives way to the mountains with the visualizer off, none stays none`() {
+        val off = IshellConfig(viz = VizStyle.Off, wallpaper = IshellConfig.Wallpaper.Cava)
+        ModeRegistry.statusLine.forEach { assertEquals(WallpaperStyle.Mountains, wallpaperFor(off, it.number)) }
+        val none = off.copy(wallpaper = IshellConfig.Wallpaper.None, playerWallpaper = IshellConfig.Wallpaper.None)
+        ModeRegistry.statusLine.forEach { assertEquals(WallpaperStyle.None, wallpaperFor(none, it.number)) }
     }
 
     /** The decimal separator follows the machine's locale. */
