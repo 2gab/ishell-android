@@ -74,6 +74,14 @@ desinstala o app e apaga os dados dele): copiar os dados do app para
 Backups e arquivos temporários ficam sempre em `~/`, que sobrevive a um
 reinício da máquina.
 
+### Emulador
+
+- Nunca iniciar o AVD com `-read-only`: ele devolve o disco do AVD ao último
+  snapshot e apaga tudo o que veio depois. Usar `-no-snapshot`.
+- Scripts de input (`adb shell input`) rodam em modo avião e checam, antes de
+  **cada** input, se o ishell está em primeiro plano. Se não estiver, param.
+- Nunca interagir com outros apps do emulador.
+
 ## Outras regras inferidas dos docs (`docs/android.md`, `docs/vision.md`, `docs/core.md`)
 
 - `minSdk` 26 / `targetSdk` 37 (`compileSdk` 37.2) — não baixar sem motivo.
