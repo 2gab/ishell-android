@@ -21,13 +21,27 @@ val coreDir: File = localProperties.getProperty("ishell.core.dir")
 val rustJniLibsDir = layout.buildDirectory.dir("rustJniLibs")
 val uniffiGeneratedDir = layout.buildDirectory.dir("generated/uniffi")
 
-val ndkVersionString = "28.2.13676358"
+val ndkVersionString: String = libs.versions.ndk.get()
 
 val sdkDir: File = localProperties.getProperty("sdk.dir")
     ?.let { file(it) }
     ?: rootProject.file(System.getenv("ANDROID_HOME") ?: error("sdk.dir not set in local.properties"))
 
 val androidNdkHome: File = file("$sdkDir/ndk/$ndkVersionString")
+
+// What makes the same commit give the same .so on any machine (docs/release.md): no
+// path of this one, which panic messages would carry, and the core's commit date as
+// the only clock a build script may read.
+val cargoHome: String = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+val reproducibleRustFlags: String = listOf(
+    "--remap-path-prefix=$cargoHome=/cargo",
+    "--remap-path-prefix=${coreDir.absolutePath}=/ishell-core",
+).joinToString("\u001f") // CARGO_ENCODED_RUSTFLAGS' separator: a path may have spaces.
+
+val coreCommitTime: Provider<String> = providers.exec {
+    commandLine("git", "-C", coreDir.absolutePath, "log", "-1", "--format=%ct")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim().ifEmpty { "0" } }
 
 // Inputs shared by every Rust task below: anything that can change what gets
 // built, so Gradle's up-to-date check doesn't skip a real rebuild and doesn't
@@ -117,6 +131,8 @@ val buildRustCoreAndroid = tasks.register<RustNdkBuildTask>("buildRustCoreAndroi
     workingDir = coreDir
     doFirst {
         environment("ANDROID_NDK_HOME", androidNdkHome.absolutePath)
+        environment("CARGO_ENCODED_RUSTFLAGS", reproducibleRustFlags)
+        environment("SOURCE_DATE_EPOCH", coreCommitTime.get())
         jniLibsDir.get().asFile.let { dir ->
             dir.deleteRecursively()
             dir.mkdirs()
