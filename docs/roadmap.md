@@ -32,7 +32,7 @@ What exists today:
 ## 1.2
 
 - **`:merge`**.
-- **Export/import**.
+- **Export/import** with a choice of what goes (1.0 has the whole of it, `:export` and `:import!`).
 - **Profile** (the `nick` already exists).
 - **`cover = ascii`**.
 - **Import from yit**: only reads the metadata in `.yit/yithub.db`.

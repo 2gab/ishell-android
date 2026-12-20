@@ -144,6 +144,9 @@ class CommandRouter(
     private val onKill: (job: Int) -> KillResult = { KillResult.Unknown },
     /** `:messages`: shows the list, if there is anything in it, and returns how many files it has. */
     private val onMessages: () -> Int = { 0 },
+    /** `:export` and `:import!`: each opens the system's file picker. */
+    private val onExport: () -> Unit = {},
+    private val onImport: () -> Unit = {},
     /** `:wallpaper pick`: opens the photo picker. */
     private val onPickWallpaper: () -> Unit = {},
     /** `:viz full`, and the home's `⤢`: shows the visualizer in full screen, without leaving the mode. */
@@ -403,6 +406,18 @@ class CommandRouter(
             1 -> Echo(": messages", "1 arquivo não lido")
             else -> Echo(": messages", "$count arquivos não lidos")
         }
+        Command.Export -> { onExport(); Echo(": export", "escolha onde salvar") }
+        is Command.Import ->
+            if (command.force) {
+                onImport()
+                Echo(": import!", "escolha o arquivo exportado")
+            } else {
+                Echo(
+                    commandText = "use :import! para confirmar · troca tudo pelo arquivo",
+                    announcement = "importar troca playlists, histórico e config pelos do arquivo; confirme com import forçado",
+                    isWarn = true,
+                )
+            }
         Command.PickWallpaper -> { onPickWallpaper(); Echo(": wallpaper pick", "escolha uma imagem") }
         Command.VizFullScreen -> { onVizFullScreen(); Echo(": viz full", "visualizador em tela cheia") }
         Command.Lock -> { onLock(true); Echo(": lock", "tela travada") }

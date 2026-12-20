@@ -1187,6 +1187,18 @@ is migrated. The key `[playlist] intervalo`, the name used before
 rewritten at once with `autosave_interval` and the old key goes away (if both
 exist, `autosave_interval` is the valid one).
 
+**Export and import**: `:export` saves one file where the system's picker says
+(`ishell-<date>.zip`), with no password. Inside: `library.sqlite3`, a copy of the core's
+database (playlists with all their commits, the queue, the listening history and the index they
+refer to), `config.toml` and `ishell-export.txt`, with `format = 1`, the database's schema and the
+app's version. No audio, no `wallpaper` image and no lyrics offsets. `:import` only says
+`use :import! para confirmar` in `warn`, since it replaces all of it; `:import!` opens the picker.
+The file is read and checked whole first (a newer format or schema, an incomplete one or one
+that doesn't open is refused in the echo, with nothing changed), then the app opens again
+with it in place: the core keeps its database open while the app runs, so the swap is made at
+the start. The next scan reads everything again; on another device, the tracks link to the
+files there by their tags (§6.3), and added folders have to be added again.
+
 ## 7. Visualizer
 
 A reusable pane (it appears in mode `1` and in full screen, through its `⤢` or through

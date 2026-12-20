@@ -45,8 +45,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val PREFS_NAME = "ishell_library"
-
 /**
  * Mode `4` — `library` (docs/design.md §6.4): owns scanning (MediaStore +
  * SAF-tree sources, ADR 0006 level 1) and the artists -> albums -> tracks
@@ -406,5 +404,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.value = state.copy(tracks = tracks, selectedIndex = index)
             }
         }
+    }
+
+    companion object {
+        /** Where [ScanSignatures] are kept. */
+        const val PREFS_NAME = "ishell_library"
     }
 }

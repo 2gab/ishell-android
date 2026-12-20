@@ -59,6 +59,11 @@ sealed interface Command {
     data class RenamePlaylist(val newName: String) : Command
 
     /** `:delete[!] <nome>` — deletes a playlist; `!` is the required confirmation. */
+    /** `:export` — playlists, history and config to a file (docs/design.md §6.9). */
+    data object Export : Command
+
+    /** `:import` — the other way; [force] (`:import!`) is the confirmation. */
+    data class Import(val force: Boolean) : Command
     data class DeletePlaylist(val name: String, val force: Boolean) : Command
 
     /** `:mv up`/`:mv down` — moves the selected queue item one slot (touch equivalent: the `↑`/`↓` actions, docs/design.md §5.1/§6.3). */
@@ -221,6 +226,8 @@ object CommandParser {
             "monitor", "mon" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
             "about" -> if (rest.isEmpty()) Command.About else Command.BadArgument(INVALID_ARGUMENT, "about $rest")
             "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
+            "export" -> if (rest.isEmpty()) Command.Export else Command.BadArgument(INVALID_ARGUMENT, "export $rest")
+            "import" -> if (rest.isEmpty()) Command.Import(force) else Command.BadArgument(INVALID_ARGUMENT, "import $rest")
             "wallpaper" -> when (rest) {
                 "pick" -> Command.PickWallpaper
                 "" -> Command.BadArgument(ARGUMENT_REQUIRED, "wallpaper")

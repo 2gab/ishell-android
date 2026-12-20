@@ -4,18 +4,25 @@ package com.ishell.app
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.annotation.OptIn
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.media3.common.util.UnstableApi
+import com.ishell.app.backup.Backup
 import com.ishell.app.config.ConfigStore
 import com.ishell.app.history.PlayHistoryRecorder
 import com.ishell.app.jobs.JobRegistry
+import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.lock.TouchLock
 import com.ishell.app.messages.MessageLog
 import com.ishell.app.messages.UnreadableFile
 import com.ishell.app.queue.PlaylistSettings
+import com.ishell.app.queue.PrefsDetachedEdits
 import com.ishell.app.wallpaper.UserWallpaper
 import com.ishell.app.wallpaper.decodeWallpaper
 import com.ishell.coreffi.IshellCore
@@ -25,6 +32,7 @@ import com.ishell.player.VizStyle
 import com.ishell.player.history.PlayCheckpointFile
 import com.ishell.player.history.PlayHistorySink
 import java.io.File
+import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +66,7 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
 
     private val libraryDeferred: Deferred<IshellCore.Library> by lazy {
         applicationScope.async(Dispatchers.IO) {
-            IshellCore.openLibrary(File(filesDir, "library.sqlite3").absolutePath)
+            IshellCore.openLibrary(File(filesDir, Backup.DATABASE).absolutePath)
         }
     }
 
@@ -116,8 +124,31 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
     @Volatile
     override var checkedOutPlaylistId: String? = null
 
+    val backup: Backup by lazy { Backup(filesDir, cacheDir, BuildConfig.VERSION_NAME) }
+
+    /** An `:import!` has just taken effect, for the echo to say so once. */
+    var justImported = false
+
+    /** Before anything is open: an `:import!` waits for this start to take the files' place (docs/design.md §6.9). */
+    private fun applyImport() {
+        justImported = backup.applyStaged()
+        if (!justImported) return
+        // What these remember is about the library and the queue that left.
+        listOf(LibraryViewModel.PREFS_NAME, PrefsDetachedEdits.PREFS_NAME).forEach {
+            getSharedPreferences(it, MODE_PRIVATE).edit(commit = true) { clear() }
+        }
+    }
+
+    /** Opens the app again in a new process, which is what lets go of the database. */
+    @OptIn(UnstableApi::class)
+    fun restart() {
+        startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
+        exitProcess(0)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        applyImport()
         libraryDeferred
         lockWhenScreenTurnsOff()
         // A play left half-recorded by a killed app is recorded (as `stopped`) before anything new.

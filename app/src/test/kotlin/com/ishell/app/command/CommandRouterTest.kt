@@ -561,4 +561,16 @@ class CommandRouterTest {
         lock.onScreenOff(enabled = true)
         assertTrue(lock.locked.value)
     }
+
+    @Test
+    fun `import only opens the picker once confirmed`() {
+        val opened = ArrayList<String>()
+        val router = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onExport = { opened += "export" }, onImport = { opened += "import" })
+        assertTrue(router.dispatch(":import").isWarn)
+        assertEquals(emptyList<String>(), opened)
+        assertEquals(": import!", router.dispatch(":import!").commandText)
+        assertEquals(": export", router.dispatch(":export").commandText)
+        assertTrue(router.dispatch(":import x").isError)
+        assertEquals(listOf("import", "export"), opened)
+    }
 }

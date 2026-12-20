@@ -163,7 +163,10 @@ object IshellCore {
      * One instance is meant to be opened at app startup and shared — see
      * `IshellApplication` in the `:app` module.
      */
-    class Library internal constructor(private val inner: uniffi.ishell_core_ffi.LibraryIndex) {
+    class Library internal constructor(private val inner: uniffi.ishell_core_ffi.LibraryIndex) : AutoCloseable {
+
+        /** Closes the database, once the stores opened from it are gone too. The app's own is never closed. */
+        override fun close() = inner.close()
 
         suspend fun beginScan(source: SourceDescriptor): ScanId = io {
             inner.beginScan(source.toUniffi()).toPublic()

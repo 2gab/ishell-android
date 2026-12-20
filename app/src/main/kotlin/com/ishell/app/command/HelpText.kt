@@ -24,6 +24,8 @@ object HelpText {
         HelpLine(":scan", "procura músicas agora; ao abrir o app e quando chega música nova, é automático"),
         HelpLine(":library add", "adiciona uma pasta à biblioteca, do aparelho ou do cartão"),
         HelpLine(":library ls, :library rm 2", "lista as raízes da biblioteca, tira uma"),
+        HelpLine(":export", "salva playlists, histórico e config num arquivo, sem senha"),
+        HelpLine(":import!", "troca playlists, histórico e config pelos do arquivo; o app reabre"),
         HelpLine(":messages", "arquivos que não puderam ser lidos"),
         HelpLine(":lock", "trava o toque, como tocar no cadeado"),
         HelpLine(":unlock", "destrava; travado, só por teclado físico (bluetooth, DeX, Chromebook). No toque, segure o cadeado por 1 s"),

@@ -59,6 +59,7 @@ import com.ishell.app.BuildConfig
 import com.ishell.app.IshellApplication
 import com.ishell.app.PlayerViewModel
 import com.ishell.app.command.CommandRouter
+import com.ishell.app.backup.BackupException
 import com.ishell.app.command.Echo
 import com.ishell.app.command.HelpText
 import com.ishell.app.command.MoveDirection
@@ -138,11 +139,13 @@ import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.app.wallpaper.UserImage
 import com.ishell.player.VizStyle
+import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -223,6 +226,44 @@ fun IshellApp(
         val addFolder = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocumentTree(),
         ) { uri -> uri?.let { libraryViewModel.addFolder(it) } }
+
+        // `:export` and `:import!` (docs/design.md §6.9).
+        fun backupEcho(command: String, outcome: Result<String>) {
+            val problem = outcome.exceptionOrNull()?.let { (it as? BackupException)?.message ?: "não foi possível usar o arquivo" }
+            triadState.postEcho(Echo(": $command · ${problem ?: outcome.getOrNull()}", problem ?: outcome.getOrNull().orEmpty(), isError = problem != null))
+        }
+        val saveExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) scope.launch {
+                // The app's scope: leaving the screen doesn't cut the file short.
+                val saved = app.applicationScope.async {
+                    runCatching {
+                        (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")).use { app.backup.export(it, configStore.text()) }
+                        "playlists, histórico e config salvos"
+                    }
+                }.await()
+                backupEcho("export", saved)
+            }
+        }
+        val openImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                val ready = app.applicationScope.async {
+                    runCatching { (app.contentResolver.openInputStream(uri) ?: throw IOException("no stream")).use { app.backup.stage(it) } }
+                }.await()
+                if (ready.isSuccess) app.restart() else backupEcho("import!", ready.map { "" })
+            }
+        }
+        fun pickFile(command: String, launch: () -> Unit) = try {
+            launch()
+        } catch (_: ActivityNotFoundException) {
+            scope.launch { triadState.postEcho(Echo(": $command · nenhum seletor de arquivos", "este aparelho não tem seletor de arquivos", isError = true)) }
+            Unit
+        }
+        LaunchedEffect(app) {
+            if (app.justImported) {
+                app.justImported = false
+                backupEcho("import!", Result.success("playlists, histórico e config restaurados"))
+            }
+        }
 
         // `wallpaper = image` (docs/design.md §2).
         val userImage by app.userWallpaper.image.collectAsState()
@@ -472,6 +513,9 @@ fun IshellApp(
                         app.messageLog.markSeen()
                     }
                 },
+                onExport = { pickFile("export") { saveExport.launch("ishell-${LocalDate.now()}.zip") } },
+                // Not every file manager knows a zip by its type; what isn't an export is refused when read.
+                onImport = { pickFile("import!") { openImport.launch(arrayOf("*/*")) } },
                 onPickWallpaper = { pickWallpaper(ConfigOptions.wallpaper.key) },
                 onVizFullScreen = { vizFullscreen = true },
                 onHelp = { helpOpen = true },
