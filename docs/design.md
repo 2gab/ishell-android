@@ -188,7 +188,7 @@ Uma linha no estilo powerline, com setas entre os segmentos:
 de faixa, tempo, fila nem volume nela. Segmento sem nada a dizer some.
 
 - **user**: o `nick` (`:set nick=2gab`), `fg` sobre `deepDark`. Vazio, some.
-  Tocar abre o `[sobre]` enquanto não existe o modo `profile` (1.5).
+  Tocar abre o `[sobre]` enquanto não existe o modo `profile` (1.2).
 - **MODO**: `HOME`, `PLAYER`, `PLAYLIST`, `LIBRARY`, `LYRICS`, `MONITOR`,
   `STATS`, `CONFIG`, em negrito, `bg` sobre `accent`. Digitando um comando,
   `CMD`; com a tela travada (§3.2), `LOCKED` sobre `warn`.
@@ -235,14 +235,15 @@ seção 6](android.md#modos-unidade-de-organização-da-ui)):
 | `2` | player | 1.0 |
 | `3` | playlist | 1.0 |
 | `4` | library | 1.0 |
-| `5` | podcast | 1.0 |
+| `5` | podcast | 1.1 |
 | `6` | lyrics | 1.0 |
 | `7` | monitor | 1.0 |
 | `8` | stats | 1.0 |
 | `C` | config (scratchpad) | 1.0 |
-| `0` | profile | 1.5 |
-| `9` | circle | 2.0 |
-| `J` | jam | 2.5 (efêmero) |
+| `9` | radio | 1.1 |
+| `0` | profile | 1.2 |
+| a definir | circle | 2.0 |
+| `J` | jam | 2.x (efêmero) |
 
 A barra de abas só mostra os modos que existem na versão instalada — por
 isso [`07-monitor.png`](design/07-monitor.png) e
@@ -370,7 +371,8 @@ do app; todos os quatro existem como `@Composable` reutilizáveis em
 
 ### 6.1 `ishell` (home)
 
-Mockup: [`01-ishell.png`](design/01-ishell.png). Painel "agora": só o que
+Mockups: [`01-ishell.png`](design/01-ishell.png) e, com as barras,
+[`01c-ishell-bars.png`](design/01c-ishell-bars.png). Painel "agora": só o que
 está acontecendo no momento, para não poluir a home com os outros modos. De
 cima para baixo, cada painel com a altura do próprio conteúdo:
 
@@ -422,14 +424,15 @@ antes de cortar, para o `:commit` caber inteiro.
 quatro. Cabe sem rolar em 360dp de altura; para isso `now playing` perde a
 faixa de swatches.
 
-O cabeçalho de identidade (avatar, backup, `0:profile ↗`) é da 1.5, junto
+O cabeçalho de identidade (avatar, backup, `0:profile ↗`) é da 1.2, junto
 com o modo `profile` ([`docs/roadmap.md`](roadmap.md)).
 
 ### 6.2 `player`
 
-Mockups: [`02-player.png`](design/02-player.png) e [`02b-viz.png`](design/02b-viz.png).
+Mockups: [`02c-player-bars.png`](design/02c-player-bars.png) e [`02b-viz.png`](design/02b-viz.png).
 
-O `02-player.png` é o desenho antigo; vale o descrito aqui.
+O [`02-player.png`](design/02-player.png) é o desenho antigo. No novo, só a linha
+`next` difere do app: o volume saiu dela.
 
 **Sem paleta de cores extraída da capa** (a capa pixelada é decorativa, não
 alimenta o tema da tela). Tudo centralizado e flutuando sobre o
@@ -849,10 +852,16 @@ De cima para baixo, como no mockup:
   e `×14` em `warn`. Tocar abre na library, como o `top`. Sem nenhuma,
   `nada pulado` em `faint`.
 
-**Que gráfico usar** (vale para o app todo): braille para sinais que
-mudam com o tempo (áudio, cpu, trend); barras sólidas para distribuições
-paradas com eixo (by hour); medidores ■ para quantidades (levels, buffer,
-top, git); música (capa, cava, listas) com a linguagem do ishell.
+**Which graph to use** (across the whole app):
+
+| Language | Used for | Examples |
+|---|---|---|
+| Braille | signals that change over time | audio, cpu, trend |
+| Solid bars | static distributions with an axis | by hour |
+| ■ meters | quantities | levels, buffer, top, git, progress, volume |
+| ishell language | music | cava, pixel cover, lists |
+
+btop elements belong to metric modes; music modes stay with the ishell language.
 
 **Paisagem**: duas colunas que cabem sem rolar em 360dp de altura: os
 períodos, o mapa de 52 semanas e `totals` | `top` e `by hour` lado a lado,
@@ -1172,12 +1181,12 @@ do app.
 Sem design aprovado no estilo final — só o escopo e a versão, de
 [`docs/vision.md`](vision.md) e [`docs/roadmap.md`](roadmap.md):
 
-- **`0` profile** (1.5): modo de identidade/conta — chave Ed25519 mestre e
+- **`0` profile** (1.2): modo de identidade/conta — chave Ed25519 mestre e
   por dispositivo, backup por frase de recuperação, sync/streaming
   celular↔desktop.
-- **`9` circle** (2.0): círculo social temporário por proximidade —
+- **circle** (2.0; precisa de outra tecla, porque o `9` é o radio): círculo social temporário por proximidade —
   fastdream, scrobbling descentralizado.
-- **`J` jam** (2.5, efêmero): sincronização de controle (não áudio) entre
+- **`J` jam** (2.x, efêmero): sincronização de controle (não áudio) entre
   participantes — ver [ADR 0004](adr/0004-audio-sharing.md). "Efêmero":
   diferente dos outros modos numerados, `jam` só existe enquanto há uma
   sessão ativa, sem ocupar um número fixo permanente na barra de abas
@@ -1191,7 +1200,7 @@ Sem design aprovado no estilo final — só o escopo e a versão, de
    segue esta regra (seção 2).
 2. **Sem identidade na 1.0**: não há cabeçalho de
    identidade nem link `0:profile ↗` (o `01-ishell.png` atual já é assim), e a barra de abas mostra só `1`–`8`
-   (+`C` enquanto aberto); o cabeçalho entra na 1.5 junto com o modo
+   (+`C` enquanto aberto); o cabeçalho entra na 1.2 junto com o modo
    `profile` (seção 6.1).
 3. **Quarta opção do visualizador é `blocks`**: barras em caracteres de
    bloco Unicode (▁▂▃▄▅▆▇█), como o `cava` em terminal (seções 6.2, 6.9,
