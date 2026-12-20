@@ -60,6 +60,12 @@ abstract class ScreenTest {
         return Rect().also { node(description)!!.getBoundsInScreen(it) }
     }
 
+    /** The first place [text] is written alone, a row's name for instance. */
+    protected fun boundsOfText(text: String): Rect {
+        await(text) { find { it.text?.toString() == text } != null }
+        return Rect().also { find { node -> node.text?.toString() == text }!!.getBoundsInScreen(it) }
+    }
+
     /** `:` on the keyboard opens the line; nobody types the rest within the same frame. */
     protected fun typeCommand(command: String) {
         shell("input text :")

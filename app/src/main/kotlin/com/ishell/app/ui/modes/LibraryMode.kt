@@ -4,6 +4,7 @@ package com.ishell.app.ui.modes
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -178,7 +179,7 @@ private fun BrowseLayout(
             }
             .padding(top = density.space(16.dp), start = 8.dp, end = 8.dp, bottom = density.space(8.dp)),
     ) {
-        Breadcrumb(uiState.level)
+        Breadcrumb(uiState.level, onUp)
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
             val isWide = maxWidth > maxHeight
@@ -187,7 +188,7 @@ private fun BrowseLayout(
             // Panes are as tall as their rows, up to all the height there is; below a short list, the wallpaper.
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = true, showParent = true)
+                    BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, onUp, isWide = true, showParent = true)
                     // Only a track has a preview: at the root and in an artist, the lists take its place.
                     uiState.previewTrack?.let {
                         PreviewColumn(it, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.weight(1f))
@@ -199,7 +200,7 @@ private fun BrowseLayout(
                         modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, isWide = false, showParent = showParent)
+                        BrowseColumns(uiState, isPlaying, onOpenArtist, onOpenAlbum, onPlayTrack, onQueueAddTrack, onUp, isWide = false, showParent = showParent)
                     }
                     uiState.previewTrack?.let {
                         PreviewPaneHorizontal(it, uiState.previewPlays, onOpenAddTo, loadCover, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -226,6 +227,8 @@ private fun RowScope.BrowseColumns(
     onOpenAlbum: (Int) -> Unit,
     onPlayTrack: (Int) -> Unit,
     onQueueAddTrack: (Int) -> Unit,
+    /** A tap anywhere on the parent column. */
+    onUp: () -> Unit,
     isWide: Boolean,
     showParent: Boolean,
 ) {
@@ -234,6 +237,7 @@ private fun RowScope.BrowseColumns(
             ArtistColumn(
                 uiState.artists,
                 selectedIndex = null,
+                openAt = uiState.selectedIndex,
                 playingArtist = uiState.playingArtist,
                 onTap = onOpenArtist,
                 // Landscape's root: two columns of names, instead of one list as wide as the screen.
@@ -246,13 +250,15 @@ private fun RowScope.BrowseColumns(
             if (showParent) ArtistColumn(
                 uiState.artists,
                 selectedIndex = parentIndex,
+                openAt = parentIndex ?: 0,
                 playingArtist = uiState.playingArtist,
-                onTap = onOpenArtist,
+                onTap = { onUp() },
                 modifier = Modifier.weight(1f),
             )
             AlbumColumn(
                 uiState.albums,
                 selectedIndex = null,
+                openAt = uiState.selectedIndex,
                 playingAlbum = uiState.playingAlbum,
                 onTap = onOpenAlbum,
                 modifier = Modifier.weight(1f),
@@ -263,8 +269,9 @@ private fun RowScope.BrowseColumns(
             if (showParent) AlbumColumn(
                 uiState.albums,
                 selectedIndex = parentIndex,
+                openAt = parentIndex ?: 0,
                 playingAlbum = uiState.playingAlbum,
-                onTap = onOpenAlbum,
+                onTap = { onUp() },
                 modifier = Modifier.weight(1f),
             )
             TrackColumn(
@@ -292,8 +299,12 @@ private const val ALBUM_TRAILING_CHARS = 11
 /** The year goes away when the album's title would have less room than this. */
 private const val ALBUM_TITLE_MIN_CHARS = 6
 
+/** [row] opens with a couple of rows above it. */
+private fun firstRowFor(row: Int): Int = (row - 2).coerceAtLeast(0)
+
+/** The path to where the library is; tapping it goes up a level. */
 @Composable
-private fun Breadcrumb(level: LibraryLevel) {
+private fun Breadcrumb(level: LibraryLevel, onUp: () -> Unit) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val (prefix, rest) = when (level) {
@@ -301,7 +312,12 @@ private fun Breadcrumb(level: LibraryLevel) {
         is LibraryLevel.Albums -> "~/music/" to level.artist
         is LibraryLevel.Tracks -> "~/music/" to "${level.artist}/${level.album ?: "unknown album"}"
     }
-    Row(modifier = Modifier.backedOverPicture().semantics { contentDescription = "caminho $prefix$rest" }) {
+    Row(
+        modifier = Modifier
+            .backedOverPicture()
+            .clickable(enabled = level != LibraryLevel.Artists, onClickLabel = "subir um nível", onClick = onUp)
+            .semantics { contentDescription = "caminho $prefix$rest" },
+    ) {
         BasicText(prefix, style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()))
         if (rest.isNotEmpty()) {
             BasicText(rest, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
@@ -314,13 +330,15 @@ private fun Breadcrumb(level: LibraryLevel) {
 private fun ArtistColumn(
     artists: List<IshellCore.ArtistRow>,
     selectedIndex: Int?,
+    /** The row the list opens on: going up a level shows where you were. */
+    openAt: Int,
     playingArtist: String?,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
     columns: Int = 1,
 ) {
     Pane(label = "artists", modifier = modifier, contentDescription = "artistas") {
-        val listState = rememberLazyListState()
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstRowFor(openAt / columns))
         Box {
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 // Reading order is across, then down, so a row is always whole but the last.
@@ -354,12 +372,13 @@ private fun ArtistColumn(
 private fun AlbumColumn(
     albums: List<IshellCore.AlbumRow>,
     selectedIndex: Int?,
+    openAt: Int,
     playingAlbum: String?,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Pane(label = "albums", modifier = modifier, contentDescription = "álbuns") {
-        val listState = rememberLazyListState()
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstRowFor(openAt))
         BoxWithConstraints {
             val showYear = maxWidth - ROW_SIDES + 16.dp >= charsWidth(ALBUM_TITLE_MIN_CHARS + ALBUM_TRAILING_CHARS)
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
@@ -396,7 +415,7 @@ private fun TrackColumn(
 ) {
     Pane(label = "tracks", modifier = modifier, contentDescription = "faixas") {
         // Opens on the selected track: a track opened from elsewhere (mode 8's `top`) is in view.
-        val listState = rememberLazyListState(initialFirstVisibleItemIndex = ((selectedIndex ?: 0) - 2).coerceAtLeast(0))
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstRowFor(selectedIndex ?: 0))
         Box {
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
                 items(tracks.size, key = { tracks[it].id }) { index ->

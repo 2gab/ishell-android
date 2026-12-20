@@ -63,6 +63,7 @@ import com.ishell.app.config.IshellConfig
 import com.ishell.app.history.RecentPlay
 import com.ishell.app.history.RecentPlays
 import com.ishell.app.library.LibraryCoverCache
+import com.ishell.app.library.LibraryLevel
 import com.ishell.app.library.LibraryViewModel
 import com.ishell.app.lyrics.LyricsStyle
 import com.ishell.app.lyrics.LyricsTimeline
@@ -496,7 +497,10 @@ fun IshellApp(
         // (docs/design.md §8), not just typed/tapped commands.
         BackHandler(enabled = mode != ModeRegistry.HOME) { triadState.applyEcho(router.quit()) }
 
-        // Composed (and so added to the back dispatcher) after the one above, so while the
+        // Inside an artist or an album, back goes up a level first (docs/design.md §6.4).
+        BackHandler(enabled = mode == ModeRegistry.LIBRARY && libraryUiState.level != LibraryLevel.Artists) { libraryViewModel.up() }
+
+        // Composed (and so added to the back dispatcher) after the ones above, so while the
         // zoom is open it takes priority: back closes *it*, not the whole mode (docs/design.md
         // §5 -- `↙`/back here only ever collapses the zoom, it never also navigates to mode 1).
         BackHandler(enabled = vizFullscreen) { vizFullscreen = false }

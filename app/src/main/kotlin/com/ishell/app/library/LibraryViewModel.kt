@@ -349,20 +349,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         _uiState.value = _uiState.value.copy(selectedIndex = index)
     }
 
-    /** Swipe → (docs/design.md §6.4 footer): up one level. No-op already at the root. */
+    /**
+     * Up one level (docs/design.md §6.4); nothing at the root. The upper column is already loaded, so this
+     * takes effect at once: two quick steps back go up two levels.
+     */
     fun up() {
-        when (val level = _uiState.value.level) {
-            LibraryLevel.Artists -> Unit
-            is LibraryLevel.Albums -> {
-                val index = _uiState.value.artists.indexOfFirst { it.name == level.artist }.coerceAtLeast(0)
-                _uiState.value = _uiState.value.copy(level = LibraryLevel.Artists, selectedIndex = index)
-            }
-            is LibraryLevel.Tracks -> viewModelScope.launch {
-                val albums = runCatching { library().albums(level.artist) }.getOrDefault(emptyList())
-                val index = albums.indexOfFirst { it.title == level.album }.coerceAtLeast(0)
-                _uiState.value = _uiState.value.copy(level = LibraryLevel.Albums(level.artist), albums = albums, selectedIndex = index)
-            }
+        val state = _uiState.value
+        _uiState.value = when (val level = state.level) {
+            LibraryLevel.Artists -> return
+            is LibraryLevel.Albums ->
+                state.copy(level = LibraryLevel.Artists, selectedIndex = state.artists.indexOfFirst { it.name == level.artist }.coerceAtLeast(0))
+            is LibraryLevel.Tracks ->
+                state.copy(level = LibraryLevel.Albums(level.artist), selectedIndex = state.albums.indexOfFirst { it.title == level.album }.coerceAtLeast(0))
         }
+        refreshCurrentLevel()
     }
 
     /**
@@ -394,7 +394,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             LibraryLevel.Artists -> Unit
             is LibraryLevel.Albums -> viewModelScope.launch {
                 val albums = runCatching { library().albums(level.artist) }.getOrDefault(emptyList())
-                _uiState.value = _uiState.value.copy(albums = albums)
+                if (_uiState.value.level == level) _uiState.value = _uiState.value.copy(albums = albums)
             }
             is LibraryLevel.Tracks -> viewModelScope.launch {
                 val tracks = runCatching { library().tracks(level.artist, level.album) }.getOrDefault(emptyList())

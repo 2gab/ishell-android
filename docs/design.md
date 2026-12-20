@@ -275,7 +275,8 @@ in [`04-library.png`](design/04-library.png) and
 [`05-podcast.png`](design/05-podcast.png) as `5•` — the same role as i3's
 urgent workspace.
 
-Navigation: the back button/gesture always leads to mode `1`; from mode
+Navigation: the back button/gesture leads to mode `1`, except inside an artist or
+an album of the library, where it goes up one level (§6.4); from mode
 `1`, back leaves the app ([ADR 0005](adr/0005-defaults.md)).
 
 ### Tab bar
@@ -577,6 +578,10 @@ The columns have the height of their own rows, up to the limit of the screen, an
 `preview` only appears with a track selected. In landscape it is the third
 column, and the root lists the artists in two columns, read from left to
 right.
+
+**Going up.** A tap on the upper level, be it its column on the left or the path at the
+top, goes up one level, and so does Android's back, until the root; there, back leads to
+mode `1` as everywhere (§4). The upper column opens where it was.
 
 **Scan.** The library keeps itself up to date: it looks for changes when the app
 opens or comes back to the front and, while it is open, when MediaStore says its
