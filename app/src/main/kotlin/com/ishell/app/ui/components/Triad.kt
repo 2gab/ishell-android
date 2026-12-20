@@ -105,8 +105,9 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
         }.collect()
     }
 
-    fun beginEditing() {
-        inputText = ""
+    /** Opens the `:` line, with [text] already typed in it. */
+    fun beginEditing(text: String = "") {
+        inputText = text
         isEditing = true
     }
 

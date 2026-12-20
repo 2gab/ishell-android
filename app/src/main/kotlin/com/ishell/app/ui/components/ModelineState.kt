@@ -10,6 +10,7 @@ import com.ishell.app.modes.ModeRegistry
 import com.ishell.app.modes.PlaylistSelection
 import com.ishell.app.modes.PlaylistUiState
 import com.ishell.app.stats.StatsPeriod
+import com.ishell.coreffi.IshellCore
 
 /**
  * What the modeline says (docs/design.md §3.1). One rule decides what may be
@@ -29,7 +30,8 @@ data class ModelineState(
         enum class Kind { Mode, Command, Locked }
     }
 
-    data class Playlist(val name: String, val dirty: Boolean)
+    /** [detached]: no playlist at all, but a loose queue with edits that only `:branch` saves. */
+    data class Playlist(val name: String, val dirty: Boolean, val detached: Boolean = false)
 
     /** Shown only while it's happening. */
     sealed interface Transient {
@@ -82,6 +84,16 @@ data class ModelineState(
             locked -> Chip("LOCKED", Chip.Kind.Locked)
             editing -> Chip("CMD", Chip.Kind.Command)
             else -> Chip(ModeRegistry.chipOf(mode))
+        }
+
+        /** A loose queue nobody edited has nothing to say. */
+        fun playlist(worktree: IshellCore.Worktree, detachedEdited: Boolean): Playlist? {
+            val checkedOut = worktree.checkedOut
+            return when {
+                checkedOut != null -> Playlist(checkedOut.name, worktree.dirty)
+                detachedEdited -> Playlist("detached", dirty = true, detached = true)
+                else -> null
+            }
         }
 
         fun transients(mode: Int, scan: ScanState, unreadable: Int, hasTrack: Boolean, isPlaying: Boolean): List<Transient> = buildList {

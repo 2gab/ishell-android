@@ -208,7 +208,9 @@ de faixa, tempo, fila nem volume nela. Segmento sem nada a dizer some.
   `STATS`, `CONFIG`, em negrito, `bg` sobre `accent`. Digitando um comando,
   `CMD`; com a tela travada (§3.2), `LOCKED` sobre `warn`.
 - **⎇ playlist**: a playlist em checkout, em `ok` itálico, com `⎇` em `faint`
-  e `*` em `warn` só se houver mudança não commitada.
+  e `*` em `warn` só se houver mudança não commitada. Com a fila solta (§6.3),
+  some se ela não foi editada; editada, é `⎇ detached*`, no mesmo estilo, e
+  tocar abre o `:` com `:branch ` já escrito e o teclado.
 - **temporários**, só enquanto acontecem: `⟳ scan 42%`; `⚠ 2`, quantos
   arquivos não puderam ser lidos (tocar roda `:messages`, e abrir a lista
   apaga o aviso, não a lista); e, fora da home e do player, `▶` ou `⏸`.
@@ -427,8 +429,11 @@ cima para baixo, cada painel com a altura do próprio conteúdo:
   `* <branch>` em `accent` e, com mudança no worktree, `● +A −R` em `warn`
   seguido de `· autosave em Ns` (contagem regressiva) ou, com o autosave
   desligado, `· não commitado · :commit`, em `faint`. Linha 2: o último
-  commit, `<hash> +A −R · <tempo> · N branches · M faixas`. Sem playlist em
-  checkout, `(solta)`. Tocar abre o modo `3` (eco `: 3`).
+  commit, `<hash> +A −R · <tempo> · N branches · M faixas`. Com a fila solta
+  (§6.3) não há commit nem autosave: a linha 1 é
+  `sem playlist · :branch <nome> para salvar`, em `dim`, ou, se ela foi
+  editada, `não salvo` em `warn` e `· :branch <nome>` em `faint`; a linha 2,
+  só as contagens. Tocar abre o modo `3` (eco `: 3`).
 
 O resto da tela é wallpaper. A home só rola se a tela for baixa demais para
 o `font` escolhido.

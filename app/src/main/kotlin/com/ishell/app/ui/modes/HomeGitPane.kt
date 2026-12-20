@@ -33,6 +33,7 @@ private const val COMMIT_AGE_TICK_MS = 20_000L
 fun HomeGitPane(
     worktree: IshellCore.Worktree,
     playlists: PlaylistUiState,
+    detachedEdited: Boolean,
     autosave: Boolean,
     autosaveAtMs: Long?,
     onOpen: () -> Unit,
@@ -46,7 +47,7 @@ fun HomeGitPane(
         }
     }
     val git = HomeGit.of(
-        worktree, playlists.playlists.size, playlists.commits, playlists.diffVsBase, playlists.readOnlyCommitLabel, autosave, autosaveAtMs, now,
+        worktree, playlists.playlists.size, playlists.commits, playlists.diffVsBase, playlists.readOnlyCommitLabel, detachedEdited, autosave, autosaveAtMs, now,
     )
     val style = TextStyle(color = tokens.faint, fontFamily = IshellFontFamily, fontSize = IshellTheme.density.textSp(), lineHeight = 1.32.em)
     // `:commit` is what to type: a long branch name makes the line smaller before it cuts it.
@@ -55,7 +56,7 @@ fun HomeGitPane(
     Pane(
         label = "playlist · git",
         modifier = modifier.clickable(onClick = onOpen),
-        contentDescription = listOfNotNull("playlist, git: ${git.branch}", changes?.let { "mudanças$it" }, git.hint, git.counts, "toque para abrir o modo playlist")
+        contentDescription = listOfNotNull("playlist, git: ${git.branch ?: git.loose?.status}", git.loose?.hint, changes?.let { "mudanças$it" }, git.hint, git.counts, "toque para abrir o modo playlist")
             .joinToString(", "),
         onOpenMode = onOpen,
         openModeDescription = "abrir modo playlist",
@@ -63,7 +64,12 @@ fun HomeGitPane(
         Column {
             BasicText(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = tokens.accent)) { append("* ${git.branch}") }
+                    git.branch?.let { withStyle(SpanStyle(color = tokens.accent)) { append("* $it") } }
+                    git.loose?.let { loose ->
+                        val edited = loose == HomeGit.Loose.Edited
+                        withStyle(SpanStyle(color = if (edited) tokens.warn else tokens.dim)) { append(loose.status) }
+                        withStyle(SpanStyle(color = if (edited) tokens.faint else tokens.dim)) { append(" · ${loose.hint}") }
+                    }
                     changes?.let { withStyle(SpanStyle(color = tokens.warn)) { append(" ●$it") } }
                     git.hint?.let { append(" · $it") }
                 },
