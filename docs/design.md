@@ -486,7 +486,9 @@ feed the screen's theme). Everything centered and floating over the
 
 - **Cover** in a 2dp frame in `accent`, up to 80% of the width, with dark
   lines on top like an old TV, `● now playing` interrupting the top
-  border and the position in the queue (`1 / 14`) the bottom one. Dragging sideways
+  border and the position in the queue (`1 / 14`) the bottom one. Playing, the `●` is in
+  `ok` with a light glow, fading to 35% and back every 2.4 s (always lit with "remove
+  animations" on); paused, it stands still in `faint`. Dragging sideways
   changes the track, and the echo also shows the gesture, with the command in `ok`
   (`: next ← swipe na capa`). Dragging up or down, on the cover or anywhere else on
   the player, changes the volume.

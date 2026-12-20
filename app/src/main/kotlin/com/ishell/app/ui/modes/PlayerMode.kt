@@ -71,6 +71,7 @@ import com.ishell.app.ui.components.FirstThatFits
 import com.ishell.app.ui.components.FitText
 import com.ishell.app.ui.components.PaneActionGlyph
 import com.ishell.app.ui.components.PaneActionGlyphIcon
+import com.ishell.app.ui.components.NowPlayingDot
 import com.ishell.app.ui.components.TrackCover
 import com.ishell.app.ui.components.charsWidth
 import com.ishell.app.ui.components.textSizeDp
@@ -250,7 +251,7 @@ private fun CoverFrame(
             TrackCover(coverArt = uiState.coverArt, seed = uiState.currentTitle?.hashCode() ?: 0, modifier = Modifier.fillMaxSize())
         }
         if (uiState.currentTitle != null) {
-            FrameLabel("● now playing", Modifier.align(Alignment.TopStart).offset(x = 12.dp, y = -straddle))
+            FrameLabel("now playing", Modifier.align(Alignment.TopStart).offset(x = 12.dp, y = -straddle)) { NowPlayingDot(uiState.isPlaying, FRAME_LABEL_SIZE) }
             if (uiState.queueSize > 0) {
                 FrameLabel("${uiState.currentIndex + 1} / ${uiState.queueSize}", Modifier.align(Alignment.BottomEnd).offset(x = -12.dp, y = straddle))
             }
@@ -258,20 +259,24 @@ private fun CoverFrame(
     }
 }
 
+/** The labels' text, against the app's `font`. */
+private const val FRAME_LABEL_SIZE = -3
+
 /** Half a label's line, so each one sits astride the border. */
 @Composable
-private fun frameLabelStraddle(): Dp = textSizeDp(-3) * 0.66f
+private fun frameLabelStraddle(): Dp = textSizeDp(FRAME_LABEL_SIZE) * 0.66f
 
 @Composable
-private fun FrameLabel(text: String, modifier: Modifier) {
+private fun FrameLabel(text: String, modifier: Modifier, mark: (@Composable () -> Unit)? = null) {
     val tokens = IshellTheme.tokens
-    BasicText(
-        text,
+    Row(
         modifier.background(tokens.panelOpaque).padding(horizontal = 4.dp),
-        maxLines = 1,
-        softWrap = false,
-        style = text(tokens.faint, sizeDelta = -3),
-    )
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        mark?.invoke()
+        BasicText(text, maxLines = 1, softWrap = false, style = text(tokens.faint, sizeDelta = FRAME_LABEL_SIZE))
+    }
 }
 
 /** Title, `artist · album · year`, `codec · plays`, centered on a `panel` patch as wide as they are. */
