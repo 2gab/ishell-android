@@ -92,7 +92,8 @@ pontos específicos — ver seção 11.
 Valores tirados das paletas oficiais (créditos e licenças na §13). Cada
 tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
 `dim`/`bg` ≥ 4,5, `faint`/`bg` ≥ 3, `selectionText`/`selection` ≥ 4,5,
-`accent`/`bg` ≥ 4,5, `err`/`bg` ≥ 4,5 e `warn`/`bg` ≥ 4,5.
+`accent`/`bg`, `err`/`bg` e `warn`/`bg` ≥ 4,5, e, sobre o fundo das barras
+(§3), `dim`, `err` e `warn` ≥ 4,5.
 
 | Token | `tokyonight` (night) | `gruvbox` (dark) | `catppuccin` (mocha) |
 |---|---|---|---|
@@ -109,12 +110,14 @@ tema passa no teste de contraste WCAG (`ThemeContrastTest`): `fg`/`bg` ≥ 7,
 | `selection` / texto | `#e0af68` / `#16161e` | `#8ec07c` / `#1d2021` | `#f9e2af` / `#181825` |
 | `warn` | `#ff9e64` orange | `#fabd2f` yellow | `#fab387` peach |
 | `ok` | `#9ece6a` green | `#b8bb26` green | `#a6e3a1` green |
-| `err` | `#f7768e` red | `#fb4934` red | `#f38ba8` red |
+| `err` | `#f7768e` red | `#fb513d` ⁴ | `#f38ba8` red |
 
-¹ Única troca forçada pelo contraste: o `comment` do tokyonight (`#565f89`)
+¹ Troca forçada pelo contraste: o `comment` do tokyonight (`#565f89`)
 dá 2,9:1 sobre o `bg`, abaixo do piso de 3 para `faint`; usamos o `dark5`
-(`#737aa2`, 4,6:1) da mesma paleta. Nenhuma cor oficial foi alterada nestes
-três temas.
+(`#737aa2`, 4,6:1) da mesma paleta.
+
+⁴ O `bright_red` (`#fb4934`) dá 4,3:1 no eco; clareado no mesmo matiz até
+4,5:1. É a única cor oficial alterada nestes três temas.
 
 | Token | `nord` | `dracula` | `matrix` | `discovery` |
 |---|---|---|---|---|
@@ -129,13 +132,15 @@ três temas.
 | `accent2` | `#8fbcbb` nord7 | `#8be9fd` cyan | `#22b14c` | `#8ca3c7` |
 | `deep` ³ | `#5e81ac` nord10 / `#4b6080` | `#6272a4` / `#44475a` | `#008f11` / `#003b00` | `#8a6b24` / `#4a3a1a` |
 | `selection` / texto | `#ebcb8b` / `#2e3440` | `#f1fa8c` / `#282a36` | `#b6f5c0` / `#020702` | `#3d3454` / `#d9cbbb` |
-| `warn` | `#d18a73` ² | `#ffb86c` orange | `#ff9f1c` | `#e2591a` |
+| `warn` | `#d99f8c` ² | `#ffb86c` orange | `#ff9f1c` | `#e2591a` |
 | `ok` | `#a3be8c` nord14 | `#50fa7b` green | `#00ff41` | `#9fbe84` |
-| `err` | `#cf888f` ² | `#ff5555` red | `#ff3b3b` | `#c95269` ² |
+| `err` | `#d89da3` ² | `#ff5555` red | `#ff3b3b` | `#cc5b70` ² |
 
-² Clareadas, no mesmo matiz, só até passar no piso. `nord`: `faint` era
-`#4c566a` (1,7:1), `err` `#bf616a` (3,1:1) e `warn` `#d08770` (4,4:1).
-`discovery`: `faint` era `#675848` (2,8:1) e `err` `#c4405a` (3,9:1).
+² Clareadas, no mesmo matiz, só até passar no piso. `faint` é
+medido sobre o `bg`; `err` e `warn`, sobre o fundo do eco, que é mais claro.
+`nord`: `faint` era `#4c566a` (1,7:1), `err` `#bf616a` (2,5:1) e `warn`
+`#d08770` (3,6:1). `discovery`: `faint` era `#675848` (2,8:1) e `err`
+`#c4405a` (3,6:1).
 
 ³ O tom escuro do par (`deepDark`) não existe em toda paleta: em `nord` e
 `discovery` é derivado do `deep`/`accent`.
@@ -1215,6 +1220,7 @@ arquivo dos projetos abaixo entra no repositório); ver a tabela da §2.1.
   `storm.lua`). Licença **Apache-2.0** (compatível com GPL-3.0).
 - **Gruvbox** — [morhetz/gruvbox](https://github.com/morhetz/gruvbox), dark
   com contraste `hard` para o `bg`. Licença **MIT/X11** (README do projeto).
+  `err` clareado (§2.1).
 - **Catppuccin** — [catppuccin/palette](https://github.com/catppuccin/palette),
   sabor `mocha`. Licença **MIT**, © 2021 Catppuccin.
 - **Nord** — [nordtheme/nord](https://github.com/nordtheme/nord), de Arctic

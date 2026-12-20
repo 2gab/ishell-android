@@ -18,6 +18,7 @@ import kotlin.math.pow
  *
  * - `fg`/`bg` ≥ 7 (AAA body text)
  * - `dim`/`bg`, `accent`/`bg`, `err`/`bg`, `warn`/`bg`, `selectionText`/`selection` ≥ 4.5 (AA)
+ * - on the bars (echo, modeline): `dim`, `err`, `warn`, and the segments' own texts ≥ 4.5 (AA)
  * - `faint`/`bg` ≥ 3 (AA large text / non-text: `faint` is decoration only)
  */
 class ThemeContrastTest {
@@ -34,6 +35,8 @@ class ThemeContrastTest {
         Pair("warn/bg", { it.warn }, { it.bg }, 4.5),
         // Echo and modeline (docs/design.md §3): their background is solid, so this holds on any wallpaper.
         Pair("dim/bar", { it.dim }, { it.bar }, 4.5),
+        Pair("err/bar", { it.err }, { it.bar }, 4.5),
+        Pair("warn/bar", { it.warn }, { it.bar }, 4.5),
         Pair("fg/userSegment", { it.fg }, { it.userSegment }, 4.5),
         Pair("ok/playlistSegment", { it.ok }, { it.playlistSegment }, 4.5),
         Pair("bg/accent", { it.bg }, { it.accent }, 4.5),
