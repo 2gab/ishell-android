@@ -438,7 +438,8 @@ alimenta o tema da tela). Tudo centralizado e flutuando sobre o
 - **Capa** em moldura de 2dp em `accent`, com até 80% da largura, linhas
   escuras por cima como numa TV antiga, `● now playing` interrompendo a borda
   de cima e a posição na fila (`1 / 14`) a de baixo. Arrastar para os lados
-  troca de faixa; para cima ou para baixo, muda o volume.
+  troca de faixa, e o eco mostra também o gesto, com o comando em `ok`
+  (`: next ← swipe na capa`); para cima ou para baixo, muda o volume.
 - **Título** em `accent` negrito, `artista · álbum · ano` e
   `mp3 320k 44.1k · plays 9`, centralizados num fundo `panel`.
 - **Progresso** em `■`, com os tempos nas pontas; tocar ou arrastar busca.

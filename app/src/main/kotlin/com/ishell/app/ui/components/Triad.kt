@@ -31,16 +31,21 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
 import com.ishell.app.ui.theme.IshellFontFamily
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellTheme
+import com.ishell.app.ui.theme.IshellTokens
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.takeWhile
@@ -124,6 +129,18 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
 @Composable
 fun rememberTriadState(): TriadState = remember { TriadState() }
 
+/** The echo as it's drawn: one color, or, for a [Echo.gesture], the board's `: next ← swipe na capa` with the command alone in `ok`. */
+internal fun echoText(echo: Echo, tokens: IshellTokens): AnnotatedString = buildAnnotatedString {
+    val gesture = echo.gesture
+    if (gesture == null) {
+        append(echo.commandText)
+    } else {
+        append(": ")
+        withStyle(SpanStyle(color = tokens.ok)) { append(echo.commandText.removePrefix(": ")) }
+        append(" $gesture")
+    }
+}
+
 /**
  * The last line of the screen (docs/design.md §3): the resting eco, or the
  * `:` input field, like vim's command line.
@@ -180,7 +197,7 @@ fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier =
         } else {
             val echo = triadState.echo
             BasicText(
-                text = echo.commandText,
+                text = echoText(echo, tokens),
                 modifier = Modifier
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .clearAndSetSemantics { contentDescription = echo.announcement },

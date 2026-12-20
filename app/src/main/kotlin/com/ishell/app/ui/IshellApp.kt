@@ -474,6 +474,8 @@ fun IshellApp(
                                 onPrevious = { triadState.applyEcho(router.previous()) },
                                 onTogglePlayPause = { triadState.applyEcho(router.togglePlayPause()) },
                                 onNext = { triadState.applyEcho(router.next()) },
+                                onSwipePrevious = { triadState.applyEcho(router.previousBySwipe()) },
+                                onSwipeNext = { triadState.applyEcho(router.nextBySwipe()) },
                                 onSeek = { ms -> triadState.applyEcho(router.seek(ms)) },
                                 onVolumeChange = { percent -> triadState.applyEcho(router.setVolume(percent)) },
                                 onCycleRepeat = { triadState.applyEcho(router.cycleRepeat()) },

@@ -120,13 +120,16 @@ fun PlayerMode(
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    /** The cover's `→` and `←` swipes: the buttons' commands, with the gesture in the echo. */
+    onSwipePrevious: () -> Unit,
+    onSwipeNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolumeChange: (Int) -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cover: @Composable (Modifier) -> Unit = { CoverFrame(uiState, onPrevious, onNext, onVolumeChange, it) }
+    val cover: @Composable (Modifier) -> Unit = { CoverFrame(uiState, onSwipePrevious, onSwipeNext, onVolumeChange, it) }
     val controls: @Composable (wide: Boolean) -> Unit = { wide ->
         ProgressPane(uiState.positionMs, uiState.durationMs, onSeek)
         TransportRow(uiState, onPrevious, onTogglePlayPause, onNext, if (wide) BUTTON_HEIGHT_WIDE else BUTTON_HEIGHT)

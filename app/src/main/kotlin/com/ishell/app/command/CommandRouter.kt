@@ -24,6 +24,8 @@ data class Echo(
     val isWarn: Boolean = false,
     /** A positive confirmation worth calling out in `ok` green, beyond the default dim resting color (docs/design.md §5.1 review) — e.g. "+1 em <playlist>". Never set together with [isError]/[isWarn]. */
     val isOk: Boolean = false,
+    /** How it was done, when by a gesture worth teaching (`← swipe na capa`): shown after the command, never announced. */
+    val gesture: String? = null,
 )
 
 /** Playback side effects a [Command] can trigger, decoupled from the real `MediaController`-backed VM for testing. */
@@ -148,6 +150,11 @@ class CommandRouter(
     /** Convenience for gesture/tap-triggered actions, which echo the same text a typed command would (§3). */
     fun next(): Echo = dispatch("next")
     fun previous(): Echo = dispatch("prev")
+
+    /** A swipe on the player's cover (docs/design.md §6.2): the echo also says what was done. */
+    fun nextBySwipe(): Echo = next().copy(gesture = "← swipe na capa")
+    fun previousBySwipe(): Echo = previous().copy(gesture = "→ swipe na capa")
+
     fun togglePlayPause(): Echo = dispatch("toggle")
     fun switchToMode(number: Int): Echo = dispatch(ModeRegistry.tokenOf(number))
     fun quit(): Echo = dispatch("q")
