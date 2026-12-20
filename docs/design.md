@@ -288,6 +288,11 @@ Navigation: the back button/gesture leads to mode `1`, except inside an artist o
 an album of the library, where it goes up one level (§6.4); from mode
 `1`, back leaves the app ([ADR 0005](adr/0005-defaults.md)).
 
+Every mode also opens by name, `:home :player :playlist :library :lyrics :monitor
+:stats :config`, and by its short name in the modeline's navigation (§3.1), `:list :lib
+:lyr :mon :stat :cfg`, with the same arguments (`:lib add`, `:stat month`). The one
+exception is `:play`, which plays: the player is `:player` or `:2`.
+
 ### Tab bar
 
 It sits at the top, in every mode: flush with the edge of the screen with

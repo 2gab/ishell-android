@@ -187,15 +187,21 @@ object CommandParser {
             "next" -> Command.Next
             "prev" -> Command.Previous
             "q" -> Command.Quit
-            "c", "config" -> Command.SwitchMode(ModeRegistry.CONFIG)
-            "lyrics" -> parseLyrics(rest)
+            "c" -> Command.SwitchMode(ModeRegistry.CONFIG)
+            // Each mode by its name and by its name in the modeline's navigation (docs/design.md §4).
+            // `:play` isn't one of them: it was already what plays.
+            "home" -> parseMode(ModeRegistry.HOME, word, rest)
+            "player" -> parseMode(ModeRegistry.PLAYER, word, rest)
+            "playlist", "list" -> parseMode(ModeRegistry.PLAYLIST, word, rest)
+            "config", "cfg" -> parseMode(ModeRegistry.CONFIG, word, rest)
+            "lyrics", "lyr" -> parseLyrics(rest)
             "repeat" -> Command.CycleRepeat
             "shuffle" -> Command.ToggleShuffle
             "seek" -> parseSeek(rest)
             "vol" -> parseVolume(rest)
             "set" -> parseSet(rest)
             "scan", "rescan" -> Command.Scan
-            "library" -> parseLibrary(rest)
+            "library", "lib" -> parseLibrary(rest)
             "add-folder" -> Command.AddRoot
             "sources" -> Command.ListRoots
             "queue" -> parseQueue(rest)
@@ -211,8 +217,8 @@ object CommandParser {
             "add-to" -> rest.ifBlank { null }?.let { Command.AddTo(it) }
             "dup" -> rest.ifBlank { null }?.let { Command.DuplicatePlaylist(it) }
             "history" -> if (rest == "clear") Command.ClearHistory else null
-            "stats" -> parseStats(rest)
-            "monitor" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
+            "stats", "stat" -> parseStats(rest)
+            "monitor", "mon" -> if (rest.isEmpty()) Command.Monitor else Command.BadArgument(INVALID_ARGUMENT, "monitor $rest")
             "about" -> if (rest.isEmpty()) Command.About else Command.BadArgument(INVALID_ARGUMENT, "about $rest")
             "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
             "wallpaper" -> when (rest) {
@@ -235,6 +241,9 @@ object CommandParser {
         }
         return if (command != null) ParseResult.Ok(command) else ParseResult.Unknown(trimmed)
     }
+
+    private fun parseMode(mode: Int, word: String, rest: String): Command =
+        if (rest.isEmpty()) Command.SwitchMode(mode) else Command.BadArgument(INVALID_ARGUMENT, "$word $rest")
 
     private fun parseSeek(rest: String): Command? {
         val match = SEEK_PATTERN.matchEntire(rest) ?: return null

@@ -8,9 +8,11 @@ data class HelpLine(val command: String, val description: String)
 /** What `:help` lists (docs/design.md §3). */
 object HelpText {
     val lines: List<HelpLine> = listOf(
-        HelpLine(":1 … :8, :c", "troca de modo"),
+        HelpLine(":1 … :8, :c", "troca de modo; tocar no nome do modo, na modeline, mostra todos"),
+        HelpLine(":home :player :playlist :library", "o mesmo, pelo nome; curtos: :list :lib"),
+        HelpLine(":lyrics :monitor :stats :config", "o mesmo; curtos: :lyr :mon :stat :cfg"),
         HelpLine(":q", "volta para a home"),
-        HelpLine(":play :pause :next :prev", "controla a reprodução"),
+        HelpLine(":play :pause :next :prev", "controla a reprodução; o modo play é :player ou :2"),
         HelpLine(":seek 1:20", "vai para um ponto da faixa"),
         HelpLine(":vol 70", "volume de mídia, de 0 a 100"),
         HelpLine(":repeat, :shuffle", "muda a repetição e o embaralhar"),
