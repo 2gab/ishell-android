@@ -142,8 +142,8 @@ class CommandParserTest {
     fun `library commands parse with no arguments`() {
         assertEquals(ParseResult.Ok(Command.Scan), CommandParser.parse(":scan"))
         assertEquals(ParseResult.Ok(Command.Scan), CommandParser.parse(":rescan"))
-        assertEquals(ParseResult.Ok(Command.AddFolder), CommandParser.parse(":add-folder"))
-        assertEquals(ParseResult.Ok(Command.Sources), CommandParser.parse(":sources"))
+        assertEquals(ParseResult.Ok(Command.AddRoot), CommandParser.parse(":add-folder"))
+        assertEquals(ParseResult.Ok(Command.ListRoots), CommandParser.parse(":sources"))
     }
 
     @Test

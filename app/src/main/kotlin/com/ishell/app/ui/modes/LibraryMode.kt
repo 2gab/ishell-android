@@ -137,12 +137,12 @@ private fun EmptyLibraryState(modifier: Modifier = Modifier) {
     Pane(
         label = "library",
         modifier = modifier.padding(16.dp),
-        contentDescription = "library vazia, use add-folder para adicionar uma pasta",
+        contentDescription = "library vazia, use library add para adicionar uma pasta",
     ) {
         Column {
             BasicText("library vazia", style = TextStyle(color = tokens.fg, fontFamily = IshellFontFamily, fontSize = density.textSp()))
             BasicText(
-                text = "dica: : add-folder",
+                text = "dica: : library add",
                 modifier = Modifier.padding(top = 8.dp),
                 style = TextStyle(color = tokens.dim, fontFamily = IshellFontFamily, fontSize = density.textSp()),
             )

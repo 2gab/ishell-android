@@ -590,6 +590,14 @@ that changed, only the new or changed files are opened. MediaStore already has t
 tags in its columns; only the files of an added folder are opened for them. A folder
 that can't be listed (its card is out) keeps what it had.
 
+**Roots.** Root 1 is always there: the device's music as MediaStore lists it,
+`Music/` and the rest. `:library add` opens Android's folder picker and adds one more,
+on the device or on a card; the app keeps a permission to read that folder only.
+`:library ls` lists them, numbered, and `:library rm <n>` takes one out of the library
+and gives its permission back: the files stay, and its tracks stay in the playlists as
+unavailable until they are found again. `:add-folder` and `:sources` still work, as
+`:library add` and `:library ls`.
+
 **`+ adicionar a…`** (see [`03c-add-to.png`](design/03c-add-to.png)),
 reachable from the queue (mode `3`, action row) and from the library's preview
 (mode `4`): a `RofiPicker` with a context header (cover + track) and the options
@@ -665,7 +673,7 @@ stacked on the left, the lyrics in the rest):
    persisted grant; for a MediaStore track, the file's path
    is mapped to the SAF folder that covers it, if there is one. `READ_MEDIA_AUDIO`
    (API 33+) gives no access to text files, so a library made only
-   of MediaStore needs the folder added once with `:add-folder`
+   of MediaStore needs the folder added once with `:library add`
    to see `.lrc`; on API ≤ 32 reading the file directly also
    works. Files above 512 KiB are ignored. All the
    recording's locations are tried, the preferred one first. Opening

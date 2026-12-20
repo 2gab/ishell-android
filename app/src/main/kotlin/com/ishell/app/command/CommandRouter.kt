@@ -28,6 +28,15 @@ data class Echo(
     val gesture: String? = null,
 )
 
+/** What `:library rm <n>` did. */
+sealed interface RemoveRootResult {
+    data class Removed(val name: String) : RemoveRootResult
+
+    /** The device's own music, always there. */
+    data object Default : RemoveRootResult
+    data object Unknown : RemoveRootResult
+}
+
 /** Playback side effects a [Command] can trigger, decoupled from the real `MediaController`-backed VM for testing. */
 interface PlayerActions {
     fun play()
@@ -67,16 +76,17 @@ interface PlayerActions {
  *   `false` if that mode doesn't exist (triggers the vim-style `E492` echo).
  * @param onQuit `:q` handler — always returns to mode `1` (docs/design.md §4).
  * @param onScan scans every library source (docs/design.md §6.4).
- * @param onAddFolderRequested opens the SAF tree picker for a new source;
+ * @param onAddRoot opens the folder picker for one more root of the library;
  *   the actual scan only starts once that picker returns a `Uri`, outside
  *   this synchronous router.
- * @param onSources a one-line summary of registered sources for the `:sources` echo.
+ * @param onListRoots shows the library's roots.
+ * @param onRemoveRoot takes the root with that number out of the library, if it can.
  * @param onQueueAddSelection adds whatever's currently selected in library
  *   mode to the queue, returning its title (for the echo) or `null` if
  *   nothing is selected.
  *
  * Playlist mode (`3`, docs/design.md §6.3) commands are all fire-and-launch,
- * like [onScan]/[onAddFolderRequested]: the callback kicks off a suspend
+ * like [onScan]/[onAddRoot]: the callback kicks off a suspend
  * operation (through `QueueController`/`PlaylistViewModel`) and this method
  * returns an immediate, optimistic [Echo]; the real result (success or an
  * `E37`/`E32`-style error) arrives moments later via `playbackEcho`/
@@ -87,8 +97,9 @@ class CommandRouter(
     private val switchMode: (Int) -> Boolean,
     private val onQuit: () -> Unit,
     private val onScan: () -> Unit = {},
-    private val onAddFolderRequested: () -> Unit = {},
-    private val onSources: () -> String = { "" },
+    private val onAddRoot: () -> Unit = {},
+    private val onListRoots: () -> Unit = {},
+    private val onRemoveRoot: (number: Int) -> RemoveRootResult = { RemoveRootResult.Unknown },
     private val onQueueAddSelection: () -> String? = { null },
     private val onWrite: (String?) -> Unit = {},
     private val onCreateBranch: (String) -> Unit = {},
@@ -185,8 +196,6 @@ class CommandRouter(
     fun setVizStyle(style: VizStyle): Echo = setOption("viz", style.token)
     fun vizFullScreen(): Echo = dispatch("viz full")
     fun scan(): Echo = dispatch("scan")
-    fun addFolder(): Echo = dispatch("add-folder")
-    fun sources(): Echo = dispatch("sources")
     fun queueAddSelection(): Echo = dispatch("queue add")
     fun write(message: String? = null): Echo = dispatch("w ${message.orEmpty()}".trimEnd())
     fun createBranch(name: String): Echo = dispatch("branch $name")
@@ -259,10 +268,16 @@ class CommandRouter(
         }
         Command.Quit -> { onQuit(); Echo(": q", "modo ishell") }
         Command.Scan -> { onScan(); Echo(": scan", "escaneando biblioteca") }
-        Command.AddFolder -> { onAddFolderRequested(); Echo(": add-folder", "escolher pasta") }
-        Command.Sources -> {
-            val summary = onSources().ifBlank { "nenhuma fonte" }
-            Echo(": sources $summary", "fontes: $summary")
+        Command.AddRoot -> { onAddRoot(); Echo(": library add", "escolher pasta") }
+        Command.ListRoots -> { onListRoots(); Echo(": library ls", "pastas da biblioteca") }
+        is Command.RemoveRoot -> when (val result = onRemoveRoot(command.number)) {
+            is RemoveRootResult.Removed -> Echo(": library rm ${command.number} · ${result.name}", "${result.name} saiu da biblioteca; os arquivos continuam lá")
+            RemoveRootResult.Default -> {
+                val text = "a raiz 1 é a padrão e não sai"
+                Echo(": $text", text, isWarn = true)
+            }
+            RemoveRootResult.Unknown ->
+                Echo("E474: Invalid argument: library rm ${command.number}", "não existe a raiz ${command.number}", isError = true)
         }
         Command.QueueAddSelection -> {
             val title = onQueueAddSelection()

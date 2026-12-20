@@ -5,13 +5,14 @@ package com.ishell.app.library
 import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
+import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ishell.app.ScreenTest
+import com.ishell.app.TestFolder
+import com.ishell.app.silentWav
 import com.ishell.coreffi.IshellCore
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -33,7 +34,7 @@ class ScanInstrumentedTest : ScreenTest() {
         }
         val uri = app.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)!!
         try {
-            app.contentResolver.openOutputStream(uri)!!.use { it.write(silence()) }
+            app.contentResolver.openOutputStream(uri)!!.use { it.write(silentWav()) }
             await("the new file in the library") { name in titles() }
         } finally {
             app.contentResolver.delete(uri, null, null)
@@ -41,11 +42,39 @@ class ScanInstrumentedTest : ScreenTest() {
         await("the deleted file to leave the library") { name !in titles() }
     }
 
-    private fun titles(): List<String> = runBlocking {
-        val library = app.library()
-        library.artists().flatMap { artist ->
-            library.albums(artist.name).flatMap { album -> library.tracks(artist.name, album.title).map { it.title } }
+    @Test
+    fun anAddedFolderIsReadListedAndRemoved() {
+        shell("pm grant ${app.packageName} android.permission.READ_MEDIA_AUDIO")
+        val folder = TestFolder(app)
+        folder.delete()
+        folder.write("lado-b/cais.wav", silentWav())
+        folder.grant()
+        lateinit var model: LibraryViewModel
+        scenario.onActivity { model = ViewModelProvider(it)[LibraryViewModel::class.java] }
+        try {
+            instrumentation.runOnMainSync { model.addFolder(folder.tree) }
+            await("the folder among the roots, with its file") { model.rootRows().size == 2 && filesIn(folder) == 1 }
+
+            folder.write("farol.wav", silentWav())
+            typeCommand("scan")
+            await("the new file") { filesIn(folder) == 2 }
+
+            typeCommand("library%srm%s2")
+            await("the folder to leave the library") { model.rootRows().size == 1 && filesIn(folder) == 0 }
+            await("its permission to be given back") { app.contentResolver.persistedUriPermissions.none { it.uri == folder.tree } }
+        } finally {
+            instrumentation.runOnMainSync { model.removeRoot(FIRST_ADDED_ROOT) }
+            folder.delete()
         }
+    }
+
+    private fun filesIn(folder: TestFolder): Int = tracks().count { it.uri.startsWith(folder.tree.toString()) }
+
+    private fun titles(): List<String> = tracks().map { it.title }
+
+    private fun tracks(): List<IshellCore.TrackRow> = runBlocking {
+        val library = app.library()
+        library.artists().flatMap { artist -> library.albums(artist.name).flatMap { library.tracks(artist.name, it.title) } }
     }
 
     @Test
@@ -80,15 +109,5 @@ class ScanInstrumentedTest : ScreenTest() {
             prefs.edit().clear().commit()
             database.delete()
         }
-    }
-
-    /** One second of nothing. */
-    private fun silence(): ByteArray {
-        val samples = 8_000
-        return ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVEfmt ".toByteArray())
-            putInt(16).putShort(1).putShort(1).putInt(samples).putInt(samples * 2).putShort(2).putShort(16)
-            put("data".toByteArray()).putInt(samples * 2)
-        }.array()
     }
 }

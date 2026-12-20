@@ -257,7 +257,7 @@ class CommandRouterTest {
             switchMode = { it in existingModes },
             onQuit = {},
             onScan = { scanned = true },
-            onAddFolderRequested = { folderRequested = true },
+            onAddRoot = { folderRequested = true },
         )
 
         val scanEcho = libRouter.dispatch(":scan")
@@ -266,16 +266,35 @@ class CommandRouterTest {
 
         val addFolderEcho = libRouter.dispatch(":add-folder")
         assertTrue(folderRequested)
-        assertEquals(": add-folder", addFolderEcho.commandText)
+        assertEquals(": library add", addFolderEcho.commandText)
     }
 
     @Test
-    fun `sources echoes the provided summary, or a fallback when blank`() {
-        val withSources = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onSources = { "2 mediastore, saf_tree" })
-        assertEquals(": sources 2 mediastore, saf_tree", withSources.dispatch(":sources").commandText)
-
-        val withNoSources = CommandRouter(actions = actions, switchMode = { true }, onQuit = {}, onSources = { "" })
-        assertEquals(": sources nenhuma fonte", withNoSources.dispatch(":sources").commandText)
+    fun `library handles its roots, and bare goes to the mode`() {
+        val modes = mutableListOf<Int>()
+        var listed = 0
+        val libRouter = CommandRouter(
+            actions = actions,
+            switchMode = { modes += it; true },
+            onQuit = {},
+            onListRoots = { listed++ },
+            onRemoveRoot = { number ->
+                when (number) {
+                    1 -> RemoveRootResult.Default
+                    2 -> RemoveRootResult.Removed("Music/vinis")
+                    else -> RemoveRootResult.Unknown
+                }
+            },
+        )
+        libRouter.dispatch(":library")
+        assertEquals(listOf(4), modes)
+        assertEquals(": library ls", libRouter.dispatch(":library ls").commandText)
+        assertEquals(1, listed)
+        assertEquals(": library rm 2 · Music/vinis", libRouter.dispatch(":library rm 2").commandText)
+        assertTrue(libRouter.dispatch(":library rm 1").isWarn)
+        assertEquals("E474: Invalid argument: library rm 9", libRouter.dispatch(":library rm 9").commandText)
+        assertEquals("E474: Invalid argument: library rm x", libRouter.dispatch(":library rm x").commandText)
+        assertEquals("E471: Argument required: library rm", libRouter.dispatch(":library rm").commandText)
     }
 
     @Test

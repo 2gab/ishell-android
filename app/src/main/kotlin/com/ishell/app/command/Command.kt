@@ -25,11 +25,14 @@ sealed interface Command {
     /** `:scan`, or `:rescan` — docs/design.md §6.4: scans every library source now, changed or not. */
     data object Scan : Command
 
-    /** `:add-folder` — opens the SAF tree picker for a new source. */
-    data object AddFolder : Command
+    /** `:library add`, or `:add-folder` — opens Android's folder picker for one more root (docs/design.md §6.4). */
+    data object AddRoot : Command
 
-    /** `:sources` — lists registered library sources in the echo. */
-    data object Sources : Command
+    /** `:library ls`, or `:sources` — lists the library's roots. */
+    data object ListRoots : Command
+
+    /** `:library rm <n>` — takes root [number] of that list out of the library; its files stay. */
+    data class RemoveRoot(val number: Int) : Command
 
     /** `:queue add` — adds whatever's currently selected in library mode to the end of the queue. */
     data object QueueAddSelection : Command
@@ -192,8 +195,9 @@ object CommandParser {
             "vol" -> parseVolume(rest)
             "set" -> parseSet(rest)
             "scan", "rescan" -> Command.Scan
-            "add-folder" -> Command.AddFolder
-            "sources" -> Command.Sources
+            "library" -> parseLibrary(rest)
+            "add-folder" -> Command.AddRoot
+            "sources" -> Command.ListRoots
             "queue" -> parseQueue(rest)
             "w", "commit" -> Command.Write(rest.ifBlank { null })
             "branch" -> rest.ifBlank { null }?.let { Command.CreateBranch(it) }
@@ -236,6 +240,20 @@ object CommandParser {
         val match = SEEK_PATTERN.matchEntire(rest) ?: return null
         val (minutes, seconds) = match.destructured
         return Command.Seek((minutes.toLong() * 60 + seconds.toLong()) * 1000)
+    }
+
+    /** `:library` opens mode 4; `add`, `ls` and `rm <n>` handle its roots (docs/design.md §6.4). */
+    private fun parseLibrary(rest: String): Command {
+        val words = rest.split(' ', '\t').filter { it.isNotEmpty() }
+        val number = words.getOrNull(1)?.takeIf { text -> text.all { it in '0'..'9' } }?.toIntOrNull()
+        return when {
+            words.isEmpty() -> Command.SwitchMode(ModeRegistry.LIBRARY)
+            words == listOf("add") -> Command.AddRoot
+            words == listOf("ls") -> Command.ListRoots
+            words == listOf("rm") -> Command.BadArgument(ARGUMENT_REQUIRED, "library rm")
+            words.size == 2 && words.first() == "rm" && number != null -> Command.RemoveRoot(number)
+            else -> Command.BadArgument(INVALID_ARGUMENT, "library ${words.joinToString(" ")}")
+        }
     }
 
     /** `:lyrics` opens mode 6 (like `:6`); `:lyrics offset ±N`/`N` sets the offset (docs/design.md §6.6). */

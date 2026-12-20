@@ -63,15 +63,31 @@ data class LibraryUiState(
     val isLibraryEmpty: Boolean
         get() = level == LibraryLevel.Artists && scanState !is ScanState.Scanning && artists.isEmpty()
 
-    /** One-line summary for the `:sources` echo/pane. */
-    val sourcesSummary: String
-        get() = sources.joinToString(", ") { source ->
-            when (source.kind) {
-                IshellCore.SourceKind.MediaStore -> "mediastore"
-                IshellCore.SourceKind.SafTree -> "folder:${source.root.substringAfterLast('/')}"
-                IshellCore.SourceKind.File -> "file:${source.root.substringAfterLast('/')}"
-            }
+    /** The folders the user added, in the order of `:library ls`. The device's own music comes before them, as 1. */
+    val addedRoots: List<IshellCore.SourceRow>
+        get() = sources.filter { it.kind == IshellCore.SourceKind.SafTree }
+}
+
+/** The number of the first added folder in `:library ls`. */
+const val FIRST_ADDED_ROOT = 2
+
+/** `:library ls`: name and description of each root, numbered as `:library rm` takes them. */
+fun rootRows(addedPaths: List<String>): List<Pair<String, String>> =
+    listOf("1 · música do aparelho" to "padrão: Music/ e o que mais o Android lista como música") +
+        addedPaths.mapIndexed { index, path ->
+            val number = index + FIRST_ADDED_ROOT
+            "$number · $path" to "pasta adicionada · :library rm $number"
         }
+
+/** A folder's document id as a path: `primary:Music/vinis` → `Music/vinis`, `1A2B-3C4D:Music` → `cartão 1A2B-3C4D/Music`. */
+fun rootPath(documentId: String): String {
+    val volume = documentId.substringBefore(':')
+    val path = documentId.substringAfter(':', missingDelimiterValue = "")
+    return when {
+        ':' !in documentId -> documentId
+        volume == "primary" -> path.ifEmpty { "armazenamento interno" }
+        else -> "cartão $volume/$path".trimEnd('/')
+    }
 }
 
 /** `plays N · last 2d` in the library preview: counted plays of [recordingId] and the latest one (Unix ms). */

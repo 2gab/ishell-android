@@ -24,7 +24,7 @@ import java.io.InputStream
  *   `volume:relative/path`); failing that, a direct file read, which only
  *   succeeds where the storage permission still covers non-media files
  *   (API ≤ 32). On API 33+ a MediaStore-only library therefore needs the
- *   folder added once via `:add-folder` for `.lrc` files to be visible —
+ *   folder added once via `:library add` for `.lrc` files to be visible —
  *   `READ_MEDIA_AUDIO` deliberately doesn't cover text files.
  * - `file://` URIs: read directly.
  *

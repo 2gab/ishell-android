@@ -350,6 +350,7 @@ fun IshellApp(
         var aboutRequested by rememberSaveable { mutableStateOf(false) }
         var messagesOpen by rememberSaveable { mutableStateOf(false) }
         var helpOpen by rememberSaveable { mutableStateOf(false) }
+        var rootsOpen by rememberSaveable { mutableStateOf(false) }
         val messages by app.messageLog.messages.collectAsState()
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
@@ -368,8 +369,15 @@ fun IshellApp(
                 switchMode = { number -> modeViewModel.switchTo(number).also { if (it) vizFullscreen = false } },
                 onQuit = { vizFullscreen = false; modeViewModel.goHome() },
                 onScan = libraryViewModel::scan,
-                onAddFolderRequested = { addFolder.launch(null) },
-                onSources = { libraryViewModel.uiState.value.sourcesSummary },
+                onAddRoot = {
+                    try {
+                        addFolder.launch(null)
+                    } catch (_: ActivityNotFoundException) {
+                        scope.launch { triadState.postEcho(Echo(": library add · nenhum seletor de pastas", "este aparelho não tem seletor de pastas", isError = true)) }
+                    }
+                },
+                onListRoots = { rootsOpen = true },
+                onRemoveRoot = libraryViewModel::removeRoot,
                 onQueueAddSelection = {
                     libraryViewModel.uiState.value.previewTrack?.also { playerViewModel.queueAddFromLibrary(it) }?.title
                 },
@@ -903,6 +911,14 @@ fun IshellApp(
                             rows = messages.files.map { it.name to it.source.label },
                             command = ":messages",
                             onDismiss = { messagesOpen = false },
+                        )
+                    }
+                    if (rootsOpen) {
+                        ListPicker(
+                            title = "library · raízes",
+                            rows = libraryViewModel.rootRows(),
+                            command = ":library add · :library rm",
+                            onDismiss = { rootsOpen = false },
                         )
                     }
                     if (helpOpen) {

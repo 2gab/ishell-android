@@ -5,14 +5,17 @@ package com.ishell.app.library
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -20,6 +23,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import com.ishell.app.IshellApplication
 import com.ishell.app.command.Echo
+import com.ishell.app.command.RemoveRootResult
 import com.ishell.app.jobs.JobKind
 import com.ishell.app.jobs.JobRegistry
 import com.ishell.app.messages.MessageLog
@@ -161,12 +165,41 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         IshellCore.ScanSummary(total.added + summary.added, total.updated + summary.updated, total.removed + summary.removed)
     }
 
-    /** `:add-folder` — the user just granted a new SAF tree via `ACTION_OPEN_DOCUMENT_TREE`. */
+    /** `:library ls`. */
+    fun rootRows(): List<Pair<String, String>> = rootRows(_uiState.value.addedRoots.map { pathOf(it) })
+
+    private fun pathOf(root: IshellCore.SourceRow): String =
+        rootPath(runCatching { DocumentsContract.getTreeDocumentId(root.root.toUri()) }.getOrDefault(root.root))
+
+    /** `:library rm <n>`: out of the index, and its permission given back. The files stay, and so do the playlists (§6.3). */
+    fun removeRoot(number: Int): RemoveRootResult {
+        if (number == FIRST_ADDED_ROOT - 1) return RemoveRootResult.Default
+        val root = _uiState.value.addedRoots.getOrNull(number - FIRST_ADDED_ROOT) ?: return RemoveRootResult.Unknown
+        _uiState.value = _uiState.value.copy(sources = _uiState.value.sources - root)
+        viewModelScope.launch {
+            scanJob?.cancelAndJoin() // It may be writing to this very source.
+            library().removeSource(root.id)
+            signatures.forget(root.id)
+            try {
+                getApplication<Application>().contentResolver
+                    .releasePersistableUriPermission(root.root.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Already revoked in the system's settings.
+            }
+            loadArtists()
+            loadSources()
+            refreshCurrentLevel()
+            autoScan.appOpened() // What the cancelled scan had left to do.
+        }
+        return RemoveRootResult.Removed(pathOf(root))
+    }
+
+    /** `:library add` — the user just granted a new SAF tree via `ACTION_OPEN_DOCUMENT_TREE`. */
     fun addFolder(treeUri: Uri) {
         val context = getApplication<Application>()
         context.contentResolver.takePersistableUriPermission(
             treeUri,
-            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
         )
         launchScan { scanEach(listOfNotNull(scanner().newFolder(treeUri))) }
     }
