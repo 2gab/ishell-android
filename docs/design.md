@@ -670,7 +670,7 @@ stacked on the left, the lyrics in the rest):
 - **Mini now playing**: cover, title in `accent`, `artist · 1:12 / 5:20`
   and `2 ↗`. Tapping anywhere opens mode `2` (echo `: 2`).
 - **Lyrics pane** (2dp `accent` border, like the main pane of
-  mode `C`): label `lyrics · synced`, `lyrics · plain` or just `lyrics` on the
+  mode `C`): label `lyrics · synced`, `lyrics · sem sincronia` or just `lyrics` on the
   left; on the right, the origin and the granularity — `lrc · linha`,
   `lrc · palavra`, `tag · linha`, `tag · palavra` or `plain`.
   - **Synced**: the line's time on the left (`faint`, the current one's in
@@ -682,8 +682,9 @@ stacked on the left, the lyrics in the rest):
     time written on the line; the seek itself lands exactly where the line
     becomes current with the offset applied). A line without text (instrumental
     pause) appears as `·`.
-  - **Plain** (no times): static scrollable text in `fg`, label
-    `lyrics · plain`; the offset buttons are disabled (`faint`).
+  - **Plain** (no times): static scrollable text in `fg`, with
+    `sem sincronia` in `faint` in the label, so that it doesn't look like a
+    synced one that got stuck; a `.lrc` next to the audio takes its place. The offset buttons are disabled (`faint`).
   - **No lyrics**: in `faint`, centered,
     `sem letra · coloque <nome-do-arquivo>.lrc ao lado do áudio` (with the
     file's real name); with no track, `sem letra · nada tocando`.

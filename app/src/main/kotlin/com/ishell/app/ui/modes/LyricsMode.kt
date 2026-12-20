@@ -38,9 +38,12 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.ishell.app.PlayerUiState
 import com.ishell.app.command.formatSignedMs
@@ -170,7 +173,7 @@ private fun MiniNowPlaying(uiState: PlayerUiState, onOpenPlayer: () -> Unit, mod
     }
 }
 
-/** The bordered lyrics pane: `lyrics · synced`/`lyrics · plain` on the left of its top line, the source/grain on the right. */
+/** The bordered lyrics pane: `lyrics · synced`/`lyrics · sem sincronia` on the left of its top line, the source/grain on the right. */
 @Composable
 private fun LyricsPane(
     uiState: PlayerUiState,
@@ -182,10 +185,14 @@ private fun LyricsPane(
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
     val loaded = lyrics.loaded
-    val label = when (loaded?.lyrics) {
-        is Lyrics.Synced -> "lyrics · synced"
-        is Lyrics.Plain -> "lyrics · plain"
-        null -> "lyrics"
+    val label = buildAnnotatedString {
+        append("lyrics")
+        when (loaded?.lyrics) {
+            is Lyrics.Synced -> append(" · synced")
+            // Why the text stands still: there's no time in it to follow.
+            is Lyrics.Plain -> withStyle(SpanStyle(tokens.faint)) { append(" · sem sincronia") }
+            null -> {}
+        }
     }
     Column(
         modifier = modifier

@@ -3,8 +3,10 @@
 package com.ishell.app.lyrics
 
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ishell.app.TestFolder
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -16,8 +18,8 @@ import org.junit.runner.RunWith
 
 /**
  * The `.lrc` next to an audio file on the device's real filesystem
- * (docs/design.md §6.6), for `file://` locations; the SAF/MediaStore paths
- * are covered by the emulator walkthrough in the PR. Uses its own folder
+ * (docs/design.md §6.6), for `file://` locations and for an added
+ * folder ([TestFolder]). Uses its own folder
  * under `cacheDir`; the lyrics are invented.
  */
 @RunWith(AndroidJUnit4::class)
@@ -61,5 +63,24 @@ class LrcLocatorInstrumentedTest {
         val audio = File(dir, "grande.ogg").apply { writeBytes(byteArrayOf(0)) }
         File(dir, "grande.lrc").writeBytes(ByteArray(LrcLocator.MAX_LRC_BYTES + 1))
         assertNull(LrcLocator(context).find(Uri.fromFile(audio).toString()).bytes)
+    }
+
+    /** Both right in the folder the user added and deeper in it. */
+    @Test
+    fun findsTheLrcInAnAddedFolder() {
+        val folder = TestFolder(context)
+        folder.delete()
+        folder.grant()
+        val lrc = "[00:01.00]linha inventada\n".toByteArray()
+        try {
+            listOf("solta", "lado a/funda").forEach { name ->
+                folder.write("$name.flac", byteArrayOf(0))
+                folder.write("$name.lrc", lrc)
+                val audio = DocumentsContract.buildDocumentUriUsingTree(folder.tree, "raiz:$name.flac")
+                assertArrayEquals(name, lrc, LrcLocator(context).find(audio.toString()).bytes)
+            }
+        } finally {
+            folder.delete()
+        }
     }
 }

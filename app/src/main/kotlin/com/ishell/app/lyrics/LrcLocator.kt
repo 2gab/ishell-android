@@ -50,9 +50,13 @@ class LrcLocator(private val context: Context) {
         }
     }
 
-    private fun isTreeDocument(uri: Uri): Boolean =
-        uri.scheme == "content" && DocumentsContract.isDocumentUri(context, uri) &&
-            uri.pathSegments.firstOrNull() == "tree"
+    /**
+     * `content://…/tree/<id>/document/<id>`. `DocumentsContract.isDocumentUri`
+     * won't do: since Android 11 it answers no for a provider that belongs to
+     * an app this one can't see, even with the folder's grant in hand.
+     */
+    private fun isTreeDocument(uri: Uri): Boolean = uri.scheme == "content" &&
+        uri.pathSegments.let { it.size == 4 && it[0] == "tree" && it[2] == "document" }
 
     private fun fromTreeDocument(uri: Uri): LrcLookup {
         val resolver = context.contentResolver
