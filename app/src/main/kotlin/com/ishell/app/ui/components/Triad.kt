@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,8 +31,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.ishell.app.command.CommandRouter
 import com.ishell.app.command.Echo
@@ -99,6 +102,11 @@ class TriadState(initialEcho: Echo = DEFAULT_ECHO) {
         isEditing = true
     }
 
+    /** A key no field took: `:` opens the line, and what's typed before the field has the focus isn't lost. */
+    fun type(char: Char) {
+        if (isEditing) inputText += char else if (char == ':') beginEditing()
+    }
+
     fun cancelEditing() {
         isEditing = false
     }
@@ -121,7 +129,7 @@ fun rememberTriadState(): TriadState = remember { TriadState() }
  * `:` input field, like vim's command line.
  */
 @Composable
-fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier = Modifier) {
+fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier = Modifier, locked: Boolean = false) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
 
@@ -148,9 +156,12 @@ fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier =
             val inputFocus = remember { FocusRequester() }
             LaunchedEffect(inputFocus) { inputFocus.requestFocus() }
             BasicText(":", style = TextStyle(color = tokens.accent, fontFamily = IshellFontFamily, fontSize = density.textSp()))
+            var field by remember { mutableStateOf(TextFieldValue()) }
             BasicTextField(
-                value = triadState.inputText,
-                onValueChange = { triadState.inputText = it },
+                // Text that didn't come from this field ([TriadState.type]) leaves the cursor at its end.
+                value = field.takeIf { it.text == triadState.inputText }
+                    ?: TextFieldValue(triadState.inputText, TextRange(triadState.inputText.length)),
+                onValueChange = { field = it; triadState.inputText = it.text },
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .focusRequester(inputFocus)
@@ -161,6 +172,11 @@ fun EchoLine(triadState: TriadState, router: CommandRouter, modifier: Modifier =
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { triadState.submit(router) }),
             )
+        } else if (locked) {
+            val style = TextStyle(color = tokens.warn, fontFamily = IshellFontFamily, fontSize = density.textSp())
+            BasicText("-- LOCKED -- segure ", style = style)
+            BarGlyphIcon(BarGlyph.Lock, tokens.warn, Modifier.size((density.bodyTextSp + 1).dp))
+            BasicText(" 1s", style = style)
         } else {
             val echo = triadState.echo
             BasicText(

@@ -133,6 +133,8 @@ class CommandRouter(
     private val onMessages: () -> Int = { 0 },
     /** `:help`: shows [HelpText]. */
     private val onHelp: () -> Unit = {},
+    /** `:lock`/`:unlock` (docs/design.md §3.2). */
+    private val onLock: (locked: Boolean) -> Unit = {},
 ) {
     /** Parses and runs [raw] (the full typed text, with or without a leading `:`). */
     fun dispatch(raw: String): Echo {
@@ -195,6 +197,8 @@ class CommandRouter(
 
     fun about(): Echo = dispatch("about")
 
+    fun lock(): Echo = dispatch("lock")
+    fun unlock(): Echo = dispatch("unlock")
     fun messages(): Echo = dispatch("messages")
 
     fun kill(job: Int): Echo = dispatch("kill $job")
@@ -372,6 +376,8 @@ class CommandRouter(
             1 -> Echo(": messages", "1 arquivo não lido")
             else -> Echo(": messages", "$count arquivos não lidos")
         }
+        Command.Lock -> { onLock(true); Echo(": lock", "tela travada") }
+        Command.Unlock -> { onLock(false); Echo(": unlock", "tela destravada") }
         Command.Help -> { onHelp(); Echo(": help", "lista de comandos") }
         is Command.Kill -> when (onKill(command.job)) {
             KillResult.Killed -> Echo(": kill ${command.job}", "job ${command.job} parado")

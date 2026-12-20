@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,6 +80,8 @@ import com.ishell.app.ui.components.RofiPickerTextField
 import com.ishell.app.ui.components.EchoLine
 import com.ishell.app.ui.components.FullscreenEffect
 import com.ishell.app.ui.components.ListPicker
+import com.ishell.app.ui.components.LockHoldState
+import com.ishell.app.ui.components.TouchLockOverlay
 import com.ishell.app.ui.components.Modeline
 import com.ishell.app.ui.components.ModelineState
 import com.ishell.app.ui.components.TabBar
@@ -110,6 +113,8 @@ import com.ishell.app.ui.components.currentLyricsLine
 import com.ishell.app.ui.theme.IshellTheme
 import com.ishell.app.ui.theme.IshellTokens
 import com.ishell.player.VizStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -126,6 +131,8 @@ private data class AddToContext(val title: String, val detail: String?, val cove
 @Composable
 fun IshellApp(
     playerViewModel: PlayerViewModel,
+    /** What a physical keyboard types outside any field (see `MainActivity.onKeyDown`). */
+    typedChars: Flow<Char> = emptyFlow(),
     modeViewModel: ModeViewModel = viewModel(),
     libraryViewModel: LibraryViewModel = viewModel(),
     playlistViewModel: PlaylistViewModel = viewModel(),
@@ -169,6 +176,11 @@ fun IshellApp(
             if (mode == ModeRegistry.CONFIG) value = app.listeningStats().summary(StatsClock.ALL_TIME).playCount
         }
         val triadState = rememberTriadState()
+        val locked by app.touchLock.locked.collectAsState()
+        val lockHold = remember { LockHoldState() }
+        LaunchedEffect(typedChars) { typedChars.collect(triadState::type) }
+        // Locking from outside the `:` line (the screen went off) leaves none open.
+        LaunchedEffect(locked) { if (locked) triadState.cancelEditing() }
         val scope = rememberCoroutineScope()
         val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -371,6 +383,7 @@ fun IshellApp(
                     }
                 },
                 onHelp = { helpOpen = true },
+                onLock = { lock -> if (lock) app.touchLock.lock() else app.touchLock.unlock() },
             )
         }
 
@@ -416,6 +429,8 @@ fun IshellApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Locked, TalkBack finds only the overlay's own "destravar".
+                    .then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 TabBar(
@@ -428,6 +443,9 @@ fun IshellApp(
                         playerViewModel.showVolumePanel()
                         triadState.applyEcho(Echo(": vol ${uiState.volumePercent}", "volume ${uiState.volumePercent} por cento"))
                     },
+                    locked = locked,
+                    lockHold = lockHold,
+                    onLock = { triadState.applyEcho(router.lock()) },
                 )
 
                 // Wallpaper is confined to the mode content area only -- it must
@@ -850,7 +868,7 @@ fun IshellApp(
                 Modeline(
                     state = ModelineState(
                         user = config.nick.ifEmpty { null },
-                        chip = ModelineState.chip(mode, editing = triadState.isEditing, locked = false),
+                        chip = ModelineState.chip(mode, editing = triadState.isEditing, locked = locked),
                         playlist = worktree.checkedOut?.let { ModelineState.Playlist(it.name, worktree.dirty) },
                         transients = ModelineState.transients(mode, scanState, messages.unseen, uiState.currentTitle != null, uiState.isPlaying),
                         context = ModelineState.context(
@@ -862,8 +880,9 @@ fun IshellApp(
                     onOpenUser = { triadState.applyEcho(router.about()) },
                     onOpenMessages = { triadState.applyEcho(router.messages()) },
                 )
-                EchoLine(triadState = triadState, router = router)
+                EchoLine(triadState = triadState, router = router, locked = locked)
             }
+            if (locked) TouchLockOverlay(lockHold, onUnlock = { triadState.applyEcho(router.unlock()) })
         }
     }
 }

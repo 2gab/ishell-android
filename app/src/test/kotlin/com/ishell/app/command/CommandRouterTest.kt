@@ -2,6 +2,7 @@
 
 package com.ishell.app.command
 
+import com.ishell.app.lock.TouchLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -492,5 +493,31 @@ class CommandRouterTest {
         assertEquals(": help", router.dispatch(":help").commandText)
         assertTrue(helpShown)
         assertEquals("E474: Invalid argument: help me", router.dispatch(":help me").commandText)
+    }
+
+    @Test
+    fun `lock and unlock drive the touch lock`() {
+        val lock = TouchLock()
+        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onLock = { if (it) lock.lock() else lock.unlock() })
+        assertEquals(": lock", router.dispatch(":lock").commandText)
+        assertTrue(lock.locked.value)
+        assertEquals(": unlock", router.dispatch(":unlock").commandText)
+        assertFalse(lock.locked.value)
+    }
+
+    @Test
+    fun `help documents the lock's commands and says where unlock works`() {
+        val help = HelpText.lines.associate { it.command to it.description }
+        assertTrue(listOf(":lock", ":unlock", ":messages", ":set nick=2gab").all { it in help })
+        assertTrue(help.getValue(":unlock").contains("teclado físico"))
+    }
+
+    @Test
+    fun `the screen going off locks only when the option is on`() {
+        val lock = TouchLock()
+        lock.onScreenOff(enabled = false)
+        assertFalse(lock.locked.value)
+        lock.onScreenOff(enabled = true)
+        assertTrue(lock.locked.value)
     }
 }
