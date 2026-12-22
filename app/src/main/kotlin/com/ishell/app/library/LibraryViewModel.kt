@@ -85,6 +85,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         onRelinked = { _libraryChanges.update { it + 1 } },
     )
 
+    /** `:relink`. */
+    val relink = RelinkController(
+        library = ::library,
+        places = { ids -> library().placesOf(ids) },
+        onRelinked = { _libraryChanges.update { it + 1 } },
+    )
+
     private val autoScan = AutoScan(viewModelScope) { scanChanges() }
 
     private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -194,6 +201,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private fun pathOf(root: IshellCore.SourceRow): String =
         rootPath(runCatching { DocumentsContract.getTreeDocumentId(root.root.toUri()) }.getOrDefault(root.root))
 
+    fun openRelink() {
+        viewModelScope.launch { relink.open() }
+    }
+
+    fun chooseMissing(identityId: String) {
+        viewModelScope.launch { relink.choose(identityId) }
+    }
+
+    fun relinkTo(recordingId: String) {
+        viewModelScope.launch { relink.relink(recordingId) }
+    }
+
     /** `:library rm <n>`: out of the index, and its permission given back. The files stay, and so do the playlists (§6.3). */
     fun removeRoot(number: Int): RemoveRootResult {
         if (number == FIRST_ADDED_ROOT - 1) return RemoveRootResult.Default
@@ -263,12 +282,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val summary = withContext(Dispatchers.IO) { block() }
                 completed = true
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Done(summary))
-                if (asked || summary != IshellCore.ScanSummary(0, 0, 0)) _scanEcho.emit(
-                    Echo(
-                        commandText = ": scan +${summary.added} ~${summary.updated} -${summary.removed}",
-                        announcement = "scan concluído: ${summary.added} novas, ${summary.updated} atualizadas, ${summary.removed} removidas",
-                    ),
-                )
+                if (asked || summary != IshellCore.ScanSummary(0, 0, 0)) _scanEcho.emit(scanDoneEcho(summary))
                 loadArtists()
                 loadSources()
                 refreshCurrentLevel()

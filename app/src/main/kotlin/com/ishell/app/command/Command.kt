@@ -111,6 +111,9 @@ sealed interface Command {
     /** `:messages` — lists the files that couldn't be read (docs/design.md §3.1). */
     data object Messages : Command
 
+    /** `:relink` — the missing tracks, each with the files it may be (docs/design.md §6.4). */
+    data object Relink : Command
+
     /** `:wallpaper pick` — chooses the picture behind `wallpaper = image` (docs/design.md §2). */
     data object PickWallpaper : Command
 
@@ -228,6 +231,7 @@ object CommandParser {
             "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
             "export" -> if (rest.isEmpty()) Command.Export else Command.BadArgument(INVALID_ARGUMENT, "export $rest")
             "import" -> if (rest.isEmpty()) Command.Import(force) else Command.BadArgument(INVALID_ARGUMENT, "import $rest")
+            "relink" -> if (rest.isEmpty()) Command.Relink else Command.BadArgument(INVALID_ARGUMENT, "relink $rest")
             "wallpaper" -> when (rest) {
                 "pick" -> Command.PickWallpaper
                 "" -> Command.BadArgument(ARGUMENT_REQUIRED, "wallpaper")

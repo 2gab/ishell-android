@@ -98,6 +98,7 @@ import com.ishell.app.ui.components.MODE_NAV_ECHO
 import com.ishell.app.ui.components.ModeNavBar
 import com.ishell.app.ui.components.Modeline
 import com.ishell.app.ui.components.ModelineState
+import com.ishell.app.ui.components.RelinkPicker
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerContext
@@ -321,6 +322,9 @@ fun IshellApp(
         LaunchedEffect(libraryViewModel) {
             libraryViewModel.scanEcho.collect { echo -> triadState.postEcho(echo) }
         }
+        LaunchedEffect(libraryViewModel) {
+            libraryViewModel.relink.echoes.collect { echo -> triadState.postEcho(echo) }
+        }
         val libraryChanges by libraryViewModel.libraryChanges.collectAsState()
         LaunchedEffect(libraryChanges) {
             if (libraryChanges == 0) return@LaunchedEffect
@@ -413,6 +417,7 @@ fun IshellApp(
         var messagesOpen by rememberSaveable { mutableStateOf(false) }
         var helpOpen by rememberSaveable { mutableStateOf(false) }
         var rootsOpen by rememberSaveable { mutableStateOf(false) }
+        val relinkState by libraryViewModel.relink.state.collectAsState()
         val messages by app.messageLog.messages.collectAsState()
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
@@ -524,6 +529,7 @@ fun IshellApp(
                 onExport = { pickFile("export") { saveExport.launch("ishell-${LocalDate.now()}.zip") } },
                 // Not every file manager knows a zip by its type; what isn't an export is refused when read.
                 onImport = { pickFile("import!") { openImport.launch(arrayOf("*/*")) } },
+                onRelink = libraryViewModel::openRelink,
                 onPickWallpaper = { pickWallpaper(ConfigOptions.wallpaper.key) },
                 onVizFullScreen = { vizFullscreen = true },
                 onHelp = { helpOpen = true },
@@ -1019,6 +1025,14 @@ fun IshellApp(
                             rows = libraryViewModel.rootRows(),
                             command = ":library add · :library rm",
                             onDismiss = { rootsOpen = false },
+                        )
+                    }
+                    relinkState?.let { state ->
+                        RelinkPicker(
+                            state = state,
+                            onChoose = libraryViewModel::chooseMissing,
+                            onRelink = libraryViewModel::relinkTo,
+                            onBack = libraryViewModel.relink::back,
                         )
                     }
                     if (helpOpen) {

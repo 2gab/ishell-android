@@ -515,6 +515,15 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `relink opens its list, and takes no argument`() {
+        var opened = 0
+        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onRelink = { opened++ })
+        assertEquals(": relink", router.dispatch(":relink").commandText)
+        assertEquals("E474: Invalid argument: relink all", router.dispatch(":relink all").commandText)
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `wallpaper pick opens the picker, anything else doesn't`() {
         var picked = 0
         val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onPickWallpaper = { picked++ })

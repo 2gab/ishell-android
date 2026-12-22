@@ -24,6 +24,7 @@ object HelpText {
         HelpLine(":scan", "procura músicas agora; ao abrir o app e quando chega música nova, é automático"),
         HelpLine(":library add", "adiciona uma pasta à biblioteca, do aparelho ou do cartão"),
         HelpLine(":library ls, :library rm 2", "lista as raízes da biblioteca, tira uma"),
+        HelpLine(":relink", "faixas sumidas das playlists e do histórico: escolha o arquivo de cada uma"),
         HelpLine(":export", "salva playlists, histórico e config num arquivo, sem senha"),
         HelpLine(":import!", "troca playlists, histórico e config pelos do arquivo; o app reabre"),
         HelpLine(":messages", "arquivos que não puderam ser lidos"),

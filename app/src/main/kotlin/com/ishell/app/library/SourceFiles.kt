@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.ishell.coreffi.IshellCore
+import java.net.URLDecoder
 import java.security.MessageDigest
 
 /** A file as a listing shows it, without opening it. [mtime] in seconds; [path] only where the uri doesn't say it. */
@@ -33,6 +34,21 @@ class ScanSignatures(private val prefs: SharedPreferences) {
     private companion object {
         const val PREFIX = "signature_"
     }
+}
+
+/** Where the file of each of [recordingIds] is, as the user would say it. */
+internal suspend fun IshellCore.Library.placesOf(recordingIds: Set<String>): Map<String, String> =
+    if (recordingIds.isEmpty()) {
+        emptyMap()
+    } else {
+        sources().flatMap { files(it.id) }.filter { it.recordingId in recordingIds }.associate { it.recordingId to (it.path ?: displayPlace(it.uri)) }
+    }
+
+/** A place as the core keeps it, a path or a uri: a document's uri becomes its path, any other stays as it is. */
+fun displayPlace(place: String): String {
+    if (!place.startsWith("content://")) return place
+    val document = place.substringAfterLast("/document/", missingDelimiterValue = "").ifEmpty { return place }
+    return rootPath(URLDecoder.decode(document.replace("+", "%2B"), "UTF-8"))
 }
 
 /** The files of [sourceId] already in the index with their tags. One that couldn't be read isn't in here: each scan tries it again. */
