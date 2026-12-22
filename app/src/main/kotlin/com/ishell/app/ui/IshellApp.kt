@@ -321,6 +321,14 @@ fun IshellApp(
         LaunchedEffect(libraryViewModel) {
             libraryViewModel.scanEcho.collect { echo -> triadState.postEcho(echo) }
         }
+        val libraryChanges by libraryViewModel.libraryChanges.collectAsState()
+        LaunchedEffect(libraryChanges) {
+            if (libraryChanges == 0) return@LaunchedEffect
+            playerViewModel.libraryChanged()
+            playlistViewModel.refreshAfterMutation()
+            statsViewModel.playlistsChanged()
+            app.playHistory.relinked()
+        }
         LaunchedEffect(playerViewModel) {
             playerViewModel.playbackEcho.collect { echo ->
                 triadState.postEcho(echo)

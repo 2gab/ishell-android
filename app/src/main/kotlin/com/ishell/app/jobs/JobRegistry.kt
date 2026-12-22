@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** The app's real background jobs (docs/design.md §6.7); [label] is the `job` column. */
 enum class JobKind(val label: String) {
     LibraryScan("library scan"),
+    AudioHash("audio hash"),
     LyricsLoad("lyrics load"),
     PlaylistAutosave("playlist autosave"),
     HistoryCheckpoint("history checkpoint"),

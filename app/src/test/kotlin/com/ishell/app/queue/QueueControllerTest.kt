@@ -237,6 +237,63 @@ class QueueControllerTest {
         assertEquals(42_000L, player.position)
     }
 
+    // --- the library changing under the queue --------------------------------
+
+    @Test
+    fun `a missing track that came back enters the queue in its place, and playback isn't touched`() = runBlocking {
+        val store = FakeStore()
+        fun items(back: Boolean) = listOf(fakeItem("a", 0), fakeItem("b", 1).copy(available = back), fakeItem("c", 2))
+        store.worktreeValue = store.worktreeValue.copy(items = items(back = false))
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player)
+        controller.restore()
+        player.current = "item-c-2"
+        player.position = 42_000L
+
+        store.worktreeValue = store.worktreeValue.copy(items = items(back = true))
+        controller.libraryChanged()
+
+        assertEquals(listOf("item-a-0", "item-b-1", "item-c-2"), player.mediaIds())
+        assertEquals("only by restore", 1, player.setMediaItemsCalls)
+        assertEquals("item-c-2" to 42_000L, player.current to player.position)
+        assertTrue(controller.worktreeState.value.items.all { it.available })
+    }
+
+    @Test
+    fun `an item whose track is in another file plays from there, except the one playing now`() = runBlocking {
+        val store = FakeStore()
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(fakeItem("a", 0), fakeItem("b", 1), fakeItem("c", 2)))
+        var folder = "old"
+        val player = FakePlayer()
+        val controller = QueueController(store, { id -> fakeTrack(id).copy(uri = "content://$folder/$id") }, player)
+        controller.restore()
+        player.current = "item-b-1"
+
+        folder = "new"
+        controller.libraryChanged()
+
+        assertEquals(listOf("content://new/a", "content://old/b", "content://new/c"), player.items.map { it.uri })
+        assertEquals(1, player.setMediaItemsCalls)
+    }
+
+    @Test
+    fun `a file that left the library leaves the player, but not while it's the one playing`() = runBlocking {
+        val store = FakeStore()
+        val all = listOf(fakeItem("a", 0), fakeItem("b", 1))
+        store.worktreeValue = store.worktreeValue.copy(items = all)
+        val player = FakePlayer()
+        val controller = QueueController(store, ::fakeTrack, player)
+        controller.restore()
+
+        store.worktreeValue = store.worktreeValue.copy(items = listOf(all[0].copy(available = false), all[1]))
+        controller.libraryChanged()
+        assertEquals("a is playing", listOf("item-a-0", "item-b-1"), player.mediaIds())
+
+        player.current = "item-b-1"
+        controller.libraryChanged()
+        assertEquals(listOf("item-b-1"), player.mediaIds())
+    }
+
     // --- the loose queue and E37 (docs/design.md §6.3) ---------------------
 
     private class FakeEdits(var edited: Boolean = false) : DetachedEdits {

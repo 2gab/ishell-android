@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -69,6 +70,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     /** The running scan was asked for, so it tells its progress in the echo too, not only in the modeline. */
     private var scanWasAsked = false
+
+    private val _libraryChanges = MutableStateFlow(0)
+
+    /** Bumped when tracks came, went or were put back in playlists, for what shows or plays them to read them again. */
+    val libraryChanges: StateFlow<Int> = _libraryChanges.asStateFlow()
+
+    /** Runs only while no scan does: each scan stops it, and starts it again when it ends. */
+    private val details = FileDetailsJob(
+        library = ::library,
+        read = { file -> readFileDetails(application.contentResolver, file) },
+        jobs = jobs,
+        scope = viewModelScope,
+        onRelinked = { _libraryChanges.update { it + 1 } },
+    )
 
     private val autoScan = AutoScan(viewModelScope) { scanChanges() }
 
@@ -150,7 +165,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         // `:scan`, typed meanwhile, already takes care of them.
-        if (pending.isEmpty() || scanJob?.isActive == true) return
+        if (scanJob?.isActive == true) return
+        if (pending.isEmpty()) {
+            details.start()
+            return
+        }
         launchScan(asked = false) { scanEach(pending) }
         scanJob?.join()
     }
@@ -160,7 +179,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun scanEach(pending: List<PendingScan>) = pending.fold(IshellCore.ScanSummary(0, 0, 0)) { total, source ->
         scanRow?.progress(0, 0) // Each source counts from zero; the previous one's 100% isn't this one's.
         val summary = source.scan(::reportProgress)
-        IshellCore.ScanSummary(total.added + summary.added, total.updated + summary.updated, total.removed + summary.removed)
+        IshellCore.ScanSummary(
+            added = total.added + summary.added,
+            updated = total.updated + summary.updated,
+            removed = total.removed + summary.removed,
+            relinked = total.relinked + summary.relinked,
+            doubtful = summary.doubtful, // Of the whole library, so the last one counts.
+        )
     }
 
     /** `:library ls`. */
@@ -225,6 +250,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val previous = scanJob
         scanJob = viewModelScope.launch {
             previous?.cancelAndJoin()
+            details.stop()
             _uiState.value = _uiState.value.copy(scanState = ScanState.Scanning(scanned = 0, total = 0))
             val self = coroutineContext[Job]
             val row = jobs.start(JobKind.LibraryScan, onKill = { self?.cancel() })
@@ -246,6 +272,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 loadArtists()
                 loadSources()
                 refreshCurrentLevel()
+                if (summary.run { added + updated + removed + relinked } > 0) _libraryChanges.update { it + 1 }
             } catch (e: CancellationException) {
                 // Killed, not replaced by a newer scan (which sets its own state): nothing is scanning now.
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Idle)
@@ -259,6 +286,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.value = _uiState.value.copy(scanState = ScanState.Failed(e.message ?: "scan failed"))
             } finally {
                 row.finish(stopped = !completed)
+                details.start()
             }
         }
     }
