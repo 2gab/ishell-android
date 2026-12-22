@@ -4,20 +4,20 @@ App Android nativo do [ishell](https://github.com/2gab/ishell), player de músic
 
 The name "ishell" and the logo are not covered by the GPL: see [TRADEMARKS.md](TRADEMARKS.md).
 
-## Instalar o 1.0.0-rc2
+## Instalar o 1.0.0-rc3
 
 Precisa de Android 8.0 ou mais novo, num celular de 64 bits (`arm64-v8a`).
 
-1. Baixe o `ishell-1.0.0-rc2.apk` em
+1. Baixe o `ishell-1.0.0-rc3.apk` em
    [Releases](https://github.com/2gab/ishell-android/releases).
 2. Abra o arquivo no celular e permita a instalação por essa origem, se o Android pedir.
 
-Pelo computador, com a depuração USB ligada: `adb install ishell-1.0.0-rc2.apk`.
+Pelo computador, com a depuração USB ligada: `adb install ishell-1.0.0-rc3.apk`.
 
 Para conferir que o APK é o oficial, rode, com o `apksigner` do build-tools do Android:
 
 ```sh
-apksigner verify --print-certs ishell-1.0.0-rc2.apk
+apksigner verify --print-certs ishell-1.0.0-rc3.apk
 ```
 
 O SHA-256 do certificado tem que ser (o `apksigner` mostra em minúsculas e sem os `:`):

@@ -1,0 +1,7 @@
+Third release candidate of 1.0. Updates rc2 and keeps its data.
+
+* A renamed, moved or retagged file goes back to its place in playlists and history
+* :relink lists missing tracks and lets you choose the file of each
+* Audio hash and all genres, read in the background
+* The wallpaper picture can be chosen again, and the player has its own (:wallpaper pick player)
+* Exports from rc2 can still be imported
