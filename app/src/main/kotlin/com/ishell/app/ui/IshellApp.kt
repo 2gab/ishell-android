@@ -954,7 +954,7 @@ fun IshellApp(
                             title = if (choiceOption.key == ConfigOptions.viz.key) "viz · visualizador" else choiceOption.key,
                             subtitle = when {
                                 choiceOption.key == ConfigOptions.theme.key -> "prévia ao selecionar · ● = atual"
-                                choiceOption.token(config) == IshellConfig.Wallpaper.Image.token -> "● = atual · image de novo troca a imagem"
+                                choiceOption.token(config) == IshellConfig.Wallpaper.Image.token -> "● atual · image de novo = trocar"
                                 else -> null
                             },
                             onPreview = if (choiceOption.key == ConfigOptions.theme.key) {

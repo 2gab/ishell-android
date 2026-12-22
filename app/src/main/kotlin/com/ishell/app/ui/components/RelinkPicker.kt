@@ -3,6 +3,7 @@
 package com.ishell.app.ui.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -13,9 +14,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ishell.app.library.RelinkState
+import com.ishell.app.library.candidateCount
+import com.ishell.app.library.candidateDetail
 import com.ishell.app.library.displayPlace
 import com.ishell.app.library.label
 import com.ishell.app.library.missingUse
@@ -39,7 +43,7 @@ fun RelinkPicker(state: RelinkState, onChoose: (identityId: String) -> Unit, onR
                 empty = "nenhuma faixa sumida",
                 entries = state.missing.map { track ->
                     val lines = listOf(trackDetail(track.artist, track.album, track.durationMs), missingUse(track))
-                    entry(track.title, lines, trailing = if (track.candidates == 0) "sem candidato" else "${track.candidates}") { onChoose(track.identityId) }
+                    entry(track.title, lines, trailing = candidateCount(track.candidates)) { onChoose(track.identityId) }
                 },
                 onBack = onBack,
             )
@@ -49,14 +53,19 @@ fun RelinkPicker(state: RelinkState, onChoose: (identityId: String) -> Unit, onR
                 confirm = "religar",
                 cancel = "voltar",
                 empty = "nenhum candidato na biblioteca",
-                note = listOfNotNull(
-                    trackDetail(chosen.artist, chosen.album, chosen.durationMs).ifEmpty { null },
-                    chosen.place?.let(::displayPlace)?.let { "estava em $it" },
-                ).joinToString("\n"),
+                note = {
+                    val style = barText(IshellTheme.tokens.dim, IshellTheme.density.textSp(-1))
+                    val detail = trackDetail(chosen.artist, chosen.album, chosen.durationMs)
+                    if (detail.isNotEmpty()) BasicText(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style)
+                    chosen.place?.let(::displayPlace)?.let { place ->
+                        Row {
+                            BasicText("estava em ", style = style)
+                            PlaceText(place, style)
+                        }
+                    }
+                },
                 entries = state.options.map { option ->
-                    val track = option.track
-                    val lines = listOf(trackDetail(track.artist, track.album, track.durationMs), option.place.orEmpty())
-                    entry(track.title, lines, trailing = option.reason.label) { onRelink(track.id) }
+                    entry(option.place, listOf(candidateDetail(chosen, option.track)), trailing = option.reason.label, isPlace = true) { onRelink(option.track.id) }
                 },
                 onBack = onBack,
             )
@@ -64,18 +73,25 @@ fun RelinkPicker(state: RelinkState, onChoose: (identityId: String) -> Unit, onR
     }
 }
 
-/** A title over its details, as in [ListPicker], that can be chosen. */
-private fun entry(title: String, details: List<String>, trailing: String, onActivate: () -> Unit) =
-    RofiPickerEntry(filterText = "$title ${details.joinToString(" ")}", onActivate = onActivate) { selected ->
+/** One line whatever its length: a long path loses its beginning, since the file's name is what matters. */
+@Composable
+private fun PlaceText(place: String, style: TextStyle) = BasicText(place, maxLines = 1, overflow = TextOverflow.StartEllipsis, style = style)
+
+/** A title (or, if [isPlace], a path) over its details, one line each, with [trailing] at the end of the last one: the title has the whole width. */
+private fun entry(title: String, details: List<String>, trailing: String, isPlace: Boolean = false, onActivate: () -> Unit) =
+    RofiPickerEntry(filterText = "$title ${details.joinToString(" ")} $trailing", onActivate = onActivate) { selected ->
         val tokens = IshellTheme.tokens
         val density = IshellTheme.density
         Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
-            BasicText(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = barText(if (selected) tokens.selectionText else tokens.fg, density.textSp()))
-            for (detail in details) if (detail.isNotEmpty()) {
-                BasicText(detail, maxLines = 2, overflow = TextOverflow.Ellipsis, style = barText(if (selected) tokens.selectionText else tokens.dim, density.textSp(-1)))
+            val titleStyle = barText(if (selected) tokens.selectionText else tokens.fg, density.textSp())
+            val detailStyle = barText(if (selected) tokens.selectionText else tokens.dim, density.textSp(-1))
+            if (isPlace) PlaceText(title, titleStyle) else BasicText(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = titleStyle)
+            for (detail in details.dropLast(1)) if (detail.isNotEmpty()) BasicText(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = detailStyle)
+            Row {
+                BasicText(details.last(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = detailStyle)
+                BasicText(trailing, modifier = Modifier.padding(start = 8.dp), maxLines = 1, style = detailStyle)
             }
         }
-        BasicText(trailing, modifier = Modifier.padding(start = 8.dp), style = barText(if (selected) tokens.selectionText else tokens.dim, density.textSp(-1)))
     }
 
 @Composable
@@ -86,7 +102,7 @@ private fun FilteredPicker(
     empty: String,
     entries: List<RofiPickerEntry>,
     onBack: () -> Unit,
-    note: String = "",
+    note: (@Composable () -> Unit)? = null,
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
@@ -101,7 +117,7 @@ private fun FilteredPicker(
             RofiPickerChip("esc", cancel, onClick = onBack),
         ),
     ) {
-        if (note.isNotEmpty()) BasicText(note, modifier = Modifier.padding(bottom = 4.dp), style = barText(tokens.dim, density.textSp(-1)))
+        note?.let { Column(Modifier.padding(bottom = 4.dp)) { it() } }
         if (entries.isEmpty()) {
             BasicText(empty, style = barText(tokens.dim, density.textSp()))
         } else {

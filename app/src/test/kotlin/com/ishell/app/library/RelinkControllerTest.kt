@@ -106,6 +106,29 @@ class RelinkControllerTest {
         assertEquals(": scan +1 ~0 -1 · 2 em dúvida, :relink", scanDoneEcho(IshellCore.ScanSummary(1, 0, 1, relinked = 1, doubtful = 2)).commandText)
     }
 
+    @Test
+    fun `a candidate says its format and only what differs from the missing track`() {
+        val farol = missing("farol").copy(title = "Farol Aceso", artist = "Vela Norte", album = "Costa Clara", durationMs = 149_100)
+        val same = track("a").copy(title = "Farol Aceso", artist = "Vela Norte", album = "Costa Clara", durationMs = 149_800, codec = "mp3", bitrate = 95_990)
+        assertEquals("mp3 96k", candidateDetail(farol, same))
+        assertEquals("flac · 3:01 · Costa Escura", candidateDetail(farol, same.copy(codec = "flac", bitrate = null, durationMs = 181_000, album = "Costa Escura")))
+        assertEquals("mp3 96k · Farol Aceso (ao vivo) · Trio Cobalto", candidateDetail(farol, same.copy(title = "Farol Aceso (ao vivo)", artist = "Trio Cobalto")))
+        assertEquals("a tag the file lacks is nothing to show", "", candidateDetail(farol, same.copy(artist = null, album = " ", durationMs = null, codec = null, bitrate = null)))
+    }
+
+    @Test
+    fun `the number of candidates is in words`() =
+        assertEquals(listOf("sem candidatos", "1 candidato", "2 candidatos"), listOf(0, 1, 2).map(::candidateCount))
+
+    @Test
+    fun `a candidate always has a place, its uri when there is no path`() = runTest {
+        val library = FakeLibrary(mutableListOf(missing("cais")), mapOf("cais" to listOf("cais-1")))
+        val controller = RelinkController({ library }, places = { emptyMap() }, onRelinked = {})
+        controller.open()
+        controller.choose("cais")
+        assertEquals("content://cais-1", controller.state.value!!.options.single().place)
+    }
+
     private companion object {
         fun missing(id: String) = IshellCore.MissingTrack(
             identityId = id, title = id, artist = null, album = null, durationMs = null, place = null,

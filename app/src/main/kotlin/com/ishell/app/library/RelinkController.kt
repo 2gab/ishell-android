@@ -3,6 +3,7 @@
 package com.ishell.app.library
 
 import com.ishell.app.command.Echo
+import com.ishell.app.formatCodecSummary
 import com.ishell.app.ui.formatMs
 import com.ishell.coreffi.IshellCore
 import kotlinx.coroutines.CancellationException
@@ -13,9 +14,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.roundToInt
 
-/** A file that may be the missing track. [place] is where it is, to tell copies with the same tags apart. */
-data class RelinkOption(val track: IshellCore.TrackRow, val reason: IshellCore.RelinkReason, val place: String?)
+/** A file that may be the missing track. [place] is where it is, always known: it's what tells copies with the same tags apart. */
+data class RelinkOption(val track: IshellCore.TrackRow, val reason: IshellCore.RelinkReason, val place: String)
 
 /** What `:relink` shows: the [missing] tracks or, once one is [chosen], its [options]. */
 data class RelinkState(
@@ -62,7 +64,7 @@ class RelinkController(
         val chosen = current.missing.firstOrNull { it.identityId == identityId } ?: return@guarded
         val candidates = library().relinkCandidates(identityId)
         val places = places(candidates.mapTo(HashSet()) { it.track.id })
-        _state.value = current.copy(chosen = chosen, options = candidates.map { RelinkOption(it.track, it.reason, places[it.track.id]) })
+        _state.value = current.copy(chosen = chosen, options = candidates.map { RelinkOption(it.track, it.reason, places[it.track.id] ?: it.track.uri) })
     }
 
     /** From the candidates back to the missing tracks; from these, closes. */
@@ -106,6 +108,24 @@ fun missingUse(track: IshellCore.MissingTrack): String = listOfNotNull(
     count(track.playlists, "playlist"),
     count(track.plays, "play"),
 ).joinToString(" · ")
+
+/** `2 candidatos`, `1 candidato`, `sem candidatos`. */
+fun candidateCount(n: Int): String = count(n, "candidato") ?: "sem candidatos"
+
+/**
+ * What tells a candidate's file apart from the [missing] track, whose own details are on the screen already:
+ * its format and rate, then only the duration, title, artist and album that aren't the same.
+ */
+fun candidateDetail(missing: IshellCore.MissingTrack, track: IshellCore.TrackRow): String {
+    fun differing(value: String?, before: String?) = value?.trim()?.takeIf { it.isNotEmpty() && it != before?.trim() }
+    return listOfNotNull(
+        formatCodecSummary(track.codec, track.bitrate?.let { (it / 1000.0).roundToInt() }, sampleRateHz = null).takeIf { it != "—" },
+        differing(track.durationMs?.let(::formatMs), missing.durationMs?.let(::formatMs)),
+        differing(track.title, missing.title),
+        differing(track.artist, missing.artist),
+        differing(track.album, missing.album),
+    ).joinToString(" · ")
+}
 
 private fun count(n: Int, noun: String): String? = if (n > 0) "$n $noun${if (n == 1) "" else "s"}" else null
 

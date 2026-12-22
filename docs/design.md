@@ -640,9 +640,12 @@ same tags or in the same place), the core links it by itself, and the scan's ech
 
 `:relink` opens a `RofiPicker` with the missing tracks, those of the queue and the playlists
 first: title, artist, album and duration, what needs it (`na fila · 2 playlists · 14 plays`)
-and how many candidates it has. Tapping one shows where it was, if that is known, and its candidates, the most
-likely first, each with its place and why it is there (`mesmo áudio`, `mesmas tags`,
-`mesmo título`…), or `nenhum candidato na biblioteca`. Tapping a candidate links it, in every
+and how many candidates it has (`2 candidatos`, `sem candidatos`). Tapping one shows its details,
+where it was, if that is known, and its candidates, the most likely first, or `nenhum candidato na
+biblioteca`. Each candidate is two lines: its path; then its format and rate, only what differs
+from the missing track (duration, title, artist, album), and why it is there (`mesmo áudio`,
+`mesmas tags`, `mesmo título`…). No line wraps, and a long path loses its beginning (`…`), not
+the file's name. Tapping a candidate links it, in every
 commit and in the history, and goes back to the list. `esc` goes back one step.
 
 **Roots.** Root 1 is always there: the device's music as MediaStore lists it,
