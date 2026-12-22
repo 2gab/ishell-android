@@ -20,10 +20,12 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.metadata.id3.Id3Util
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import java.io.BufferedInputStream
+import java.io.EOFException
 import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.IOException
-import java.nio.ByteBuffer
+import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 
 /**
@@ -35,6 +37,8 @@ import java.nio.channels.FileChannel
 object GenreReader {
     /** The tags come before the audio, or are one seek away; past this much reading there are none. */
     private const val MAX_READ_BYTES = 32L * 1024 * 1024
+
+    private const val BUFFER_BYTES = 64 * 1024
 
     private val V1_REFERENCE = Regex("""^\((\d+)\)""")
 
@@ -53,17 +57,19 @@ object GenreReader {
 
     private fun audioFormats(channel: FileChannel): List<Format>? {
         val extractors = DefaultExtractorsFactory().setDisableArtworkMetadata(true).createExtractors(Uri.EMPTY, emptyMap())
+        // One input for all: it keeps what the ones before peeked at.
+        var input = channel.inputAt(0)
         val extractor = extractors.firstOrNull { candidate ->
-            val input = channel.inputAt(0)
             try {
                 candidate.sniff(input)
-            } catch (_: IOException) {
+            } catch (_: EOFException) {
                 false // Shorter than what this format needs.
+            } finally {
+                input.resetPeekPosition()
             }
         } ?: return null
         val output = Formats()
         val seek = PositionHolder()
-        var input = channel.inputAt(0)
         var readBytes = 0L
         extractor.init(output)
         try {
@@ -84,8 +90,10 @@ object GenreReader {
 
     private fun FileChannel.inputAt(position: Long): DefaultExtractorInput {
         position(position)
+        // The extractors read a few bytes at a time, and each read of shared storage is slow.
+        val stream = BufferedInputStream(Channels.newInputStream(this), BUFFER_BYTES)
         val reader = DataReader { buffer, offset, length ->
-            if (length == 0) 0 else read(ByteBuffer.wrap(buffer, offset, length)).let { if (it < 0) C.RESULT_END_OF_INPUT else it }
+            if (length == 0) 0 else stream.read(buffer, offset, length).let { if (it < 0) C.RESULT_END_OF_INPUT else it }
         }
         return DefaultExtractorInput(reader, position, size())
     }

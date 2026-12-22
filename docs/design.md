@@ -640,7 +640,7 @@ same tags or in the same place), the core links it by itself, and the scan's ech
 
 `:relink` opens a `RofiPicker` with the missing tracks, those of the queue and the playlists
 first: title, artist, album and duration, what needs it (`na fila · 2 playlists · 14 plays`)
-and how many candidates it has. Tapping one shows where it was and its candidates, the most
+and how many candidates it has. Tapping one shows where it was, if that is known, and its candidates, the most
 likely first, each with its place and why it is there (`mesmo áudio`, `mesmas tags`,
 `mesmo título`…), or `nenhum candidato na biblioteca`. Tapping a candidate links it, in every
 commit and in the history, and goes back to the list. `esc` goes back one step.

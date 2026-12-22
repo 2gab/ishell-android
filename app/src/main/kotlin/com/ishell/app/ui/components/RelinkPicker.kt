@@ -23,6 +23,9 @@ import com.ishell.app.library.trackDetail
 import com.ishell.app.ui.theme.IshellDensity
 import com.ishell.app.ui.theme.IshellTheme
 
+/** More rows than this and the list has a filter. */
+private const val FILTER_FROM = 6
+
 /** `:relink` (docs/design.md §6.4): the missing tracks and, after a tap on one, the files it may be. */
 @Composable
 fun RelinkPicker(state: RelinkState, onChoose: (identityId: String) -> Unit, onRelink: (recordingId: String) -> Unit, onBack: () -> Unit) {
@@ -46,13 +49,10 @@ fun RelinkPicker(state: RelinkState, onChoose: (identityId: String) -> Unit, onR
                 confirm = "religar",
                 cancel = "voltar",
                 empty = "nenhum candidato na biblioteca",
-                context = RofiPickerContext(
-                    title = chosen.title,
-                    detail = trackDetail(chosen.artist, chosen.album, chosen.durationMs).ifEmpty { null },
-                    coverArt = null,
-                    coverSeed = chosen.identityId.hashCode(),
-                ),
-                note = chosen.place?.let { "estava em ${displayPlace(it)}" },
+                note = listOfNotNull(
+                    trackDetail(chosen.artist, chosen.album, chosen.durationMs).ifEmpty { null },
+                    chosen.place?.let(::displayPlace)?.let { "estava em $it" },
+                ).joinToString("\n"),
                 entries = state.options.map { option ->
                     val track = option.track
                     val lines = listOf(trackDetail(track.artist, track.album, track.durationMs), option.place.orEmpty())
@@ -86,8 +86,7 @@ private fun FilteredPicker(
     empty: String,
     entries: List<RofiPickerEntry>,
     onBack: () -> Unit,
-    context: RofiPickerContext? = null,
-    note: String? = null,
+    note: String = "",
 ) {
     val tokens = IshellTheme.tokens
     val density = IshellTheme.density
@@ -96,18 +95,18 @@ private fun FilteredPicker(
     RofiPicker(
         title = title,
         onDismiss = onBack,
-        context = context,
         equivalentCommand = ":relink",
         chips = listOfNotNull(
             visible.firstOrNull()?.let { RofiPickerChip("↵", confirm, primary = true, onClick = it.onActivate) },
             RofiPickerChip("esc", cancel, onClick = onBack),
         ),
     ) {
-        note?.let { BasicText(it, modifier = Modifier.padding(bottom = 4.dp), style = barText(tokens.dim, density.textSp(-1))) }
+        if (note.isNotEmpty()) BasicText(note, modifier = Modifier.padding(bottom = 4.dp), style = barText(tokens.dim, density.textSp(-1)))
         if (entries.isEmpty()) {
             BasicText(empty, style = barText(tokens.dim, density.textSp()))
         } else {
-            RofiPickerTextField(
+            // In landscape the filter would take the place of a row, and a few need none.
+            if (entries.size > FILTER_FROM) RofiPickerTextField(
                 value = query,
                 onValueChange = { query = it },
                 contentDescription = "filtro da lista",

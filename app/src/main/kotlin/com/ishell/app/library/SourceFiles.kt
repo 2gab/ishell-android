@@ -41,13 +41,13 @@ internal suspend fun IshellCore.Library.placesOf(recordingIds: Set<String>): Map
     if (recordingIds.isEmpty()) {
         emptyMap()
     } else {
-        sources().flatMap { files(it.id) }.filter { it.recordingId in recordingIds }.associate { it.recordingId to (it.path ?: displayPlace(it.uri)) }
+        sources().flatMap { files(it.id) }.filter { it.recordingId in recordingIds }.mapNotNull { file -> (file.path ?: displayPlace(file.uri))?.let { file.recordingId to it } }.toMap()
     }
 
-/** A place as the core keeps it, a path or a uri: a document's uri becomes its path, any other stays as it is. */
-fun displayPlace(place: String): String {
+/** A place as the core keeps it, a path or a uri: a document's uri becomes its path; `null` for any other uri, which says nothing. */
+fun displayPlace(place: String): String? {
     if (!place.startsWith("content://")) return place
-    val document = place.substringAfterLast("/document/", missingDelimiterValue = "").ifEmpty { return place }
+    val document = place.substringAfterLast("/document/", missingDelimiterValue = "").ifEmpty { return null }
     return rootPath(URLDecoder.decode(document.replace("+", "%2B"), "UTF-8"))
 }
 
