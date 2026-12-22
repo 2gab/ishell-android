@@ -9,13 +9,13 @@ import androidx.core.net.toUri
 import com.ishell.coreffi.IshellCore
 import java.security.MessageDigest
 
-/** A file as a listing shows it, without opening it. [mtime] in seconds. */
-data class ListedFile(val uri: String, val size: Long?, val mtime: Long?)
+/** A file as a listing shows it, without opening it. [mtime] in seconds; [path] only where the uri doesn't say it. */
+data class ListedFile(val uri: String, val size: Long?, val mtime: Long?, val path: String? = null)
 
 /** The same for the same files, whatever order they are listed in. */
 internal fun signatureOf(files: List<ListedFile>): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    files.sortedBy { it.uri }.forEach { digest.update("${it.uri}\t${it.size}\t${it.mtime}\n".toByteArray()) }
+    files.sortedBy { it.uri }.forEach { digest.update("${it.uri}\t${it.size}\t${it.mtime}${it.path?.let { path -> "\t$path" }.orEmpty()}\n".toByteArray()) }
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
@@ -35,21 +35,9 @@ class ScanSignatures(private val prefs: SharedPreferences) {
     }
 }
 
-/**
- * The files of [sourceId] already in the index with their tags. The core has
- * no query for it, so this walks the artists; it only runs when a folder
- * changed. A file that couldn't be read isn't in here: each scan tries it again.
- */
-internal suspend fun IshellCore.Library.filesWithTags(sourceId: String): Set<ListedFile> = buildSet {
-    for (artist in artists()) {
-        for (album in albums(artist.name)) {
-            for (track in tracks(artist.name, album.title)) {
-                if (track.title == UNKNOWN_TITLE) continue
-                locations(track.id).forEach { if (it.sourceId == sourceId) add(ListedFile(it.uri, it.size, it.mtime)) }
-            }
-        }
-    }
-}
+/** The files of [sourceId] already in the index with their tags. One that couldn't be read isn't in here: each scan tries it again. */
+internal suspend fun IshellCore.Library.filesWithTags(sourceId: String): Set<ListedFile> =
+    files(sourceId).filter { it.title != UNKNOWN_TITLE }.mapTo(HashSet()) { ListedFile(it.uri, it.size, it.mtime) }
 
 /** The title of a file without one, or that couldn't be read. */
 internal const val UNKNOWN_TITLE = "unknown title"
