@@ -80,7 +80,7 @@ class BackupInstrumentedTest : ScreenTest() {
 
             // The database is open, with its log, as in the app.
             val file = ByteArrayOutputStream().also { backup(here).export(it, "[look]\nfont = 15\n") }.toByteArray()
-            assertEquals("the app's schema is the core's newest", Backup.SCHEMA, schemaIn(file))
+            assertEquals(IshellCore.schemaVersion(), schemaIn(file))
 
             // On another device, over what it has.
             IshellCore.openLibrary(File(there, Backup.DATABASE).path).use { it.sources() }
