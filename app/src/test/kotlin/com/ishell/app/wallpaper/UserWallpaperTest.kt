@@ -24,11 +24,12 @@ class UserWallpaperTest {
     private val reported = mutableListOf<String>()
 
     /** A "picture" here is any text starting with `img:`. */
-    private fun wallpaper() = UserWallpaper(
-        file = file,
+    private fun wallpaper(name: String = UserWallpaper.FILE_NAME, inheritFrom: File? = null) = UserWallpaper(
+        file = File(folder.root, name),
         decode = { it.readText().takeIf { text -> text.startsWith("img:") } },
         report = reported::add,
         io = Dispatchers.Unconfined,
+        inheritFrom = inheritFrom,
     )
 
     private fun stream(text: String) = { ByteArrayInputStream(text.toByteArray()) }
@@ -46,6 +47,23 @@ class UserWallpaperTest {
         next.load()
         assertEquals(UserImage.Ready("img:a"), next.image.value)
         assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun `the player starts from the picture both shared, and from then on each has its own`() = runBlocking {
+        val general = wallpaper()
+        general.replace(stream("img:a"))
+        val player = wallpaper(UserWallpaper.PLAYER_FILE_NAME, inheritFrom = file)
+        assertFalse("nothing was chosen for it", player.exists)
+        player.load()
+        assertEquals(UserImage.Ready("img:a"), player.image.value)
+
+        general.replace(stream("img:b"))
+        val next = wallpaper(UserWallpaper.PLAYER_FILE_NAME, inheritFrom = file).also { it.load() }
+        assertEquals(UserImage.Ready("img:a"), next.image.value)
+        next.replace(stream("img:c"))
+        assertEquals("img:b", file.readText())
+        assertEquals(setOf("wallpaper", "wallpaper-player"), folder.root.list()!!.toSet())
     }
 
     @Test

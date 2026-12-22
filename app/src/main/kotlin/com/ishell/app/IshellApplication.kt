@@ -89,12 +89,20 @@ class IshellApplication : Application(), PlayHistorySink.Provider, PlayContextPr
     }
 
     /** The picture of `wallpaper = image` (docs/design.md §2), kept at about the size of the screen. */
-    val userWallpaper: UserWallpaper<ImageBitmap> by lazy {
+    val userWallpaper: UserWallpaper<ImageBitmap> by lazy { userWallpaper(UserWallpaper.FILE_NAME) }
+
+    /** The same for `player_wallpaper = image`. */
+    val playerWallpaper: UserWallpaper<ImageBitmap> by lazy {
+        userWallpaper(UserWallpaper.PLAYER_FILE_NAME, inheritFrom = File(filesDir, UserWallpaper.FILE_NAME))
+    }
+
+    private fun userWallpaper(name: String, inheritFrom: File? = null): UserWallpaper<ImageBitmap> {
         val longestSidePx = resources.displayMetrics.run { maxOf(widthPixels, heightPixels) }
-        UserWallpaper(
-            file = File(filesDir, UserWallpaper.FILE_NAME),
+        return UserWallpaper(
+            file = File(filesDir, name),
             decode = { file -> decodeWallpaper(file, maxSidePx = longestSidePx) },
-            report = { name -> messageLog.report(UnreadableFile(name, UnreadableFile.Source.Wallpaper)) },
+            report = { unreadable -> messageLog.report(UnreadableFile(unreadable, UnreadableFile.Source.Wallpaper)) },
+            inheritFrom = inheritFrom,
         )
     }
 

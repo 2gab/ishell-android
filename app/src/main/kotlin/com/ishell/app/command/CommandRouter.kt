@@ -149,8 +149,8 @@ class CommandRouter(
     private val onImport: () -> Unit = {},
     /** `:relink`: lists the missing tracks. How many there are, or that there are none, arrives as its own echo. */
     private val onRelink: () -> Unit = {},
-    /** `:wallpaper pick`: opens the photo picker. */
-    private val onPickWallpaper: () -> Unit = {},
+    /** `:wallpaper pick [player]`: opens the photo picker. */
+    private val onPickWallpaper: (player: Boolean) -> Unit = {},
     /** `:viz full`, and the home's `⤢`: shows the visualizer in full screen, without leaving the mode. */
     private val onVizFullScreen: () -> Unit = {},
     /** `:help`: shows [HelpText]. */
@@ -421,7 +421,10 @@ class CommandRouter(
                 )
             }
         Command.Relink -> { onRelink(); Echo(": relink", "procurando faixas sumidas") }
-        Command.PickWallpaper -> { onPickWallpaper(); Echo(": wallpaper pick", "escolha uma imagem") }
+        is Command.PickWallpaper -> {
+            onPickWallpaper(command.player)
+            if (command.player) Echo(": wallpaper pick player", "escolha uma imagem para o player") else Echo(": wallpaper pick", "escolha uma imagem")
+        }
         Command.VizFullScreen -> { onVizFullScreen(); Echo(": viz full", "visualizador em tela cheia") }
         Command.Lock -> { onLock(true); Echo(": lock", "tela travada") }
         Command.Unlock -> { onLock(false); Echo(": unlock", "tela destravada") }

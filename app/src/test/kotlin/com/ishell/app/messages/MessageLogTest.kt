@@ -26,11 +26,12 @@ class MessageLogTest {
     @Test
     fun `choosing another picture forgets only the unreadable one`() {
         log.report(UnreadableFile("wallpaper", Source.Wallpaper))
+        log.report(UnreadableFile("wallpaper-player", Source.Wallpaper))
         log.report(UnreadableFile("b.mp3", Source.Playback))
         log.scanStarted()
-        assertEquals(2, state.files.size)
-        log.wallpaperReplaced()
-        assertEquals(listOf("b.mp3"), state.files.map { it.name })
+        assertEquals(3, state.files.size)
+        log.wallpaperReplaced("wallpaper")
+        assertEquals(listOf("wallpaper-player", "b.mp3"), state.files.map { it.name })
     }
 
     @Test

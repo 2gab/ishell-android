@@ -27,8 +27,8 @@ sealed interface UserImage<out T> {
 
 /**
  * The app's own copy of the picture chosen with `:wallpaper pick`
- * (docs/design.md §2). Copied, so it needs no permission and outlives the
- * original. [decode] returns `null` (or throws) for a file that isn't a
+ * (docs/design.md §2), one for each key that can be `image`. Copied, so it
+ * needs no permission and outlives the original. [decode] returns `null` (or throws) for a file that isn't a
  * picture; [report] gets the name of a copy that can't be read.
  */
 class UserWallpaper<T : Any>(
@@ -36,7 +36,12 @@ class UserWallpaper<T : Any>(
     private val decode: (File) -> T?,
     private val report: (name: String) -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Up to rc2 both keys shared one picture: a key that is `image` without its own starts from a copy of this one. */
+    private val inheritFrom: File? = null,
 ) {
+    /** What [report] calls it. */
+    val name: String get() = file.name
+
     private val mutex = Mutex()
     private val _image = MutableStateFlow<UserImage<T>>(UserImage.Pending)
     val image: StateFlow<UserImage<T>> = _image.asStateFlow()
@@ -48,9 +53,23 @@ class UserWallpaper<T : Any>(
     suspend fun load() = mutex.withLock {
         withContext(io) {
             if (_image.value is UserImage.Ready && file.isFile) return@withContext
+            if (!file.isFile) inherit()
             val decoded = decodeOrNull(file)
             _image.value = if (decoded != null) UserImage.Ready(decoded) else UserImage.Unreadable
             if (decoded == null) report(file.name)
+        }
+    }
+
+    private fun inherit() {
+        val source = inheritFrom?.takeIf { it.isFile } ?: return
+        val incoming = File(file.parentFile, "${file.name}.new")
+        try {
+            source.copyTo(incoming, overwrite = true)
+            incoming.renameTo(file)
+        } catch (_: IOException) {
+            // No space: reported as a picture that can't be read.
+        } finally {
+            incoming.delete()
         }
     }
 
@@ -87,5 +106,6 @@ class UserWallpaper<T : Any>(
 
     companion object {
         const val FILE_NAME = "wallpaper"
+        const val PLAYER_FILE_NAME = "wallpaper-player"
     }
 }
