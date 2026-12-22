@@ -25,6 +25,12 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 Gabriel da Silva"
 SPDX-License-Identifier = "LicenseRef-ishell-trademark"
 
+# Test fixture, saved by the app itself from invented tracks.
+[[annotations]]
+path = "app/src/androidTest/assets/export-schema-4.zip"
+SPDX-FileCopyrightText = "2026 Gabriel da Silva"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Store listing. The icon is the logo, and says so in the .license file next to it.
 [[annotations]]
 path = "fastlane/metadata/android/**"
