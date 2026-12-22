@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -110,11 +111,14 @@ class PlayHistoryRecorder(
                 logWarn("delete_all_history failed: $e")
                 null
             }
-            if (deleted != null) _changes.value++
+            if (deleted != null) _changes.update { it + 1 }
             result.complete(deleted)
         }
         return result.await()
     }
+
+    /** Plays changed track: the library put a missing one back. */
+    fun relinked() = _changes.update { it + 1 }
 
     /** Counted plays and the last one for [recordingId], or `null` if the history can't be read. */
     suspend fun recordingStats(recordingId: String): IshellCore.RecordingStats? = try {
@@ -144,7 +148,7 @@ class PlayHistoryRecorder(
     private suspend fun record(play: TrackedPlay) {
         try {
             history().recordPlay(play.toRecord())
-            _changes.value++
+            _changes.update { it + 1 }
         } catch (e: CancellationException) {
             throw e
         } catch (_: IshellCore.HistoryError.UnknownRecording) {

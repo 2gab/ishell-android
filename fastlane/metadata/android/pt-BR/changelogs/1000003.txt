@@ -1,0 +1,7 @@
+Terceiro release candidate da 1.0. Atualiza o rc2 e mantém os dados.
+
+* Arquivo renomeado, movido ou com tags novas volta ao lugar nas playlists e no histórico
+* :relink lista as faixas sumidas e deixa escolher o arquivo de cada uma
+* Hash do áudio e todos os gêneros, lidos em segundo plano
+* A imagem de fundo pode ser trocada, e o player tem a sua (:wallpaper pick player)
+* Exports do rc2 continuam importando

@@ -54,6 +54,8 @@ fun Task.rustSourceInputs() {
                 "Cargo.toml",
                 "Cargo.lock",
                 "rust-toolchain.toml",
+                "audiohash/Cargo.toml",
+                "audiohash/src/**",
                 "core/Cargo.toml",
                 "core/src/**",
                 "core/build.rs",

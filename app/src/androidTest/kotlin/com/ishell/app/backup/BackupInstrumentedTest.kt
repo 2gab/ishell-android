@@ -80,7 +80,7 @@ class BackupInstrumentedTest : ScreenTest() {
 
             // The database is open, with its log, as in the app.
             val file = ByteArrayOutputStream().also { backup(here).export(it, "[look]\nfont = 15\n") }.toByteArray()
-            assertEquals("the app's schema is the core's newest", Backup.SCHEMA, schemaIn(file))
+            assertEquals(IshellCore.schemaVersion(), schemaIn(file))
 
             // On another device, over what it has.
             IshellCore.openLibrary(File(there, Backup.DATABASE).path).use { it.sources() }
@@ -88,6 +88,36 @@ class BackupInstrumentedTest : ScreenTest() {
             assertTrue(backup(there).applyStaged())
             assertEquals("[look]\nfont = 15\n", File(there, "config.toml").readText())
             assertEquals(exported, contentsOf(IshellCore.openLibrary(File(there, Backup.DATABASE).path)))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** `export-schema-4.zip` was saved by 1.0.0-rc2, from invented tracks. */
+    @Test
+    fun anExportFromRc2IsMigratedOnImport() = runBlocking {
+        root.deleteRecursively()
+        val there = device("there")
+        try {
+            val export = instrumentation.context.assets.open("export-schema-4.zip").use { it.readBytes() }
+            assertEquals(4, schemaIn(export))
+            backup(there).stage(export.inputStream())
+            assertTrue(backup(there).applyStaged())
+            assertEquals(IshellCore.schemaVersion(), Backup.schemaOf(File(there, Backup.DATABASE)))
+            IshellCore.openLibrary(File(there, Backup.DATABASE).path).use { library ->
+                val store = library.openPlaylistStore()
+                assertEquals(listOf("estrada"), store.playlists().map { it.name })
+                assertEquals(listOf("mais o Cais", "+3 -0"), store.log(store.playlists().single().id).map { it.message })
+                val queue = store.worktree().items
+                assertEquals(listOf("Farol Aceso", "Maré Baixa", "Rua Sete", "Cais", "Sal Grosso"), queue.map { it.title })
+                assertEquals(8, library.artists().sumOf { it.trackCount })
+                val summary = library.openListeningHistory().summary(IshellCore.TimeRange(0, Long.MAX_VALUE))
+                assertEquals("of two plays, one counts", 1, summary.playCount)
+                // The migration gave each track an identity: gone from the library, it's known to be missing.
+                val source = library.sources().single()
+                library.finishScan(library.beginScan(IshellCore.SourceDescriptor(source.kind, source.root)))
+                assertEquals(queue.map { it.title }.toSet(), library.missingTracks().map { it.title }.toSet())
+            }
         } finally {
             root.deleteRecursively()
         }

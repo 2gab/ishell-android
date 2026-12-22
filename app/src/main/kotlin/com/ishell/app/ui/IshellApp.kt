@@ -98,6 +98,7 @@ import com.ishell.app.ui.components.MODE_NAV_ECHO
 import com.ishell.app.ui.components.ModeNavBar
 import com.ishell.app.ui.components.Modeline
 import com.ishell.app.ui.components.ModelineState
+import com.ishell.app.ui.components.RelinkPicker
 import com.ishell.app.ui.components.RofiPicker
 import com.ishell.app.ui.components.RofiPickerChip
 import com.ishell.app.ui.components.RofiPickerContext
@@ -266,9 +267,15 @@ fun IshellApp(
         }
 
         // `wallpaper = image` (docs/design.md §2).
-        val userImage by app.userWallpaper.image.collectAsState()
-        val wantsImage = IshellConfig.Wallpaper.Image in listOf(config.wallpaper, config.playerWallpaper)
-        LaunchedEffect(wantsImage) { if (wantsImage) app.userWallpaper.load() }
+        val generalImage by app.userWallpaper.image.collectAsState()
+        val playerImage by app.playerWallpaper.image.collectAsState()
+        val userImage = if (mode == ModeRegistry.PLAYER) playerImage else generalImage
+        // The player's first: up to rc2 it had the general one's picture, and may have to copy it.
+        val playerWantsImage = config.playerWallpaper == IshellConfig.Wallpaper.Image
+        LaunchedEffect(playerWantsImage) { if (playerWantsImage) app.playerWallpaper.load() }
+        val generalWantsImage = config.wallpaper == IshellConfig.Wallpaper.Image
+        LaunchedEffect(generalWantsImage) { if (generalWantsImage) app.userWallpaper.load() }
+        fun pictureOf(key: String) = if (key == ConfigOptions.playerWallpaper.key) app.playerWallpaper else app.userWallpaper
         // Which key gets the picture once one is picked.
         var pickingFor by rememberSaveable { mutableStateOf(ConfigOptions.wallpaper.key) }
         fun onImagePicked(uri: Uri?) {
@@ -276,9 +283,10 @@ fun IshellApp(
             val key = pickingFor
             // Not the composition's scope: a rotation must not stop the copy halfway.
             app.applicationScope.launch {
-                val copied = app.userWallpaper.replace { context.applicationContext.contentResolver.openInputStream(uri) }
+                val picture = pictureOf(key)
+                val copied = picture.replace { context.applicationContext.contentResolver.openInputStream(uri) }
                 if (copied) {
-                    app.messageLog.wallpaperReplaced()
+                    app.messageLog.wallpaperReplaced(picture.name)
                     configStore.update { ConfigOptions.byKey(key)?.parse(it, IshellConfig.Wallpaper.Image.token) ?: it }
                 }
                 withContext(Dispatchers.Main) {
@@ -320,6 +328,17 @@ fun IshellApp(
         }
         LaunchedEffect(libraryViewModel) {
             libraryViewModel.scanEcho.collect { echo -> triadState.postEcho(echo) }
+        }
+        LaunchedEffect(libraryViewModel) {
+            libraryViewModel.relink.echoes.collect { echo -> triadState.postEcho(echo) }
+        }
+        val libraryChanges by libraryViewModel.libraryChanges.collectAsState()
+        LaunchedEffect(libraryChanges) {
+            if (libraryChanges == 0) return@LaunchedEffect
+            playerViewModel.libraryChanged()
+            playlistViewModel.refreshAfterMutation()
+            statsViewModel.playlistsChanged()
+            app.playHistory.relinked()
         }
         LaunchedEffect(playerViewModel) {
             playerViewModel.playbackEcho.collect { echo ->
@@ -405,6 +424,7 @@ fun IshellApp(
         var messagesOpen by rememberSaveable { mutableStateOf(false) }
         var helpOpen by rememberSaveable { mutableStateOf(false) }
         var rootsOpen by rememberSaveable { mutableStateOf(false) }
+        val relinkState by libraryViewModel.relink.state.collectAsState()
         val messages by app.messageLog.messages.collectAsState()
         val configCommands = remember(configStore) {
             ConfigCommands(current = { configStore.current }, update = configStore::update)
@@ -484,10 +504,12 @@ fun IshellApp(
                 },
                 onSetOption = { key, value ->
                     val isWallpaper = key == ConfigOptions.wallpaper.key || key == ConfigOptions.playerWallpaper.key
-                    if (isWallpaper && value.trim().lowercase() == IshellConfig.Wallpaper.Image.token && !app.userWallpaper.exists) {
-                        // There's no picture yet: choose one first, the key changes once there is.
+                    val image = IshellConfig.Wallpaper.Image.token
+                    val alreadyImage = isWallpaper && ConfigOptions.byKey(key)?.token(configStore.current) == image
+                    if (isWallpaper && value.trim().lowercase() == image && (alreadyImage || !pictureOf(key).exists)) {
+                        // `image` again is another picture. With none yet, the key only changes once there is one.
                         pickWallpaper(key)
-                        Echo(": wallpaper pick", "escolha uma imagem")
+                        Echo(": set $key=$image", "escolha uma imagem")
                     } else {
                         configCommands.set(key, value)
                     }
@@ -516,7 +538,8 @@ fun IshellApp(
                 onExport = { pickFile("export") { saveExport.launch("ishell-${LocalDate.now()}.zip") } },
                 // Not every file manager knows a zip by its type; what isn't an export is refused when read.
                 onImport = { pickFile("import!") { openImport.launch(arrayOf("*/*")) } },
-                onPickWallpaper = { pickWallpaper(ConfigOptions.wallpaper.key) },
+                onRelink = libraryViewModel::openRelink,
+                onPickWallpaper = { player -> pickWallpaper(if (player) ConfigOptions.playerWallpaper.key else ConfigOptions.wallpaper.key) },
                 onVizFullScreen = { vizFullscreen = true },
                 onHelp = { helpOpen = true },
                 onLock = { lock -> if (lock) app.touchLock.lock() else app.touchLock.unlock() },
@@ -929,7 +952,11 @@ fun IshellApp(
                             },
                             onDismiss = { configChoiceKey = null },
                             title = if (choiceOption.key == ConfigOptions.viz.key) "viz · visualizador" else choiceOption.key,
-                            subtitle = if (choiceOption.key == ConfigOptions.theme.key) "prévia ao selecionar · ● = atual" else null,
+                            subtitle = when {
+                                choiceOption.key == ConfigOptions.theme.key -> "prévia ao selecionar · ● = atual"
+                                choiceOption.token(config) == IshellConfig.Wallpaper.Image.token -> "● atual · image de novo = trocar"
+                                else -> null
+                            },
                             onPreview = if (choiceOption.key == ConfigOptions.theme.key) {
                                 { token -> themePreview = token?.let(IshellConfig.Theme::fromToken) }
                             } else {
@@ -1011,6 +1038,14 @@ fun IshellApp(
                             rows = libraryViewModel.rootRows(),
                             command = ":library add · :library rm",
                             onDismiss = { rootsOpen = false },
+                        )
+                    }
+                    relinkState?.let { state ->
+                        RelinkPicker(
+                            state = state,
+                            onChoose = libraryViewModel::chooseMissing,
+                            onRelink = libraryViewModel::relinkTo,
+                            onBack = libraryViewModel.relink::back,
                         )
                     }
                     if (helpOpen) {

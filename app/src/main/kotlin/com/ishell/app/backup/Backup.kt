@@ -44,6 +44,8 @@ class Backup(
     /** Opens a database nobody else has open and closes it, leaving it whole in its one file; throws if it can't be read. */
     private val settle: suspend (File) -> Unit = ::settleWithCore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The newest database the core knows. A newer one is refused; an older one is migrated by [settle]. */
+    private val newestSchema: () -> Int = IshellCore::schemaVersion,
 ) {
     private val database = File(filesDir, DATABASE)
 
@@ -125,8 +127,8 @@ class Backup(
         if (format > FORMAT) throw BackupException(TOO_NEW)
         val (copy, config) = File(files, DATABASE) to File(files, ConfigStore.FILE_NAME)
         if (!copy.isFile || !config.isFile) throw BackupException("o arquivo está incompleto")
-        // The core opens a newer schema without complaint, and would then write to what it doesn't know.
-        if (schemaOf(copy) > SCHEMA) throw BackupException(TOO_NEW)
+        // The core refuses it too, but only as a database that doesn't open.
+        if (schemaOf(copy) > newestSchema()) throw BackupException(TOO_NEW)
         try {
             settle(copy)
         } catch (_: IshellCore.LibraryError) {
@@ -189,9 +191,6 @@ class Backup(
 
         /** Of the file as a whole; goes up when an older app couldn't read it anymore. */
         const val FORMAT = 1
-
-        /** The newest database this app's core knows: how many migrations it has. */
-        const val SCHEMA = 4
 
         private const val STAGED = "import"
         private const val SNAPSHOT_TRIES = 50

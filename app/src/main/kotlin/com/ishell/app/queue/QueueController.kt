@@ -126,6 +126,9 @@ class QueueController(
     private val detachedEdits: DetachedEdits = DetachedEdits.None,
 ) {
     private val mutex = Mutex()
+
+    /** What each item in the player plays, which a `MediaController` doesn't tell. */
+    private val mirroredUris = HashMap<String, String>()
     private var autosaveJob: Job? = null
     private var autosaveRow: JobRegistry.Handle? = null
 
@@ -194,6 +197,36 @@ class QueueController(
         _readOnlyCommitLabel.value = null
         // Changes the last process left uncommitted: its timer died with it.
         scheduleAutosave(worktree)
+    }
+
+    /**
+     * The library changed under the queue: a track that was missing is back,
+     * or an item's track is in another file. What's playing goes on; only the
+     * other items come, go or change file.
+     */
+    suspend fun libraryChanged() = mutex.withLock {
+        val worktree = store.worktree()
+        _worktreeState.value = worktree
+        val expected = resolveMediaItems(worktree)
+        val uris = expected.associate { it.itemId to it.uri }
+        val mirrored = queuePlayer.mediaIds().toMutableList()
+        val current = queuePlayer.currentMediaId()
+        // Its file is gone but it may still be playing: the next edit of the queue takes it out.
+        if (current != null && current in mirrored && current !in uris) return@withLock
+        for (index in mirrored.indices.reversed()) {
+            val itemId = mirrored[index]
+            if (itemId == current || (itemId in uris && uris[itemId] == mirroredUris[itemId])) continue
+            queuePlayer.removeMediaItem(index)
+            mirrored.removeAt(index)
+        }
+        val wasEmpty = mirrored.isEmpty()
+        expected.forEachIndexed { index, item ->
+            if (mirrored.getOrNull(index) == item.itemId) return@forEachIndexed
+            addToPlayer(index, item)
+            mirrored.add(index, item.itemId)
+        }
+        if (wasEmpty && expected.isNotEmpty()) queuePlayer.prepare()
+        verifyConsistency(worktree)
     }
 
     /**
@@ -266,10 +299,7 @@ class QueueController(
             store.worktreeInsert(afterItemId = before.items.lastOrNull()?.itemId, recordingIds = listOf(track.id))
             val after = store.worktree()
             val newItem = after.items.last()
-            queuePlayer.addMediaItem(
-                index = queuePlayer.mediaIds().size,
-                item = track.toQueueItem(newItem.itemId),
-            )
+            addToPlayer(queuePlayer.mediaIds().size, track.toQueueItem(newItem.itemId))
             noteEdit(before, after)
             _worktreeState.value = after
             _readOnlyCommitLabel.value = null
@@ -369,7 +399,7 @@ class QueueController(
             val known = before.items.mapTo(HashSet()) { it.itemId }
             val inserted = after.items.first { it.itemId !in known }
             val mediaIndex = mediaIndexOf(after, inserted.itemId) ?: throw IshellCore.PlaylistError.UnknownRecording
-            queuePlayer.addMediaItem(mediaIndex, track.toQueueItem(inserted.itemId))
+            addToPlayer(mediaIndex, track.toQueueItem(inserted.itemId))
             _worktreeState.value = after
             _readOnlyCommitLabel.value = null
             verifyConsistency(after)
@@ -676,6 +706,11 @@ class QueueController(
         durationMs = durationMs,
     )
 
+    private fun addToPlayer(index: Int, item: QueueMediaItem) {
+        mirroredUris[item.itemId] = item.uri
+        queuePlayer.addMediaItem(index, item)
+    }
+
     /** Position (ignoring unavailable items, which Media3 never holds) of [itemId] in [worktree], or `null` if absent/unavailable. */
     private fun mediaIndexOf(worktree: IshellCore.Worktree, itemId: String): Int? {
         val index = worktree.items.filter { it.available }.indexOfFirst { it.itemId == itemId }
@@ -710,6 +745,8 @@ class QueueController(
     ) {
         val items = resolveMediaItems(worktree).map { if (it.itemId == pickedItemId) it.copy(pickId = System.nanoTime()) else it }
         val startIndex = items.indexOfFirst { it.itemId == preserveCurrentItemId }.let { if (it >= 0) it else 0 }
+        mirroredUris.clear()
+        items.associateTo(mirroredUris) { it.itemId to it.uri }
         queuePlayer.setMediaItems(items, startIndex, preservePositionMs)
         queuePlayer.prepare()
     }

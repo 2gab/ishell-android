@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
@@ -23,6 +24,14 @@ private const val PROGRESS_STEP = 10
 // "external", same value as MediaStore.VOLUME_EXTERNAL -- that constant is API 29+
 // (lint: InlinedApi) and this module's minSdk is 26; the literal is exactly as stable.
 private val MEDIA_STORE = IshellCore.SourceDescriptor(kind = IshellCore.SourceKind.MediaStore, root = "external")
+
+/** What makes a file's path: folder, ending in `/`, and name; before API 29, only the whole of it. */
+@Suppress("DEPRECATION")
+private val PATH_COLUMNS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    arrayOf(MediaStore.Audio.Media.RELATIVE_PATH, MediaStore.Audio.Media.DISPLAY_NAME)
+} else {
+    arrayOf(MediaStore.Audio.Media.DATA)
+}
 
 /** A source to scan, its files already listed. [scan] writes them to the index. */
 class PendingScan internal constructor(
@@ -85,7 +94,7 @@ class LibraryScanner(
                 }
             }
         }
-        val signature = signatureOf(tracks.map { ListedFile(it.uri, it.size, it.mtime) })
+        val signature = signatureOf(tracks.map { ListedFile(it.uri, it.size, it.mtime, it.path) })
         val scan = PendingScan(MEDIA_STORE) { onProgress -> index(MEDIA_STORE, signature, tracks.size, onProgress) { tracks[it] } }
         return scan to signature
     }
@@ -233,7 +242,7 @@ class LibraryScanner(
             MediaStore.Audio.Media.BITRATE,
             MediaStore.Audio.Media.SIZE,
             MediaStore.Audio.Media.DATE_MODIFIED,
-        )
+        ) + PATH_COLUMNS
         return requireNotNull(
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -258,6 +267,7 @@ class LibraryScanner(
         bitrate = getIntOrNull(getColumnIndex(MediaStore.Audio.Media.BITRATE)),
         size = getLongOrNull(getColumnIndex(MediaStore.Audio.Media.SIZE)),
         dateModifiedSeconds = getLongOrNull(getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)),
+        path = PATH_COLUMNS.joinToString("") { getStringOrNull(getColumnIndex(it)).orEmpty() },
     )
 
     private fun Cursor.getStringOrNull(index: Int): String? = if (index < 0 || isNull(index)) null else getString(index)

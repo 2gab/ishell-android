@@ -2,10 +2,14 @@
 
 package com.ishell.coreffi
 
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,5 +55,26 @@ class IshellCoreInstrumentedTest {
 
         val pong = received as? IshellCore.Event.Pong
         assertEquals(nonce, pong?.nonce)
+    }
+
+    /** `mp3-bare`, from the vectors of the core's ADR 0002. */
+    @Test
+    fun audioHashIsTheCoresAndLeavesTheDescriptorOpen() {
+        val file = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "hash-test")
+        try {
+            file.writeBytes(byteArrayOf(0xff.toByte(), 0xfb.toByte(), 0x90.toByte(), 0) + ByteArray(0x20) { (0x10 + it).toByte() })
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                repeat(2) {
+                    assertEquals("a1:02b2c1465ac4b3b6244a974152019b2c238a0e2bf4ce560c52862a688e104fad", IshellCore.audioHash(descriptor.fd))
+                }
+            }
+            file.writeText("isto não é áudio")
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                assertThrows(IshellCore.AudioHashError.Unsupported::class.java) { IshellCore.audioHash(descriptor.fd) }
+            }
+            assertThrows(IshellCore.AudioHashError.Io::class.java) { IshellCore.audioHash(-1) }
+        } finally {
+            file.delete()
+        }
     }
 }

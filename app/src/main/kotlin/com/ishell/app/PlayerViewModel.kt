@@ -342,6 +342,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { queueController?.queueAdd(track) }
     }
 
+    /** Tracks came, went or were put back: see [QueueController.libraryChanged]. Before the queue is restored there's nothing to do. */
+    fun libraryChanged() {
+        viewModelScope.launch { queueController?.libraryChanged() }
+    }
+
     /** `:rm` on the selected queue item (mode 3). */
     fun removeQueueItem(itemId: String) {
         viewModelScope.launch { queueController?.removeItem(itemId) }

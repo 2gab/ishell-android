@@ -28,7 +28,7 @@ class BackupTest {
     @Before
     fun setUp() {
         files = temp.newFolder("files")
-        backup = Backup(files, temp.newFolder("cache"), "1.0.0", settle = {})
+        backup = Backup(files, temp.newFolder("cache"), "1.0.0", settle = {}, newestSchema = { 5 })
     }
 
     /** What SQLite's header says, and nothing else. */
@@ -84,7 +84,7 @@ class BackupTest {
         assertEquals("não é um arquivo do :export", refusal("not a zip".toByteArray()))
         assertEquals("não é um arquivo do :export", refusal(zip(database, config)))
         assertEquals("feito por um ishell mais novo; atualize o app", refusal(zip(manifest(Backup.FORMAT + 1), database, config)))
-        assertEquals("feito por um ishell mais novo; atualize o app", refusal(zip(manifest(), Backup.DATABASE to database(Backup.SCHEMA + 1), config)))
+        assertEquals("feito por um ishell mais novo; atualize o app", refusal(zip(manifest(), Backup.DATABASE to database(6), config)))
         assertEquals("o arquivo está incompleto", refusal(zip(manifest(), database)))
         assertEquals("o banco do arquivo não abre", refusal(zip(manifest(), Backup.DATABASE to ByteArray(300), config)))
         assertEquals("o config.toml do arquivo não abre", refusal(zip(manifest(), database, "config.toml" to "[[[".toByteArray())))

@@ -31,6 +31,8 @@ data class MediaStoreTrackColumns(
     val size: Long?,
     /** `MediaStore.MediaColumns.DATE_MODIFIED`, seconds since epoch — an opaque change-detection value, never reinterpreted as ms. */
     val dateModifiedSeconds: Long?,
+    /** Folder and name, `Music/vinis/farol.mp3`: the uri is only a number, so this is what tells where the file was once it's gone. */
+    val path: String? = null,
 )
 
 /**
@@ -58,5 +60,6 @@ fun MediaStoreTrackColumns.toScannedTrack(): IshellCore.ScannedTrack {
         size = size,
         mtime = dateModifiedSeconds,
         mbid = null, // MediaStore never carries an MBID; resolved later (docs/core.md §2), out of scope here.
+        path = path?.takeIf { it.isNotBlank() },
     )
 }

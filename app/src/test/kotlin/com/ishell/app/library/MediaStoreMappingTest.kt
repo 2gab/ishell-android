@@ -19,6 +19,7 @@ private fun fullRow() = MediaStoreTrackColumns(
     bitrate = 320_000,
     size = 11_000_000L,
     dateModifiedSeconds = 1_700_000_000L,
+    path = "Music/discovery/03.mp3",
 )
 
 class MediaStoreMappingTest {
@@ -40,6 +41,7 @@ class MediaStoreMappingTest {
         assertEquals(320_000, track.bitrate)
         assertEquals(11_000_000L, track.size)
         assertEquals(1_700_000_000L, track.mtime)
+        assertEquals("Music/discovery/03.mp3", track.path)
         assertNull(track.sampleRate)
         assertNull(track.mbid)
     }

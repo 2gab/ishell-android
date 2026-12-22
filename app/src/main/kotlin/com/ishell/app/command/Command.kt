@@ -111,8 +111,11 @@ sealed interface Command {
     /** `:messages` — lists the files that couldn't be read (docs/design.md §3.1). */
     data object Messages : Command
 
-    /** `:wallpaper pick` — chooses the picture behind `wallpaper = image` (docs/design.md §2). */
-    data object PickWallpaper : Command
+    /** `:relink` — the missing tracks, each with the files it may be (docs/design.md §6.4). */
+    data object Relink : Command
+
+    /** `:wallpaper pick [player]` — chooses the picture behind `wallpaper = image`, or [player]'s own (docs/design.md §2). */
+    data class PickWallpaper(val player: Boolean) : Command
 
     /** `:viz full` — the full-screen visualizer, over whichever mode is open (docs/design.md §5). */
     data object VizFullScreen : Command
@@ -228,8 +231,10 @@ object CommandParser {
             "messages" -> if (rest.isEmpty()) Command.Messages else Command.BadArgument(INVALID_ARGUMENT, "messages $rest")
             "export" -> if (rest.isEmpty()) Command.Export else Command.BadArgument(INVALID_ARGUMENT, "export $rest")
             "import" -> if (rest.isEmpty()) Command.Import(force) else Command.BadArgument(INVALID_ARGUMENT, "import $rest")
+            "relink" -> if (rest.isEmpty()) Command.Relink else Command.BadArgument(INVALID_ARGUMENT, "relink $rest")
             "wallpaper" -> when (rest) {
-                "pick" -> Command.PickWallpaper
+                "pick" -> Command.PickWallpaper(player = false)
+                "pick player" -> Command.PickWallpaper(player = true)
                 "" -> Command.BadArgument(ARGUMENT_REQUIRED, "wallpaper")
                 else -> Command.BadArgument(INVALID_ARGUMENT, "wallpaper $rest")
             }

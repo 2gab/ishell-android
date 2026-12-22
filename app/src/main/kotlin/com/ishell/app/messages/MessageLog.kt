@@ -27,11 +27,11 @@ class MessageLog {
     /** `:scan` tries again every file that couldn't be read, so the last answer no longer counts. */
     fun scanStarted() = forget(UnreadableFile.Source.Scan)
 
-    /** Another picture was chosen, so the one that couldn't be read no longer matters. */
-    fun wallpaperReplaced() = forget(UnreadableFile.Source.Wallpaper)
+    /** Another picture took the place of [name], so it no longer matters that it couldn't be read. */
+    fun wallpaperReplaced(name: String) = forget(UnreadableFile.Source.Wallpaper, name)
 
-    private fun forget(source: UnreadableFile.Source) = _messages.update { current ->
-        val kept = current.files.filter { it.source != source }
+    private fun forget(source: UnreadableFile.Source, name: String? = null) = _messages.update { current ->
+        val kept = current.files.filter { it.source != source || (name != null && it.name != name) }
         Messages(kept, current.unseen.coerceAtMost(kept.size))
     }
 

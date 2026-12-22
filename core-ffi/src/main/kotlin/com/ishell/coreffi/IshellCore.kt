@@ -6,29 +6,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.ishell_core_ffi.CoreEvent
 import uniffi.ishell_core_ffi.EventListener as UniffiEventListener
+import uniffi.ishell_core_ffi.audioHash as uniffiAudioHash
 import uniffi.ishell_core_ffi.coreVersion as uniffiCoreVersion
 import uniffi.ishell_core_ffi.countsAsPlay as uniffiCountsAsPlay
 import uniffi.ishell_core_ffi.openListeningHistory as uniffiOpenListeningHistory
 import uniffi.ishell_core_ffi.openLibrary as uniffiOpenLibrary
 import uniffi.ishell_core_ffi.openPlaylistStore as uniffiOpenPlaylistStore
 import uniffi.ishell_core_ffi.ping as uniffiPing
+import uniffi.ishell_core_ffi.schemaVersion as uniffiSchemaVersion
 import uniffi.ishell_core_ffi.AlbumRow as UniffiAlbumRow
 import uniffi.ishell_core_ffi.ArtistRow as UniffiArtistRow
+import uniffi.ishell_core_ffi.AudioHashException
 import uniffi.ishell_core_ffi.CommitRow as UniffiCommitRow
 import uniffi.ishell_core_ffi.Diff as UniffiDiff
 import uniffi.ishell_core_ffi.DiffLine as UniffiDiffLine
 import uniffi.ishell_core_ffi.DiffLineKind as UniffiDiffLineKind
 import uniffi.ishell_core_ffi.EndReason as UniffiEndReason
+import uniffi.ishell_core_ffi.FileDetails as UniffiFileDetails
+import uniffi.ishell_core_ffi.FileRow as UniffiFileRow
 import uniffi.ishell_core_ffi.HistoryException
 import uniffi.ishell_core_ffi.ItemRow as UniffiItemRow
 import uniffi.ishell_core_ffi.LibraryException
 import uniffi.ishell_core_ffi.LocationRow as UniffiLocationRow
+import uniffi.ishell_core_ffi.MissingTrack as UniffiMissingTrack
 import uniffi.ishell_core_ffi.PlaylistException
 import uniffi.ishell_core_ffi.PlaylistRef as UniffiPlaylistRef
 import uniffi.ishell_core_ffi.PlaylistRow as UniffiPlaylistRow
 import uniffi.ishell_core_ffi.PlaylistSource as UniffiPlaylistSource
 import uniffi.ishell_core_ffi.PlayRecord as UniffiPlayRecord
 import uniffi.ishell_core_ffi.RecordingStats as UniffiRecordingStats
+import uniffi.ishell_core_ffi.RelinkCandidate as UniffiRelinkCandidate
+import uniffi.ishell_core_ffi.RelinkReason as UniffiRelinkReason
 import uniffi.ishell_core_ffi.ScanId as UniffiScanId
 import uniffi.ishell_core_ffi.ScanSummary as UniffiScanSummary
 import uniffi.ishell_core_ffi.ScannedTrack as UniffiScannedTrack
@@ -78,6 +86,34 @@ object IshellCore {
             is CoreEvent.Pong -> Event.Pong(nonce = nonce.toLong(), atUnixMs = atUnixMs.toLong())
         }
 
+    /** The newest database schema this core knows, SQLite's `user_version`. One with a newer schema is refused by [openLibrary]. */
+    fun schemaVersion(): Int = uniffiSchemaVersion().toInt()
+
+    /** Why a file has no [audioHash]. All but [Io] are about its content: trying again gives the same. */
+    sealed class AudioHashError(message: String) : Exception(message) {
+        data object Unsupported : AudioHashError("unsupported audio format")
+        data object NoAudio : AudioHashError("no audio in the file")
+        data object Truncated : AudioHashError("the audio file is truncated")
+        data class Corrupt(val detail: String) : AudioHashError(detail)
+        data class Io(val detail: String) : AudioHashError(detail)
+    }
+
+    /**
+     * The hash of the audio in an open file, without its tags. [fd] stays
+     * open, but its position moves. Blocks while it reads the whole file.
+     */
+    fun audioHash(fd: Int): String = try {
+        uniffiAudioHash(fd)
+    } catch (e: AudioHashException) {
+        throw when (e) {
+            is AudioHashException.Unsupported -> AudioHashError.Unsupported
+            is AudioHashException.NoAudio -> AudioHashError.NoAudio
+            is AudioHashException.Truncated -> AudioHashError.Truncated
+            is AudioHashException.Corrupt -> AudioHashError.Corrupt(e.detail)
+            is AudioHashException.Io -> AudioHashError.Io(e.detail)
+        }
+    }
+
     /** Opens (or creates) the on-device music library index at [dbPath]. */
     suspend fun openLibrary(dbPath: String): Library = withContext(Dispatchers.IO) {
         Library(uniffiOpenLibrary(dbPath))
@@ -96,7 +132,12 @@ object IshellCore {
     /** Opaque handle for an in-progress scan; pass it to [Library.upsertBatch] and [Library.finishScan]. */
     data class ScanId(internal val sourceId: String, internal val scanSeq: Long)
 
-    data class ScanSummary(val added: Int, val updated: Int, val removed: Int)
+    /**
+     * [relinked] are playlist items that got their track back, with no doubt
+     * about it. [doubtful] are tracks missing from the queue or a playlist
+     * that may be one of several files, for the user to choose ([RelinkApi]).
+     */
+    data class ScanSummary(val added: Int, val updated: Int, val removed: Int, val relinked: Int = 0, val doubtful: Int = 0)
 
     /** One file as reported by the Android-side scanner, not yet resolved to a recording. */
     data class ScannedTrack(
@@ -115,7 +156,57 @@ object IshellCore {
         val size: Long? = null,
         val mtime: Long? = null,
         val mbid: String? = null,
+        /** Where the file is, when [uri] doesn't say it (MediaStore). */
+        val path: String? = null,
     )
+
+    /** A file of a source. [hasDetails] is whether its [FileDetails] are known, for the file as it is now. */
+    data class FileRow(
+        val recordingId: String,
+        val title: String,
+        val uri: String,
+        val path: String?,
+        val size: Long?,
+        val mtime: Long?,
+        val audioHash: String?,
+        val hasDetails: Boolean,
+    )
+
+    /**
+     * What can only be known by reading a whole file. [size] and [mtime] are
+     * the [FileRow]'s: if the library has another version of the file by
+     * then, this is ignored.
+     */
+    data class FileDetails(
+        val uri: String,
+        val size: Long?,
+        val mtime: Long?,
+        /** `null` if the file has none; it isn't asked for again until the file changes. */
+        val audioHash: String?,
+        /** `null` leaves the ones that are known; empty is that there are none. */
+        val genres: List<String>?,
+    )
+
+    /** A track that the queue, a playlist or the history refers to and that isn't in the library. */
+    data class MissingTrack(
+        val identityId: String,
+        val title: String,
+        val artist: String?,
+        val album: String?,
+        val durationMs: Long?,
+        /** Where it was: a path if there is one, else a uri. */
+        val place: String?,
+        val inQueue: Boolean,
+        /** How many playlists have it now; older commits don't count. */
+        val playlists: Int,
+        val plays: Int,
+        val candidates: Int,
+    )
+
+    /** Why a file may be the [MissingTrack], the strongest first. */
+    enum class RelinkReason { Mbid, AudioHash, Tags, Place, Title, FileName }
+
+    data class RelinkCandidate(val track: TrackRow, val reason: RelinkReason)
 
     data class ArtistRow(val name: String, val albumCount: Int, val trackCount: Int)
 
@@ -139,6 +230,7 @@ object IshellCore {
         val updatedAtUnixMs: Long,
         /** Where to play/read this recording from — the preferred location when it has more than one. */
         val uri: String,
+        val genres: List<String> = emptyList(),
     )
 
     data class LocationRow(
@@ -154,6 +246,29 @@ object IshellCore {
         data object UnknownScan : LibraryError("unknown or already-finished scan id")
     }
 
+    /** What [Library] needs to be told about its files after a scan, split out so the app can fake it in JVM unit tests. */
+    interface FileDetailsApi {
+        suspend fun sources(): List<SourceRow>
+
+        /** At most [limit] files with no [FileDetails] yet, first those that playlists, the queue or the history need. */
+        suspend fun filesNeedingDetails(sourceId: String, limit: Int): List<FileRow>
+
+        /** Returns how many playlist items got their track back with it. */
+        suspend fun addFileDetails(sourceId: String, files: List<FileDetails>): Int
+    }
+
+    /** [Library]'s missing tracks, split out like [FileDetailsApi]. */
+    interface RelinkApi {
+        /** First what the queue and the playlists have now. */
+        suspend fun missingTracks(): List<MissingTrack>
+
+        /** The most likely first. */
+        suspend fun relinkCandidates(identityId: String): List<RelinkCandidate>
+
+        /** Every item and play of [identityId] becomes [recordingId]. Returns how many playlist items, in every commit. */
+        suspend fun relink(identityId: String, recordingId: String): Int
+    }
+
     /**
      * Suspending facade over the generated `uniffi.ishell_core_ffi.LibraryIndex`
      * (named that on the Rust side, not `Library`, to avoid colliding with
@@ -163,7 +278,7 @@ object IshellCore {
      * One instance is meant to be opened at app startup and shared — see
      * `IshellApplication` in the `:app` module.
      */
-    class Library internal constructor(private val inner: uniffi.ishell_core_ffi.LibraryIndex) : AutoCloseable {
+    class Library internal constructor(private val inner: uniffi.ishell_core_ffi.LibraryIndex) : AutoCloseable, FileDetailsApi, RelinkApi {
 
         /** Closes the database, once the stores opened from it are gone too. The app's own is never closed. */
         override fun close() = inner.close()
@@ -192,7 +307,23 @@ object IshellCore {
         suspend fun locations(recordingId: String): List<LocationRow> =
             io { inner.locations(recordingId).map { it.toPublic() } }
 
-        suspend fun sources(): List<SourceRow> = io { inner.sources().map { it.toPublic() } }
+        override suspend fun sources(): List<SourceRow> = io { inner.sources().map { it.toPublic() } }
+
+        /** Every file of a source. */
+        suspend fun files(sourceId: String): List<FileRow> = io { inner.files(sourceId).map { it.toPublic() } }
+
+        override suspend fun filesNeedingDetails(sourceId: String, limit: Int): List<FileRow> =
+            io { inner.filesNeedingDetails(sourceId, limit.toUInt()).map { it.toPublic() } }
+
+        override suspend fun addFileDetails(sourceId: String, files: List<FileDetails>): Int =
+            io { inner.addFileDetails(sourceId, files.map { it.toUniffi() }).toInt() }
+
+        override suspend fun missingTracks(): List<MissingTrack> = io { inner.missingTracks().map { it.toPublic() } }
+
+        override suspend fun relinkCandidates(identityId: String): List<RelinkCandidate> =
+            io { inner.relinkCandidates(identityId).map { it.toPublic() } }
+
+        override suspend fun relink(identityId: String, recordingId: String): Int = io { inner.relink(identityId, recordingId).toInt() }
 
         suspend fun removeSource(id: String) = io { inner.removeSource(id) }
 
@@ -589,7 +720,7 @@ object IshellCore {
     private fun UniffiScanId.toPublic() = ScanId(sourceId = sourceId, scanSeq = scanSeq)
 
     private fun UniffiScanSummary.toPublic() =
-        ScanSummary(added = added.toInt(), updated = updated.toInt(), removed = removed.toInt())
+        ScanSummary(added.toInt(), updated.toInt(), removed.toInt(), relinked = relinked.toInt(), doubtful = doubtful.toInt())
 
     private fun ScannedTrack.toUniffi() = UniffiScannedTrack(
         uri = uri,
@@ -607,6 +738,46 @@ object IshellCore {
         size = size,
         mtime = mtime,
         mbid = mbid,
+        path = path,
+    )
+
+    private fun UniffiFileRow.toPublic() = FileRow(
+        recordingId = recordingId,
+        title = title,
+        uri = uri,
+        path = path,
+        size = size,
+        mtime = mtime,
+        audioHash = audioHash,
+        hasDetails = hasDetails,
+    )
+
+    private fun FileDetails.toUniffi() =
+        UniffiFileDetails(uri = uri, size = size, mtime = mtime, audioHash = audioHash, genres = genres)
+
+    private fun UniffiMissingTrack.toPublic() = MissingTrack(
+        identityId = identityId,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        place = place,
+        inQueue = inQueue,
+        playlists = playlists.toInt(),
+        plays = plays.toInt(),
+        candidates = candidates.toInt(),
+    )
+
+    private fun UniffiRelinkCandidate.toPublic() = RelinkCandidate(
+        track = track.toPublic(),
+        reason = when (reason) {
+            UniffiRelinkReason.MBID -> RelinkReason.Mbid
+            UniffiRelinkReason.AUDIO_HASH -> RelinkReason.AudioHash
+            UniffiRelinkReason.TAGS -> RelinkReason.Tags
+            UniffiRelinkReason.PLACE -> RelinkReason.Place
+            UniffiRelinkReason.TITLE -> RelinkReason.Title
+            UniffiRelinkReason.FILE_NAME -> RelinkReason.FileName
+        },
     )
 
     private fun UniffiArtistRow.toPublic() =
@@ -632,6 +803,7 @@ object IshellCore {
         addedAtUnixMs = addedAt,
         updatedAtUnixMs = updatedAt,
         uri = uri,
+        genres = genres,
     )
 
     private fun UniffiLocationRow.toPublic() =

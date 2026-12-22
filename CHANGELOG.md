@@ -4,6 +4,32 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). What comes
 next is in [`docs/roadmap.md`](docs/roadmap.md).
 
+## 1.0.0-rc3
+
+Installs over 1.0.0-rc2, keeping its data. The first start updates the database, and the
+library is read again once.
+
+### Added
+
+- Tracks keep their identity: a file that was renamed, moved or tagged again goes back to
+  its place in the playlists, their commits and the history. When in doubt, nothing is
+  chosen for you.
+- `:relink` lists the missing tracks and the files each may be, for you to choose.
+- The hash of each file's audio and all of its genres are read in the background (`audio
+  hash` in the monitor's jobs), without holding the scan.
+- `:wallpaper pick player`: the player has its own picture.
+
+### Changed
+
+- `:export` files from rc2 can still be imported, and are updated on the way in. rc2 refuses
+  the ones from this version.
+- The queue takes in tracks that came back without stopping the music.
+
+### Fixed
+
+- With `wallpaper = image` or `player_wallpaper = image`, choosing `image` again opens the
+  picker, in the config and with `:set`.
+
 ## 1.0.0-rc2
 
 Installs over 1.0.0-rc1, keeping its data.

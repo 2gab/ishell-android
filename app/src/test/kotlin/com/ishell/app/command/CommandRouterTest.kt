@@ -515,14 +515,25 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `relink opens its list, and takes no argument`() {
+        var opened = 0
+        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onRelink = { opened++ })
+        assertEquals(": relink", router.dispatch(":relink").commandText)
+        assertEquals("E474: Invalid argument: relink all", router.dispatch(":relink all").commandText)
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `wallpaper pick opens the picker, anything else doesn't`() {
-        var picked = 0
-        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onPickWallpaper = { picked++ })
+        val picked = ArrayList<Boolean>()
+        val router = CommandRouter(actions, switchMode = { true }, onQuit = {}, onPickWallpaper = { player -> picked += player })
         assertEquals(": wallpaper pick", router.dispatch(":wallpaper pick").commandText)
-        assertEquals(1, picked)
+        assertEquals(": wallpaper pick player", router.dispatch(":wallpaper pick player").commandText)
+        assertEquals("for the general one, then for the player's", listOf(false, true), picked)
         assertEquals("E471: Argument required: wallpaper", router.dispatch(":wallpaper").commandText)
         assertEquals("E474: Invalid argument: wallpaper mine", router.dispatch(":wallpaper mine").commandText)
-        assertEquals(1, picked)
+        assertEquals("E474: Invalid argument: wallpaper pick home", router.dispatch(":wallpaper pick home").commandText)
+        assertEquals(2, picked.size)
     }
 
     @Test

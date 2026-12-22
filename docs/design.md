@@ -77,11 +77,12 @@ dependency. Packaging the font is work for stage 2, not for this document.
 - **`system`**: the phone's wallpaper, behind the window
   (`FLAG_SHOW_WALLPAPER`). The app asks for no permission and doesn't read the
   image, and a wallpaper change shows up at once. The bars stay solid.
-- **`image`**: the image chosen in `:wallpaper pick`, cropped to
-  fill. It is a copy, in the app's folder; the system's photo picker (or,
-  without one, the document picker) asks for no permission either. With no image
-  chosen, `image` opens the picker. If the copy disappears or can't be read, the
-  key's default applies, and the image shows up in `:messages`.
+- **`image`**: the image chosen in `:wallpaper pick` or, for the player,
+  `:wallpaper pick player`, cropped to fill. Each key has its own. It is a copy, in
+  the app's folder; the system's photo picker (or, without one, the document picker)
+  asks for no permission either. With no image chosen, or when the key is already
+  `image`, setting it to `image` opens the picker. If the copy disappears or can't be
+  read, the key's default applies, and the image shows up in `:messages`.
 - **`none`**: solid `bg`.
 
 `player_cava` (default `off`) puts the `cava` over the `player_wallpaper`, whichever it
@@ -624,6 +625,29 @@ that changed, only the new or changed files are opened. MediaStore already has t
 tags in its columns; only the files of an added folder are opened for them. A folder
 that can't be listed (its card is out) keeps what it had.
 
+**Audio hash and genres.** Both take reading each file, so they are left out of the
+scan: once it ends, the job `audio hash` (§6.7) reads the files that don't have them
+yet, one at a time, first the ones the playlists, the queue and the history need. A new
+scan stops it, and it goes on afterwards from where it was. The hash is of the audio alone,
+so another name or other tags don't change it. A file without one (a format the core
+doesn't know, a damaged file) stays without it, and nothing is said.
+
+**Missing tracks.** A track whose file is gone stays in the playlists as unavailable.
+When a file comes in that is certainly it (same MBID, audio hash, or a single one with the
+same tags or in the same place), the core links it by itself, and the scan's echo says so:
+`: scan +1 ~0 -1 · 1 religada`. When more than one could be, none is chosen:
+`· 1 em dúvida, :relink`.
+
+`:relink` opens a `RofiPicker` with the missing tracks, those of the queue and the playlists
+first: title, artist, album and duration, what needs it (`na fila · 2 playlists · 14 plays`)
+and how many candidates it has (`2 candidatos`, `sem candidatos`). Tapping one shows its details,
+where it was, if that is known, and its candidates, the most likely first, or `nenhum candidato na
+biblioteca`. Each candidate is two lines: its path; then its format and rate, only what differs
+from the missing track (duration, title, artist, album), and why it is there (`mesmo áudio`,
+`mesmas tags`, `mesmo título`…). No line wraps, and a long path loses its beginning (`…`), not
+the file's name. Tapping a candidate links it, in every
+commit and in the history, and goes back to the list. `esc` goes back one step.
+
 **Roots.** Root 1 is always there: the device's music as MediaStore lists it,
 `Music/` and the rest. `:library add` opens Android's folder picker and adds one more,
 on the device or on a card; the app keeps a permission to read that folder only.
@@ -848,7 +872,7 @@ Panes like those of `stats` (square corners, 1px `border`, `panel` background),
     hasn't moved, `bat —`.
     Charging, `bat +`.
 - **`jobs`** (2dp `accent` border): the background jobs the
-  app really has: `library scan`, `lyrics load`, `playlist autosave`,
+  app really has: `library scan`, `audio hash`, `lyrics load`, `playlist autosave`,
   `history checkpoint` and `history record`. `id` is a sequential number.
   Order: `run`, `wait`, `done`, newest first; of each type only
   the last finished one stays. `run` in `ok`, `wait` in **`warn`** (never in `selection`'s
@@ -856,9 +880,9 @@ Panes like those of `stats` (square corners, 1px `border`, `panel` background),
   percentage: `ok` running, `deep` finished, `faint` dots waiting.
   The rows have section 8's list height (44dp), not the mockup's 32dp,
   because they are touch targets. Below, the totals: `1 run · 1 wait · 5`.
-  - `hold :kill`: holding a row is equivalent to `:kill <n>`. Only the
-    `library scan` can be stopped (echo `: kill 3`; the row becomes `done` with
-    the percentage it reached, and what already entered the library stays). The
+  - `hold :kill`: holding a row is equivalent to `:kill <n>`. Only
+    `library scan` and `audio hash` can be stopped (echo `: kill 3`; the row becomes
+    `done` with the percentage it reached, and what already entered the library stays). The
     others answer `: job 4 não pode ser parado`, in `warn`, because
     interrupting them would lose data or save nothing.
 
@@ -1148,7 +1172,8 @@ command: `: set density=compact`, `: set font=14`, `: set autosave=off`.
 | `:set nick=2gab` | the name in the modeline; `:set nick=` clears it |
 | `:lock`, `:unlock` | locks and unlocks touch (§3.2) |
 | `:messages` | lists the files that couldn't be read (§3) |
-| `:wallpaper pick` | chooses the image of `wallpaper = image` (§2) |
+| `:relink` | lists the missing tracks, to choose the file of each (§6.4) |
+| `:wallpaper pick [player]` | chooses the image of `wallpaper = image`, or of `player_wallpaper = image` (§2) |
 | `:help` | lists the commands |
 | `:set chave?` (or `:set chave`) | shows `: chave=valor` in the echo area, without changing anything |
 | `:set all&` | asks for the same confirmation as the button and then restores the defaults |
@@ -1191,10 +1216,10 @@ exist, `autosave_interval` is the valid one).
 (`ishell-<date>.zip`), with no password. Inside: `library.sqlite3`, a copy of the core's
 database (playlists with all their commits, the queue, the listening history and the index they
 refer to), `config.toml` and `ishell-export.txt`, with `format = 1`, the database's schema and the
-app's version. No audio, no `wallpaper` image and no lyrics offsets. `:import` only says
+app's version. No audio, no wallpaper images and no lyrics offsets. `:import` only says
 `use :import! para confirmar` in `warn`, since it replaces all of it; `:import!` opens the picker.
 The file is read and checked whole first (a newer format or schema, an incomplete one or one
-that doesn't open is refused in the echo, with nothing changed), then the app opens again
+that doesn't open is refused in the echo, with nothing changed; an older schema is migrated), then the app opens again
 with it in place: the core keeps its database open while the app runs, so the swap is made at
 the start. The next scan reads everything again; on another device, the tracks link to the
 files there by their tags (§6.3), and added folders have to be added again.
